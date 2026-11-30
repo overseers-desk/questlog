@@ -11,8 +11,7 @@
 #   5. open_link hands on only a web or mail address.
 # The desktop opener itself is replaced by a recorder, so no browser starts.
 #
-# Runs under wish (it builds a Viewer, so it needs Tk); run-audit routes it to
-# wish9.0 on the private Xvfb. Standalone: DISPLAY=:99 wish9.0 test-viewer-links.tcl
+# Standalone: DISPLAY=:99 wish9.0 test-viewer-links.tcl
 
 package require Tcl 9
 package require Tk

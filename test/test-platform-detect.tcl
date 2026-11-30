@@ -1,11 +1,11 @@
 #!/usr/bin/env tclsh9.0
 # Verify the two platform decisions questlog makes about the host desktop:
-# which terminal a session resumes into, and which file manager reveals a
-# folder. Both read tcl_platform, so the test substitutes it and asks each
+# which terminal a session resumes into, and which opener reveals a folder
+# or opens a link. Both read tcl_platform, so the test substitutes it and asks each
 # branch what it chose, rather than running on three machines to find out.
 #
-# The reveal side is checked through the opener name alone: launching the file
-# manager is one exec the test does not want, so the proc's platform decision
+# The opener side is checked through the opener name alone: launching it is
+# one exec the test does not want, so the proc's platform decision
 # is re-derived here from the same two facts it reads. That keeps the test on
 # the branch that varies (which of the three names) and off the part that
 # would spawn a program.
@@ -85,10 +85,11 @@ check cmdquote_space {"C:\My Code\proj"} \
 check cmdquote_drops_quote {"C:\odd\name"} \
     [::questlog::ui::terminal::cmdquote {C:\odd\"name}]
 
-# ---- file-manager choice -----------------------------------------------
-# reveal_dir names the opener from the same two facts, then execs it. The exec
-# is what this test declines to run, so the choice is re-derived and the three
-# names are pinned; reveal_dir's own arm order is what the check mirrors.
+# ---- opener choice -----------------------------------------------------
+# desktop_open names the opener from the same two facts, then execs it. The
+# exec is what this test declines to run, so the choice is re-derived and the
+# three names are pinned; desktop_open's own arm order is what the check
+# mirrors.
 proc opener_for {platform os} {
     if {$platform eq "windows"} { return explorer }
     if {$os eq "Darwin"} { return open }
