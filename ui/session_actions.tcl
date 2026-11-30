@@ -226,10 +226,3 @@ proc ::questlog::ui::session_actions::desktop_open {target} {
 proc ::questlog::ui::session_actions::reveal_dir {dir} {
     desktop_open [file nativename $dir]
 }
-
-# Open a link clicked in the session viewer. Only a web or mail address is
-# handed on: a transcript quotes pages and tool output, and the opener would
-# run a local program or .desktop file named by any other link.
-proc ::questlog::ui::session_actions::open_link {url} {
-    if {[regexp -nocase {^(https?|mailto):} $url]} { desktop_open $url }
-}

@@ -114,6 +114,7 @@ oo::class create ::questlog::ui::Viewer {
     variable CopyFirst
     variable CopyLast
     variable CopyFbTok
+    variable RestCursor       ;# $Text's own cursor, shown off the click zones and links
     # Docked index band above the transcript: one collapsible pane whose content
     # switches between the match index and the tool-call timeline. Docked, it
     # takes its height from the split and never covers the reading view.
@@ -671,7 +672,7 @@ oo::class create ::questlog::ui::Viewer {
             body QLBody bold QLBodyBold italic QLBodyItalic \
             bolditalic QLBodyBoldItalic mono QLMono] \
             -margin 10 -quotetags quote -on_block [list [self] on_block] \
-            -link_cmd ::questlog::ui::session_actions::open_link
+            -link_cmd [list [self] open_link]
         $Text tag configure td-link -foreground [::questlog::ui::theme::c user] -underline 1
         $Text tag configure td-grid -background [::questlog::ui::theme::c faint]
         $Text tag configure td-spot -background [::questlog::ui::theme::c find]
@@ -687,16 +688,10 @@ oo::class create ::questlog::ui::Viewer {
         $Text tag raise td-code reply-bolditalic
         # The quote block's muted chrome: td-quotebar tints the per-line ▏ rule,
         # `qcopy` the ⧉ copy glyph heading the block. Configured after `quote` so
-        # their muted ink outranks its body ink where they stack. qcopy also
-        # carries the hand cursor, but a cursor is a per-widget option, not
-        # per-tag, so flip $Text's cursor as the pointer crosses the glyph and
-        # restore the reading view's default (an I-beam) on the way out. A click
-        # on the glyph copies the quote (quote_copy_at resolves which one).
+        # their muted ink outranks its body ink where they stack. A click on the
+        # glyph copies the quote (quote_copy_at resolves which one).
         $Text tag configure td-quotebar -foreground [::questlog::ui::theme::c muted]
         $Text tag configure qcopy    -foreground [::questlog::ui::theme::c muted]
-        set qcursor [$Text cget -cursor]
-        $Text tag bind qcopy <Enter> [list $Text configure -cursor hand2]
-        $Text tag bind qcopy <Leave> [list $Text configure -cursor $qcursor]
         $Text tag bind qcopy <ButtonRelease-1> [list [self] quote_copy_at %x %y]
         # Turn header and stub clicks: fold toggle and detail toggle. Tag
         # bindings fire on disabled text (the sessions list relies on the same
@@ -704,10 +699,6 @@ oo::class create ::questlog::ui::Viewer {
         # these two global tags serve every turn - no per-turn bindings.
         # ButtonRelease, guarded in the handlers against a live selection, so a
         # drag-select that merely ends on a header cannot toggle it.
-        foreach zone {turnhdr stub grouphdr} {
-            $Text tag bind $zone <Enter> [list $Text configure -cursor hand2]
-            $Text tag bind $zone <Leave> [list $Text configure -cursor $qcursor]
-        }
         $Text tag bind turnhdr  <ButtonRelease-1> [list [self] turnhdr_click %x %y]
         $Text tag bind stub     <ButtonRelease-1> [list [self] stub_click %x %y]
         $Text tag bind grouphdr <ButtonRelease-1> [list [self] grouphdr_click %x %y]
@@ -797,6 +788,10 @@ oo::class create ::questlog::ui::Viewer {
         # leaves $Text for the scrollbar). copy_motion carries no break, so the
         # text's own motion handling still runs.
         bind $Text <Motion>    [list [self] copy_motion %x %y]
+        # The pointer's shape is settled on every motion, after the tag
+        # bindings have run (pointer_shape).
+        set RestCursor [$Text cget -cursor]
+        bind $Text <Motion>   +[list [self] pointer_shape %x %y]
         bind $Text <Leave>     [list [self] copy_leave]
         bind $Text <Configure> +[list [self] copy_hide]
         foreach ev {<MouseWheel> <Shift-MouseWheel> <TouchpadScroll> \
@@ -1106,11 +1101,37 @@ oo::class create ::questlog::ui::Viewer {
         return [next $rec $last_ts $in_section]
     }
 
+    # A hand over a click zone (a turn's header, a detail stub, a ROLLED BACK
+    # line, a quote's ⧉) or over a link that opens; the text's own cursor, the
+    # reading view's I-beam, elsewhere. A cursor is a per-widget option, so
+    # one rule decides it here rather than tag <Enter>/<Leave> pairs: tkdown
+    # puts a hand over every link and, as the pointer leaves one, restores
+    # whatever cursor it found on the way in, which a header's own flips
+    # would have changed in between.
+    method pointer_shape {x y} {
+        set tags [$Text tag names @$x,$y]
+        set want $RestCursor
+        foreach z {turnhdr stub grouphdr qcopy} {
+            if {$z in $tags} { set want hand2; break }
+        }
+        if {[my link_opens [::tkdown::link_at $Text @$x,$y]]} { set want hand2 }
+        if {[$Text cget -cursor] ne $want} { $Text configure -cursor $want }
+    }
+
     # A link in a prompt's first line lies inside the header's fold zone; a
-    # click there opens the link and leaves the turn as it was.
+    # click on one that opens leaves the turn as it was.
     method turnhdr_click {x y} {
-        if {[::tkdown::link_at $Text @$x,$y] ne ""} return
+        if {[my link_opens [::tkdown::link_at $Text @$x,$y]]} return
         next $x $y
+    }
+
+    # 1 iff a link opens on a click: a web or mail address only, since a
+    # transcript quotes pages and tool output, and the desktop opener would run
+    # a local program or .desktop file named by any other link.
+    method link_opens {url} { return [regexp -nocase {^(https?|mailto):} $url] }
+
+    method open_link {url} {
+        if {[my link_opens $url]} { ::questlog::ui::session_actions::desktop_open $url }
     }
 
     # Append jsonl lines written since the last load/append (a streamed turn
