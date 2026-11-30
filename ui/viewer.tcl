@@ -789,7 +789,7 @@ oo::class create ::questlog::ui::Viewer {
         # text's own motion handling still runs.
         bind $Text <Motion>    [list [self] copy_motion %x %y]
         # The pointer's shape is settled on every motion, after the tag
-        # bindings have run (pointer_shape).
+        # bindings have run.
         set RestCursor [$Text cget -cursor]
         bind $Text <Motion>   +[list [self] pointer_shape %x %y]
         bind $Text <Leave>     [list [self] copy_leave]
@@ -1106,8 +1106,8 @@ oo::class create ::questlog::ui::Viewer {
     # reading view's I-beam, elsewhere. A cursor is a per-widget option, so
     # one rule decides it here rather than tag <Enter>/<Leave> pairs: tkdown
     # puts a hand over every link and, as the pointer leaves one, restores
-    # whatever cursor it found on the way in, which a header's own flips
-    # would have changed in between.
+    # the cursor it found on the way in, so a flip made by another binding
+    # between the two would be undone.
     method pointer_shape {x y} {
         set tags [$Text tag names @$x,$y]
         set want $RestCursor
