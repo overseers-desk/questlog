@@ -63,11 +63,21 @@ check "and the publish still carries no view-filter key" 0 [dict exists $::Publi
 .tb.search.case invoke
 check "releasing Aa publishes search_case clear" 0 [dict get $::Published search_case]
 
-# The regions picker publishes the region-spec the search terms must appear in.
-# Driven through the module's own menu: entry 2 is "tool calls", the tool-use
-# region.
-.tb.search.scope.m invoke 2
-check "the region pick publishes search_regions" tool-use [dict get $::Published search_regions]
+# The regions picker publishes the region-spec the search terms must appear in,
+# driven through the module's own menu by entry label: either side of the
+# conversation alone, and a tool region.
+proc pick_region {label} {
+    set m .tb.search.scope.m
+    for {set i 0} {$i <= [$m index end]} {incr i} {
+        if {[$m entrycget $i -label] eq $label} { $m invoke $i; return }
+    }
+    error "no region entry labelled $label"
+}
+foreach {label spec} {user user asst assistant "tool calls" tool-use} {
+    pick_region $label
+    check "picking \"$label\" publishes search_regions $spec" $spec \
+        [dict get $::Published search_regions]
+}
 
 # The typed search text publishes on the one publish path (Return / a launch seed).
 $TB set_search "needle"

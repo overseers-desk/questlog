@@ -30,7 +30,8 @@ package require searchfield
 #                    window (weeks, minutes) or absolute date the popover emits
 #   search           string (user's typed search; empty when blank)
 #   search_case      0 | 1   (Aa toggle next to the search field)
-#   search_regions   any | user,assistant | tool-use | tool-result | names
+#   search_regions   any | user,assistant | user | assistant | tool-use |
+#                    tool-result | names
 #                    (region-spec for the search terms; see lib/search.tcl
 #                    parse_regions)
 #   subtree          list of absolute paths  (OR within, AND across clauses)
@@ -172,6 +173,7 @@ oo::class create ::questlog::ui::Toolbar {
         $Field configure -label "Search:" -inlabel "in" -placeholder $ph \
             -live $live -debounce [::questlog::config::get search_debounce_ms] \
             -regions [list any "anywhere" user,assistant "user + asst" \
+                          user "user" assistant "asst" \
                           tool-use "tool calls" tool-result "tool output" \
                           names "session names"] \
             -changecommand [list [self] on_search]
