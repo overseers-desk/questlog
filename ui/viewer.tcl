@@ -670,7 +670,8 @@ oo::class create ::questlog::ui::Viewer {
         ::tkdown::tags $Text [dict create \
             body QLBody bold QLBodyBold italic QLBodyItalic \
             bolditalic QLBodyBoldItalic mono QLMono] \
-            -margin 10 -quotetags quote -on_block [list [self] on_block]
+            -margin 10 -quotetags quote -on_block [list [self] on_block] \
+            -link_cmd ::questlog::ui::session_actions::open_link
         $Text tag configure td-link -foreground [::questlog::ui::theme::c user] -underline 1
         $Text tag configure td-grid -background [::questlog::ui::theme::c faint]
         $Text tag configure td-spot -background [::questlog::ui::theme::c find]
@@ -1103,6 +1104,13 @@ oo::class create ::questlog::ui::Viewer {
     method render_record_turned {rec last_ts in_section} {
         if {[::logman::opens_turn $rec]} { set RenderModel "" }
         return [next $rec $last_ts $in_section]
+    }
+
+    # A link in a prompt's first line lies inside the header's fold zone; a
+    # click there opens the link and leaves the turn as it was.
+    method turnhdr_click {x y} {
+        if {[::tkdown::link_at $Text @$x,$y] ne ""} return
+        next $x $y
     }
 
     # Append jsonl lines written since the last load/append (a streamed turn

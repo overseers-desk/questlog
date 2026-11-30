@@ -204,12 +204,10 @@ proc ::questlog::ui::session_actions::act_reveal {ctx} {
     reveal_dir [file join [::questlog::path::projects_root] [tget $ctx folder]]
 }
 
-# Show a folder in the desktop's own file manager. Three menu entries reveal
-# one (a session's store folder, a subagent's, a project's working directory),
-# and each host reaches its file manager through here, so a platform is taught
-# once. nativename because Explorer reads a Windows path with backslashes,
-# and it leaves a Unix path as it stands.
-proc ::questlog::ui::session_actions::reveal_dir {dir} {
+# Hand a folder or a web address to the desktop's own opener, which shows a
+# folder in the file manager and a URL in the browser, so a platform is taught
+# once.
+proc ::questlog::ui::session_actions::desktop_open {target} {
     if {$::tcl_platform(platform) eq "windows"} {
         set opener explorer
     } elseif {$::tcl_platform(os) eq "Darwin"} {
@@ -217,7 +215,21 @@ proc ::questlog::ui::session_actions::reveal_dir {dir} {
     } else {
         set opener xdg-open
     }
-    if {[catch {exec $opener [file nativename $dir] &} err]} {
+    if {[catch {exec $opener $target &} err]} {
         puts stderr "questlog: $opener failed: $err"
     }
+}
+
+# Show a folder in the file manager: a session's store folder, a subagent's,
+# a project's working directory. nativename because Explorer reads a Windows
+# path with backslashes, and it leaves a Unix path as it stands.
+proc ::questlog::ui::session_actions::reveal_dir {dir} {
+    desktop_open [file nativename $dir]
+}
+
+# Open a link clicked in the session viewer. Only a web or mail address is
+# handed on: a transcript quotes pages and tool output, and the opener would
+# run a local program or .desktop file named by any other link.
+proc ::questlog::ui::session_actions::open_link {url} {
+    if {[regexp -nocase {^(https?|mailto):} $url]} { desktop_open $url }
 }
