@@ -35,16 +35,26 @@ proc ::questlog::cli::main::format_window {turns} {
     return [join $parts ","]
 }
 
-# Helper to format match records into JSON array elements. A match carries a
-# "window" only under a context flag; it is added beside line/type/content, so a
-# consumer reading only the snippet is unaffected.
+# Helper to format match records into JSON array elements: where the hit sits
+# (line, and the ts and cwd of its record), what it is, and its snippet. A hit an
+# --asked clause found carries "asked", the answer to Claude Code's question; a
+# match carries a "window" only under a context flag.
 proc ::questlog::cli::main::format_matches {matches} {
     set parts [list]
     foreach m $matches {
-        set fields [format {"line":%d,"type":"%s","content":"%s"} \
+        set fields [format {"line":%d,"type":"%s","ts":"%s","cwd":"%s","content":"%s"} \
             [dict get $m line] \
             [escape_json [dict get $m type]] \
+            [escape_json [dict get $m ts]] \
+            [escape_json [dict get $m cwd]] \
             [escape_json [dict get $m content]]]
+        if {[dict size [dict get $m asked]]} {
+            set a [dict get $m asked]
+            append fields [format {,"asked":{"answer":"%s","by":"%s","scope":"%s","reason":"%s","detail":"%s"}} \
+                [escape_json [dict get $a answer]] [escape_json [dict get $a by]] \
+                [escape_json [dict get $a scope]] [escape_json [dict get $a reason]] \
+                [escape_json [dict get $a detail]]]
+        }
         if {[dict exists $m window]} {
             append fields ",\"window\":\[[format_window [dict get $m window]]\]"
         }
@@ -407,6 +417,9 @@ proc ::questlog::cli::main::limit_matches {matches limit_cap {sub_path ""} {befo
         set entry [dict create \
             "line" [dict get $m lineoff] \
             "type" [dict get $m btype] \
+            "ts" [dict get $m ts] \
+            "cwd" [dict get $m cwd] \
+            "asked" [dict get $m asked] \
             "content" [dict get $m content]]
         if {$before > 0 || $after > 0} {
             dict set entry window [::logman::context_window \
@@ -435,7 +448,7 @@ proc ::questlog::cli::main::fold {q} {
                 keyword { set leaf [::questlog::match::kw_leaf $val [dict get $c regions] $neg] }
                 regex   { set leaf [::questlog::match::rx_leaf $val [dict get $c regions] $neg] }
                 tool    { set leaf [::questlog::match::tool_leaf [dict get $c selkind] \
-                                        [dict get $c selspec] $val $neg] }
+                                        [dict get $c selspec] $val $neg [dict get $c asked]] }
             }
             lappend andnodes [::questlog::match::tnode_leaf [llength $leaves]]
             lappend leaves $leaf

@@ -181,9 +181,16 @@ $::questlog::cli::commandline::CL option --tool: -section clause -repeat -tag cl
     -suffix selector -arg value \
     -fold {lassign [::questlog::search::tool_selector $suffix] selkind selspec
            lappend cur [dict create kind tool selkind $selkind selspec $selspec \
-               value $value neg $pending_neg]
-           set pending_neg 0} \
+               value $value neg $pending_neg asked $pending_asked]
+           set pending_neg 0
+           set pending_asked 0} \
     -help {{A file the session touched (by path-tail), or a tool it used.}}
+$::questlog::cli::commandline::CL option --asked -section clause -repeat \
+    -modes {json markdown shortstat} -because {the GUI's tool criterion has no asked form} \
+    -fold {set pending_asked 1} \
+    -help {{Narrow the tool clause after it to the calls Claude Code asked}
+           {about before running them: approved or refused by you, or}
+           {refused because a headless run had nobody to ask.}}
 
 $::questlog::cli::commandline::CL option --or -section clause -repeat \
     -modes {json markdown shortstat} -because {the GUI ANDs its criteria} \
@@ -357,7 +364,8 @@ proc ::questlog::cli::commandline::keyword_restriction {value suffix} {
 #
 #   mode           gui | json | markdown | shortstat
 #   groups         the OR-of-ANDs: a list of AND-groups, each a list of clause
-#                  dicts {kind keyword|regex|tool, ..., neg 0|1}
+#                  dicts {kind keyword|regex|tool, ..., neg 0|1}, a tool clause
+#                  also carrying asked 0|1
 #   since until subtree limit limit_matches accrued nocase ctx_before ctx_after
 #   dialogue dialogue_roles font debug
 #   human_gap      {threshold credit} in minutes, the config default unless
@@ -389,6 +397,7 @@ proc ::questlog::cli::commandline::parse {argv} {
     set groups [list]
     set cur [list]
     set pending_neg 0
+    set pending_asked 0
 
     # Each occurrence runs the fold its own declaration carries, so no option
     # can be written into the grammar without a meaning, and none is reached by
@@ -400,14 +409,18 @@ proc ::questlog::cli::commandline::parse {argv} {
         # A pending --not may only be followed by a clause; letting a bound or
         # output flag through here would silently carry the negation across it
         # to whatever clause comes later.
-        if {$pending_neg && [$CL tag_of $name] ne "clause"} {
+        if {$pending_neg && [$CL tag_of $name] ne "clause" && $name ne "--asked"} {
             if {$name eq "--not"} { $CL fail "--not --not is not allowed" }
             $CL fail "--not must be followed by a clause, not '$name'"
+        }
+        if {$pending_asked && $name ne "--tool:"} {
+            $CL fail "--asked must be followed by a tool clause, not '$name'"
         }
         set fold [$CL fold_of $name]
         if {$fold ne ""} { eval $fold }
     }
     if {$pending_neg} { $CL fail "--not has no following clause" }
+    if {$pending_asked} { $CL fail "--asked has no following tool clause" }
     if {[llength $cur]} {
         lappend groups $cur
     } elseif {[llength $groups]} {

@@ -287,7 +287,7 @@ set ::questlog::search::WorkerScript {
 # literals sits above this one, inside scan_file: a file that cannot satisfy
 # the clause tree at all skips its parse work wholesale. At end of file, if the
 # tree holds, deliver the file's row and its match list (in line order) together
-# through OnFile; each match is a dict {path lineoff ts btype content folder}.
+# through OnFile; each match is a dict {path lineoff ts cwd asked btype content folder}.
 #
 # Side effect: as a free byproduct of reading each file, the row data
 # (multi-turn predicate, first prompt, cwd_hint, first timestamp) is fed

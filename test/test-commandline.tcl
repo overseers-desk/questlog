@@ -62,8 +62,18 @@ check clause_neg {0 1} \
 # A :regions suffix rides on the clause; a tool clause carries its selector.
 check clause_regions {tool_result} \
     [dict get [lindex [dict get [parse --json --keyword:tool-result x] groups] 0 0] regions]
-check clause_tool_file {kind tool selkind file selspec read value c.tcl neg 0} \
+check clause_tool_file {kind tool selkind file selspec read value c.tcl neg 0 asked 0} \
     [lindex [dict get [parse --tool:read c.tcl] groups] 0 0]
+
+# --asked rides on the tool clause that follows it, after a --not or alone; it
+# narrows a tool clause and nothing else.
+check clause_asked {0 1} \
+    [lmap c [lindex [dict get [parse --json --tool:bash x --asked --tool:bash y] groups] 0] { dict get $c asked }]
+check clause_not_asked {1 1} \
+    [lmap k {neg asked} { dict get [lindex [dict get [parse --json --keyword z --not --asked --tool:bash y] groups] 0 1] $k }]
+check asked_before_keyword "--asked must be followed by a tool clause, not '--keyword'" \
+    [refusal --json --asked --keyword x]
+check asked_dangling "--asked has no following tool clause" [refusal --json --tool:bash x --asked]
 check clause_tool_name Agent \
     [dict get [lindex [dict get [parse --tool:agent ""] groups] 0 0] selspec]
 

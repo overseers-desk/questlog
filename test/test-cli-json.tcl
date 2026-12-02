@@ -83,7 +83,7 @@ check "format_json: output is valid JSON" \
 # A single match with a two-turn window (grep -A/-B/-C). The window rides beside
 # the existing line/type/content, so a consumer reading only the snippet is
 # unaffected; each turn names its line, role label, full body, and match bool.
-set wm [list [dict create line 40 type assistant content "snip" window [list \
+set wm [list [dict create line 40 type assistant ts "" cwd "" asked {} content "snip" window [list \
     [dict create line 38 role USER text "the question" match 0] \
     [dict create line 40 role ASSISTANT text "the full reply" match 1]]]]
 set wout [::questlog::cli::main::format_matches $wm]
@@ -95,6 +95,23 @@ check "format_matches: the hit turn is match true" \
     [regexp -- {"line":40,"role":"ASSISTANT","text":"the full reply","match":true} $wout] 1
 check "format_matches: a windowed match is valid JSON" \
     [expr {![catch {::json::json2dict "\[$wout\]"}]}] 1
+
+# ---- a hit carries its record's ts and cwd; an asked hit, the answer ---------
+
+set am [list [dict create line 7 type tool_use ts 2026-12-02T18:36:41.269Z \
+    cwd /w/examine content "Bash(command=for v in 1 2; do ...; done)" \
+    asked [dict create answer approved by you scope once reason safetyCheck \
+        detail dangerousRemoval]]]
+set aout [::questlog::cli::main::format_matches $am]
+check "format_matches: a hit names its record's ts and cwd" \
+    [regexp -- {"ts":"2026-12-02T18:36:41.269Z","cwd":"/w/examine"} $aout] 1
+check "format_matches: an asked hit carries the answer, who gave it and why" \
+    [regexp -- {"asked":\{"answer":"approved","by":"you","scope":"once","reason":"safetyCheck","detail":"dangerousRemoval"\}} $aout] 1
+check "format_matches: an asked hit is valid JSON" \
+    [expr {![catch {::json::json2dict "\[$aout\]"}]}] 1
+check "format_matches: a hit no asked clause found carries no asked" \
+    [regexp -- {"asked"} [::questlog::cli::main::format_matches [list \
+        [dict create line 1 type user ts "" cwd "" asked {} content x]]]] 0
 
 # escape_json: every C0 control is escaped, so ANSI-bearing transcript
 # content cannot break the emitted document.

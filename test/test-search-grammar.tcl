@@ -77,7 +77,7 @@ check tree_not_flag {0 1} [lmap l [dict get [tree --keyword A --not --keyword B]
 # A region suffix rides on the leaf; --case clears nocase.
 check tree_regions {tool_result} [dict get [lindex [dict get [tree --keyword:tool-result x] leaves] 0] regions]
 check tree_case    0 [dict get [tree --case --keyword x] nocase]
-check tree_tool    {kind tool sel file spec read value c.tcl neg 0} \
+check tree_tool    {kind tool sel file spec read value c.tcl neg 0 asked 0} \
     [lindex [dict get [tree --tool:read c.tcl] leaves] 0]
 
 # ---- the global bounds ride beside the clause tree -------------------------
@@ -145,7 +145,7 @@ check ex_tool_or         1 [q --tool:edit config.tcl --or --tool:read other.tcl]
 check ex_tail_boundary 0 [q --tool:read fig.tcl]
 check ex_tail_ext      1 [q --tool:read .tcl]
 # Tool-name canonicalisation covers the newer built-ins.
-check tool_agent {kind tool sel tool spec Agent value {} neg 0} \
+check tool_agent {kind tool sel tool spec Agent value {} neg 0 asked 0} \
     [lindex [dict get [tree --tool:agent ""] leaves] 0]
 check tool_multiedit Agent [dict get [lindex [dict get [tree --tool:AGENT x] leaves] 0] spec]
 # Session-wide conjunction across records: auth (user, line 1) and TODO

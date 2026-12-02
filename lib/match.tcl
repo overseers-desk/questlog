@@ -216,16 +216,18 @@ proc ::questlog::match::btype_in_regions {btype regions} {
 
 # A content condition is one leaf clause: a keyword or regex needle in an
 # optional region set, or a structured tool/file condition. neg negates the
-# leaf (a --not in front of it). These constructors are the one home for the
-# leaf shape leaf_record_hit reads and the CLI and GUI builders write.
+# leaf (a --not in front of it); asked narrows a tool leaf to the calls Claude
+# Code asked about before running (an --asked in front of it). These
+# constructors are the one home for the leaf shape leaf_record_hit reads and the
+# CLI and GUI builders write.
 proc ::questlog::match::kw_leaf {needle regions neg} {
     return [dict create kind keyword needle $needle regions $regions neg $neg]
 }
 proc ::questlog::match::rx_leaf {needle regions neg} {
     return [dict create kind regex needle $needle regions $regions neg $neg]
 }
-proc ::questlog::match::tool_leaf {sel spec value neg} {
-    return [dict create kind tool sel $sel spec $spec value $value neg $neg]
+proc ::questlog::match::tool_leaf {sel spec value neg {asked 0}} {
+    return [dict create kind tool sel $sel spec $spec value $value neg $neg asked $asked]
 }
 
 # Leaf clauses combine by a boolean tree: a leaf node names a leaf by id, and
@@ -258,15 +260,19 @@ proc ::questlog::match::eval_tree {node effsat} {
 }
 
 # leaf_record_hit leaf rec nocase - the evidence one parsed record gives for one
-# leaf clause. Returns {sat hits}: sat is 1 iff the leaf matches somewhere in
+# leaf clause. Returns {sat hits pending}: sat is 1 iff the leaf matches somewhere in
 # this record, and hits is the list of {btype content} snippets it would
 # contribute. A keyword or regex leaf walks the record's content blocks narrowed
 # by its region set (empty = anywhere); a tool leaf walks the record's tool_uses
 # - a file leaf by the op's tool set and a path tail, a tool leaf by name with
 # an empty or substring key. nocase governs keyword matching only; a regex
-# carries its own case (folding someone's pattern would be wrong).
+# carries its own case (folding someone's pattern would be wrong). An asked tool
+# leaf cannot settle on the call alone, since whether Claude Code asked is
+# recorded on the call's result: its matching calls come back as pending, a list
+# of {tool_use_id content}, for scan_file to settle when their results arrive.
 proc ::questlog::match::leaf_record_hit {leaf rec nocase} {
     set hits [list]
+    set pending [list]
     set sat 0
     switch -- [dict get $leaf kind] {
         keyword {
@@ -312,29 +318,27 @@ proc ::questlog::match::leaf_record_hit {leaf rec nocase} {
                     if {[dict get $t name] ni [::questlog::match::op_toolset $spec]} continue
                     set tp [dict get $t path]
                     set off [expr {[string length $tp] - [string length $val]}]
-                    if {$off >= 0 && [string range $tp $off end] eq $val
+                    if {!($off >= 0 && [string range $tp $off end] eq $val
                         && ($off == 0 || [string index $tp $off-1] in {/ .}
-                            || [string index $val 0] eq ".")} {
-                        set sat 1
-                        lappend hits [list tool_use \
-                            [::questlog::match::clean_text [dict get $t rendered]]]
-                        break
-                    }
+                            || [string index $val 0] eq "."))} continue
                 } else {
                     # A use of the named tool whose invocation text contains the
                     # key (an empty key = any use of that tool).
                     if {[dict get $t name] ne $spec} continue
-                    if {$val eq "" || [string first $val [dict get $t text]] >= 0} {
-                        set sat 1
-                        lappend hits [list tool_use \
-                            [::questlog::match::clean_text [dict get $t rendered]]]
-                        break
-                    }
+                    if {$val ne "" && [string first $val [dict get $t text]] < 0} continue
                 }
+                set snip [::questlog::match::clean_text [dict get $t rendered]]
+                if {[dict get $leaf asked]} {
+                    lappend pending [list [dict get $t id] $snip]
+                    continue
+                }
+                set sat 1
+                lappend hits [list tool_use $snip]
+                break
             }
         }
     }
-    return [dict create sat $sat hits $hits]
+    return [dict create sat $sat hits $hits pending $pending]
 }
 
 # leaf_name_hit leaf names nocase - the evidence a session's name history gives
@@ -385,9 +389,11 @@ proc ::questlog::match::leaf_name_hit {leaf names nocase} {
 #           is_child parent_path parent_uuid - or "" if $path could not be opened
 #           or the scan was cancelled. is_first is the caller's to derive (per
 #           session, across files), so it is not set here.
-#   matches list of matchcore dicts {path lineoff ts btype content folder
-#           is_child parent_path parent_uuid agent_id} in line order, non-empty
-#           only when the clause tree is satisfied.
+#   matches list of matchcore dicts {path lineoff ts cwd asked btype content
+#           folder is_child parent_path parent_uuid agent_id} in line order,
+#           non-empty only when the clause tree is satisfied. ts and cwd are the
+#           hit's own record's; asked is line_asks's answer for a hit an asked
+#           leaf found, empty otherwise.
 #
 
 # A `*<needle>*` glob for a single fold literal's match -nocase fast path. One
@@ -596,6 +602,13 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
     set buffer [list]
     set seen [dict create]
     set names [dict create]
+    # An asked leaf's calls wait here, by tool_use id, for the result line that
+    # says whether Claude Code asked: {lid lineno content ts cwd} per entry.
+    set asking 0
+    foreach leaf $leaves {
+        if {[dict get $leaf kind] eq "tool" && [dict get $leaf asked]} { set asking 1 }
+    }
+    set pending [dict create]
     if {[catch {open $path r} fh]} { return [list "" {}] }
     chan configure $fh -encoding utf-8 -profile replace
     # The row work and the leaf work share one loop body, driven by do_row /
@@ -679,6 +692,27 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
                 continue
             }
             if {$do_leaves} {
+                if {$asking && [dict size $pending]} {
+                    foreach a [::logman::line_asks $line] {
+                        set id [dict get $a id]
+                        if {![dict exists $pending $id]} continue
+                        foreach p [dict get $pending $id] {
+                            lassign $p lid plineno pcontent pts pcwd
+                            if {![dict exists $settled $lid]} {
+                                dict set settled $lid 1
+                                incr unsettled -1
+                            }
+                            dict set leafsat $lid 1
+                            if {[dict get [lindex $leaves $lid] neg]} continue
+                            set key "$plineno tool_use $pcontent"
+                            if {[dict exists $seen $key]} continue
+                            dict set seen $key 1
+                            lappend buffer [list $plineno tool_use $pcontent $pts $pcwd \
+                                [dict remove $a id]]
+                        }
+                        dict unset pending $id
+                    }
+                }
                 set candidate $always_candidate
                 if {!$candidate && [llength $kw_needles] > 0} {
                     if {$kw_pat ne ""} {
@@ -711,9 +745,15 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
                     # leaves, so a negated leaf's incidental matches never pollute
                     # the result pane.
                     set changed 0
+                    set rts  [dict getdef $rec timestamp ""]
+                    set rcwd [dict getdef $rec cwd ""]
                     for {set lid 0} {$lid < $nleaves} {incr lid} {
                         set leaf [lindex $leaves $lid]
                         set lr [::questlog::match::leaf_record_hit $leaf $rec $nocase]
+                        foreach p [dict get $lr pending] {
+                            lassign $p id content
+                            dict lappend pending $id [list $lid $lineno $content $rts $rcwd]
+                        }
                         if {![dict get $lr sat]} continue
                         if {![dict exists $settled $lid]} {
                             dict set settled $lid 1
@@ -727,7 +767,7 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
                             set key "$lineno $btype $content"
                             if {[dict exists $seen $key]} continue
                             dict set seen $key 1
-                            lappend buffer [list $lineno $btype $content]
+                            lappend buffer [list $lineno $btype $content $rts $rcwd {}]
                             set changed 1
                         }
                     }
@@ -858,7 +898,7 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
             set key "$hlineno $hbtype $hcontent"
             if {[dict exists $seen $key]} continue
             dict set seen $key 1
-            lappend buffer [list $hlineno $hbtype $hcontent]
+            lappend buffer [list $hlineno $hbtype $hcontent "" "" {}]
         }
     }
     # Body hits buffer in line order; a name hit anchors on an early title line, so
@@ -879,9 +919,10 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
     if {[::questlog::match::eval_tree $tree $effsat] && [llength $buffer] > 0} {
         set agent_id [file rootname [file tail $path]]
         foreach ev $buffer {
-            lassign $ev evlineno evbtype evcontent
+            lassign $ev evlineno evbtype evcontent evts evcwd evasked
             lappend matches [dict create path $path lineoff $evlineno \
-                ts $first_ts btype $evbtype content $evcontent folder $folder \
+                ts $evts cwd $evcwd asked $evasked \
+                btype $evbtype content $evcontent folder $folder \
                 is_child $is_child parent_path $parent_path \
                 parent_uuid $parent_uuid agent_id $agent_id]
         }
