@@ -971,8 +971,9 @@ proc ::logman::dialogue_body {rec {roles {}}} {
 # Walk an assistant record's tool_use blocks. Returns one dict per block:
 #   {id <tool_use id>  name <tool>  path <file_path|notebook_path|"">
 #    rendered <NAME(args)>  text <uncapped argument values, whitespace-collapsed>}
-# The id is the key the call's tool_result, and line_asks, answer to. Path is the file the built-in tool acted on, read off the parsed input
-# rather than the rendered string, so it carries the full untruncated path
+# The id is the key the call's tool_result, and line_asks, answer to. Path is the
+# file the built-in tool acted on, read off the parsed input rather than the
+# rendered string, so it carries the full untruncated path
 # and the NotebookEdit notebook_path; the `file` criterion matches it by
 # suffix. `text` is the uncapped join of the input values, which the `tool`
 # criterion matches a key against by substring - so a key past tool_render_cap
