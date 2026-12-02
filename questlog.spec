@@ -1,5 +1,5 @@
 Name:           questlog
-Version:        1.3.4
+Version:        1.3.5
 Release:        1%{?dist}
 Summary:        GUI for finding, reading, and reopening past Claude Code sessions
 License:        MIT
@@ -60,6 +60,11 @@ install -D -m 0644 assets/questlog-512.png \
 %{_datadir}/icons/hicolor/512x512/apps/questlog.png
 
 %changelog
+* Thu Dec 03 2026 Weiwu Zhang <a@colourful.land> - 1.3.5-1
+- CLI: --asked, put before a tool clause, keeps only the calls Claude Code asked you about before running them: the ones you approved or refused, and the ones a headless run refused because nobody was there to answer. Each such --json hit says what the answer was, who gave it, and the reason Claude Code gave for asking (safetyCheck/dangerousRemoval, bashMiss:too-complex, workingDir and others), so `questlog --json --asked --tool:Bash ''` lists the commands that stopped to ask
+- CLI: a --json hit names the time and working directory of the record it was found in
+- Totals: --json, for each session, subagent and folder, and --shortstat, in the whole and folder by folder, count the calls Claude Code asked about by the reason it gave (logman 1.7, tallyman 1.10)
+
 * Tue Dec 01 2026 Weiwu Zhang <a@colourful.land> - 1.3.4-1
 - Sessions list: the min-turns floor starts at 1, so a one-turn session shows at startup; the old floor of 2 had hidden sessions that were worth a look
 - Sessions list: a project folder groups the folders beneath it, and its rule draws over two or more rows
