@@ -16,6 +16,7 @@ The tool exists for the moments you go back to a session after it is finished, a
 - A figure or conclusion from a session is challenged later, and you need to go back and check its source and reasoning.
 - You cannot recall which project a conversation lived in, and grep-by-memory fails because what you typed was "ok now do the thing". The pile has grown past where `ls -lt` and scrolling still work.
 - You want the session that last touched a particular file, and the reasoning around the change.
+- Claude Code keeps stopping to ask before it runs a command, and you want the commands it asked about and the reason it gave each time, so you can allow them or stop them being issued.
 - You need a past session read as a conversation, not as a wall of thousand-character JSONL lines.
 - You renamed a project folder and its sessions vanished from `/resume`, or you simply want them grouped and moved without loss.
 - You run several sessions across terminals and cannot tell which is working and which is waiting for you.
