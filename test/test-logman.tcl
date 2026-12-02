@@ -154,6 +154,29 @@ check tools_write        {Write:/a/w.tcl}           [np $r_write]
 check tools_read         {Read:/a/r.tcl}            [np $r_read]
 check tools_mixed        {Edit:/a/b.tcl Read:/a/r.tcl} [np $r_mixed]
 check tools_user_empty   {}                         [np $user_str]
+check tools_id {toolu_1} [lmap t [::logman::record_tool_uses [::logman::parse_line \
+    {{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}}]] \
+    {dict get $t id}]
+
+# line_asks: the tool results whose permission outcome was "ask", as Claude Code
+# records them - a person's approval or refusal, a headless run's refusal for
+# want of anyone to answer - and none for a call a mode, rule or hook settled.
+proc asks {line} {
+    lmap a [::logman::line_asks $line] {
+        list [dict get $a id] [dict get $a answer] [dict get $a by] [dict get $a scope] \
+            [dict get $a reason] [dict get $a detail]
+    }
+}
+check asks_approved {{t1 approved you once safetyCheck dangerousRemoval}} [asks \
+    {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"user_temporary","grantScope":"once","reasonCode":"safetyCheck","circuitBreaker":"dangerousRemoval"}}}]
+check asks_refused_by_you {{t2 refused you {} unknown {}}} [asks \
+    {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t2","type":"tool_result","content":"no","is_error":true}]},"permissionDecision":{"decision":"reject","source":"user_reject","reasonCode":"unknown"},"toolDenialKind":"user-rejected"}}]
+check asks_refused_headless {{t3 refused nobody {} bashMiss:too-complex {}}} [asks \
+    {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t3","type":"tool_result","content":"no","is_error":true}]},"permissionDecision":{"decision":"reject","source":"config","reasonCode":"bashMiss:too-complex"},"toolDenialKind":"user-rejected"}}]
+check asks_mode_allowed {} [asks \
+    {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t4","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"config","reasonType":"mode"}}}]
+check asks_rule_denied {} [asks \
+    {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t5","type":"tool_result","content":"no"}]},"permissionDecision":{"decision":"reject","source":"hook","reasonType":"hook","reasonCode":"hook:PreToolUse"},"toolDenialKind":"permission-rule"}}]
 
 # leaf_record_hit: per-record evidence for one leaf clause. sat tells whether the
 # leaf matches the record; nh counts the snippets it would contribute. Leaves are

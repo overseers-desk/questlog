@@ -8,7 +8,7 @@ package require Tcl 9
 package require json
 
 namespace eval ::logman {
-    namespace export extract_text extract_blocks record_tool_uses \
+    namespace export extract_text extract_blocks record_tool_uses line_asks \
         is_compact_boundary record_timestamp parse_iso fmt_gap first_cwd \
         is_user_turn is_hidden_record format_tool_use_full order_tool_keys \
         is_turn_start opens_turn mark_turn_runs count_turn_line note_line \
@@ -969,9 +969,9 @@ proc ::logman::dialogue_body {rec {roles {}}} {
 }
 
 # Walk an assistant record's tool_use blocks. Returns one dict per block:
-#   {name <tool>  path <file_path|notebook_path|"">  rendered <NAME(args)>
-#    text <uncapped argument values, whitespace-collapsed>}
-# Path is the file the built-in tool acted on, read off the parsed input
+#   {id <tool_use id>  name <tool>  path <file_path|notebook_path|"">
+#    rendered <NAME(args)>  text <uncapped argument values, whitespace-collapsed>}
+# The id is the key the call's tool_result, and line_asks, answer to. Path is the file the built-in tool acted on, read off the parsed input
 # rather than the rendered string, so it carries the full untruncated path
 # and the NotebookEdit notebook_path; the `file` criterion matches it by
 # suffix. `text` is the uncapped join of the input values, which the `tool`
@@ -1006,9 +1006,46 @@ proc ::logman::record_tool_uses {rec} {
                 lappend vals [regsub -all {[\s]+} [dict get $input $k] " "]
             }
         }
-        lappend out [dict create name $name path $path \
+        lappend out [dict create id [dict getdef $blk id ""] name $name path $path \
                          rendered [format_tool_use_full $name $input] \
                          text [string trim [join $vals " "]]]
+    }
+    return $out
+}
+
+# The calls a raw line records Claude Code asking about before they ran: the
+# "ask" of its allow / ask / deny permission outcomes. One dict per tool_result
+# the line carries,
+#   {id <tool_use_id>  answer approved|refused  by you|nobody
+#    scope <grantScope>  reason <reasonCode>  detail <circuitBreaker>}
+# the last three "" where the decision names none. A person answered when the
+# decision's source is theirs (user_temporary, user_reject); a headless run,
+# with nobody to answer, refuses with source config and the denial kind an
+# interactive refusal also carries, user-rejected, which a deny rule never
+# does. Every other line returns empty off a substring test, unparsed.
+proc ::logman::line_asks {line} {
+    if {[string first {"source":"user} $line] < 0
+            && [string first {"toolDenialKind":"user-rejected"} $line] < 0} {
+        return {}
+    }
+    set rec [parse_line $line]
+    if {$rec eq "" || ![dict exists $rec permissionDecision]} { return {} }
+    set pd [dict get $rec permissionDecision]
+    set by [expr {[string match user* [dict getdef $pd source ""]] ? "you" : "nobody"}]
+    if {$by eq "nobody" && [dict getdef $rec toolDenialKind ""] ne "user-rejected"} {
+        return {}
+    }
+    set ask [dict create \
+        answer [expr {[dict getdef $pd decision ""] eq "accept" ? "approved" : "refused"}] \
+        by $by scope [dict getdef $pd grantScope ""] \
+        reason [dict getdef $pd reasonCode ""] detail [dict getdef $pd circuitBreaker ""]]
+    set c [dict getdef $rec message content ""]
+    if {[is_string_content $c]} { return {} }
+    set out [list]
+    foreach blk $c {
+        if {[dict getdef $blk type ""] eq "tool_result"} {
+            lappend out [dict merge [dict create id [dict getdef $blk tool_use_id ""]] $ask]
+        }
     }
     return $out
 }
