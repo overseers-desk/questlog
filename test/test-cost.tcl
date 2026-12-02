@@ -218,6 +218,26 @@ set a [tallyman::accrue_lines {
 check "accrue_lines: the record's own time anchors it, and hour-kept writes pay the hour rate" \
     [format %.4f [dict get $a cost_usd]] 0.0042
 
+# The calls Claude Code asked about count by the reason it gave, with its
+# detail where it named one; a call a mode allowed is no ask. accrue_lines
+# counts only the asks answered inside its window.
+set asklines {
+    {{"type":"user","timestamp":"2026-01-15T10:00:00.000Z","message":{"role":"user","content":[{"tool_use_id":"a","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"user_temporary","grantScope":"once","reasonCode":"safetyCheck","circuitBreaker":"dangerousRemoval"}}}
+    {{"type":"user","timestamp":"2026-01-15T11:00:00.000Z","message":{"role":"user","content":[{"tool_use_id":"b","type":"tool_result","content":"no"}]},"permissionDecision":{"decision":"reject","source":"config","reasonCode":"bashMiss:too-complex"},"toolDenialKind":"user-rejected"}}
+    {{"type":"user","timestamp":"2026-01-15T12:00:00.000Z","message":{"role":"user","content":[{"tool_use_id":"c","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"user_temporary","grantScope":"session"}}}
+    {{"type":"user","timestamp":"2026-01-15T13:00:00.000Z","message":{"role":"user","content":[{"tool_use_id":"d","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"config","reasonType":"mode"}}}
+}
+check "parse_lines: asks count by reason and detail" \
+    [dict get [tallyman::parse_lines $asklines] asks] \
+    {safetyCheck/dangerousRemoval 1 bashMiss:too-complex 1 unrecorded 1}
+check "build_cost_dict: the asks ride into the cost dict" \
+    [dict get [tallyman::build_cost_dict [tallyman::parse_lines $asklines] $flat 1800 300] asks] \
+    {safetyCheck/dangerousRemoval 1 bashMiss:too-complex 1 unrecorded 1}
+check "accrue_lines: only the asks inside the window count" \
+    [dict get [tallyman::accrue_lines $asklines [clock scan "2026-01-15 10:30:00" -gmt 1] \
+        [clock scan "2026-01-15 11:30:00" -gmt 1] $flat 1800 300] asks] \
+    {bashMiss:too-complex 1}
+
 # The final request sent 2 + 99998 + 400000 = 500k of Opus 4.8's 1M window:
 # 50%. The later sidechain record (another context, however large) and the
 # trailing <synthetic> filler must not overwrite the reading.

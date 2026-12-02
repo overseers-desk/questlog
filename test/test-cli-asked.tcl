@@ -151,6 +151,25 @@ set win [dict get [lindex [dict get [session $out $AU] matches] 0] window]
 check "--asked -A 1: the window holds the call and its result" \
     [lmap t $win {dict get $t line}] {2 3}
 
+# ---- totals: every mode counts a session's asks, its subagents' included ----
+
+set out [::json::json2dict [run_cli --json --since all --asked --tool:Bash ""]]
+set a [session $out $AU]
+check "--json: a session counts its own asks by reason" \
+    [dict get $a asks] {safetyCheck/dangerousRemoval 1 workingDir 1}
+check "--json: a subagent counts its own" \
+    [dict get [lindex [dict get $a subagents] 0] asks] {bashMiss:cd-git-compound 1}
+check "--json: the folder's totals count the session whole, subagents included" \
+    [dict get [lindex $out 0] totals asks] \
+    {bashMiss:cd-git-compound 1 safetyCheck/dangerousRemoval 1 workingDir 1}
+set sstat [run_cli --shortstat --since all --keyword askmark]
+check "--shortstat: the asks line totals and breaks down by reason" \
+    [regexp -- {(?m)^asks               3 \(bashMiss:cd-git-compound 1, safetyCheck/dangerousRemoval 1, workingDir 1\)$} $sstat] 1
+check "--shortstat: a folder's line names its asks" \
+    [regexp -- {-w-asked\n    [^\n]* turns · 3 asks \(bashMiss:cd-git-compound 1, } $sstat] 1
+check "--shortstat: a folder with none says nothing of asks" \
+    [regexp -- {-w-quiet\n    [^\n]*asks} $sstat] 0
+
 # ---- the grammar ------------------------------------------------------------
 
 proc refusal {args} {

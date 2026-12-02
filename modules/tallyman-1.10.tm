@@ -1,7 +1,7 @@
 package require Tcl 9
 package require json
 package require logman
-package provide tallyman 1.9
+package provide tallyman 1.10
 
 # tallyman - prices a Claude Code session's token usage.
 #
@@ -11,8 +11,9 @@ package provide tallyman 1.9
 # several stream records that report one request, prices each request against
 # a time-versioned rate table, and sums per model. It also splits the
 # wall clock into machine and human time, reads the context occupancy off the
-# final request, and renders the short labels a caller shows for a model id
-# or a duration.
+# final request, counts the calls Claude Code asked the user about by why it
+# asked, and renders the short labels a caller shows for a model id or a
+# duration.
 #
 # tallyman is filesystem-free: it never opens a file and never parses a rate
 # file. The caller owns all I/O - it reads the transcript's lines off disk and
@@ -27,7 +28,8 @@ package provide tallyman 1.9
 # `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`,
 # and `cache_creation.ephemeral_1h_input_tokens`, the writes kept for an
 # hour); several stream records sharing one `requestId` are a single request,
-# deduped by taking the max usage across them.
+# deduped by taking the max usage across them. A tool result's
+# `permissionDecision` is read through logman's line_asks.
 #
 #   set res   [tallyman::parse_lines $lines]     ;# lines: a list of JSONL lines
 #   set costd [tallyman::build_cost_dict $res $rates $threshold $credit]
@@ -305,7 +307,7 @@ proc tallyman::_off_timeline {line} {
 #   {per_model {model -> {in out cw cr}}
 #    requests {{model in out cw cr cw_1h date} ...}
 #    first_ts  last_ts  turns  stamps {{epoch class} ...}  last_model
-#    ctx_tokens  ctx_model  ok}
+#    ctx_tokens  ctx_model  asks {reason -> count}  ok}
 # `ok` is always 1 - the caller decides what an unreadable file means and builds
 # its own ok-0 result for that case. Dedupes the several stream records that
 # report one requestId by taking the max usage per request: requests carries
@@ -331,6 +333,7 @@ proc tallyman::parse_lines {lines} {
     set last_ts ""
     set stamps [list]
     set ask_ids [dict create]
+    set asks [dict create]
     set last_model ""
     set ctx_tokens ""
     set ctx_model ""
@@ -343,6 +346,7 @@ proc tallyman::parse_lines {lines} {
         # edited before the assistant answered are one prompt, and a turn a
         # rewind abandoned is none (kept_turns, once the whole file is read).
         ::logman::note_line $line turnstate
+        foreach a [::logman::line_asks $line] { dict incr asks [ask_reason $a] }
         # An assistant record is parsed here, since its time is its own
         # timestamp field: a tool input on the line can carry one too, which
         # the first-string reading would take. Any other line's time is the
@@ -451,19 +455,29 @@ proc tallyman::parse_lines {lines} {
         first_ts $first_ts last_ts $last_ts \
         turns [llength [::logman::kept_turns turnstate]] stamps $stamps \
         last_model $last_model ctx_tokens $ctx_tokens ctx_model $ctx_model \
-        ok 1]
+        asks $asks ok 1]
+}
+
+# What an ask is counted under: the reason Claude Code gave for asking, with
+# its detail where it named one (safetyCheck/dangerousRemoval), or
+# "unrecorded" where it named no reason.
+proc tallyman::ask_reason {ask} {
+    set reason [dict get $ask reason]
+    if {$reason eq ""} { return unrecorded }
+    set detail [dict get $ask detail]
+    return [expr {$detail eq "" ? $reason : "$reason/$detail"}]
 }
 
 # A parse_lines result + the rate table + the human-gap rule (threshold and
 # credit, seconds, as split_secs reads them) -> the caller-facing cost dict:
 #   {cost_usd input_tokens output_tokens cache_write_tokens cache_read_tokens
-#    model_breakdown model turns duration_secs human_secs context_pct}
+#    model_breakdown model turns duration_secs human_secs context_pct asks}
 # context_pct is ctx_tokens as a whole percentage of ctx_model's window, ""
 # when the transcript carries no usage at all (an empty or windowed result),
 # so the cell reads as "no figure" rather than a false 0%.
 proc tallyman::build_cost_dict {res rates threshold credit} {
     if {![dict get $res ok]} {
-        return [dict create cost_usd 0.0 turns 0 duration_secs 0 human_secs 0 input_tokens 0 output_tokens 0 cache_write_tokens 0 cache_read_tokens 0 model_breakdown {} model "" context_pct ""]
+        return [dict create cost_usd 0.0 turns 0 duration_secs 0 human_secs 0 input_tokens 0 output_tokens 0 cache_write_tokens 0 cache_read_tokens 0 model_breakdown {} model "" context_pct "" asks {}]
     }
     set per_model [dict get $res per_model]
     set first_ts [dict get $res first_ts]
@@ -495,7 +509,8 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
         turns $turns \
         duration_secs $active \
         human_secs $human \
-        context_pct $ctx_pct]
+        context_pct $ctx_pct \
+        asks [dict getdef $res asks {}]]
 }
 
 # Cost accrued strictly inside the window [lo, hi] by each assistant message's
@@ -514,6 +529,7 @@ proc tallyman::accrue_lines {lines lo hi rates threshold credit} {
     set dummy_req 0
     set stamps [list]
     set ask_ids [dict create]
+    set asks [dict create]
     set last_model ""
     foreach line $lines {
         if {$line eq ""} continue
@@ -540,7 +556,10 @@ proc tallyman::accrue_lines {lines lo hi rates threshold credit} {
         # window opening mid-run still knows whether a prompt starts a turn;
         # only the counting is windowed, each turn tagged with its window.
         ::logman::note_line $line turnstate $in_win
-        if {$in_win} { lappend stamps [list $e [_classify_stamp $line $ask_ids]] }
+        if {$in_win} {
+            lappend stamps [list $e [_classify_stamp $line $ask_ids]]
+            foreach a [::logman::line_asks $line] { dict incr asks [ask_reason $a] }
+        }
 
         if {$rec eq ""} continue
         set msg [dict get $rec message]
@@ -607,6 +626,6 @@ proc tallyman::accrue_lines {lines lo hi rates threshold credit} {
     return [build_cost_dict [dict create per_model $per_model requests $requests \
         first_ts "" last_ts "" \
         turns [llength [lsearch -all -exact [::logman::kept_turns turnstate] 1]] \
-        stamps $stamps \
+        stamps $stamps asks $asks \
         last_model $last_model ok 1] $rates $threshold $credit]
 }

@@ -70,9 +70,10 @@ $::questlog::cli::commandline::CL option --markdown -section output -selects mar
            {its hits, rendered as reading-view turns.}}
 $::questlog::cli::commandline::CL option --shortstat -section output -selects shortstat \
     -help {{Emit a totals summary instead, headless: session and subagent}
-           {counts, turns, tokens, cost, human and machine time, the first and}
-           {last session and how many days hold one - over the whole result,}
-           {then again folder by folder, dearest first.}}
+           {counts, turns, the calls Claude Code asked about by reason, tokens,}
+           {cost, human and machine time, the first and last session and how}
+           {many days hold one - over the whole result, then again folder by}
+           {folder, dearest first.}}
 
 # The rule is read in every mode: the GUI seeds its ⋯ menu from it. A bare
 # threshold keeps the credit in force, so the calibrated knob moves alone.
