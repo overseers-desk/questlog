@@ -67,7 +67,7 @@ $::questlog::cli::commandline::CL option --json -section output -selects json \
     -help {{Emit the full result as JSON, headless.}}
 $::questlog::cli::commandline::CL option --markdown -section output -selects markdown \
     -help {{Emit the result as markdown, headless: each matching session with}
-           {its hits, rendered as reading-view turns.}}
+           {its hits as one-line snippets, or reading-view turns under -A/-B/-C.}}
 $::questlog::cli::commandline::CL option --shortstat -section output -selects shortstat \
     -help {{Emit a totals summary instead, headless: session and subagent}
            {counts, turns, the calls Claude Code asked about by reason, tokens,}
