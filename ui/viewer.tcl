@@ -283,11 +283,7 @@ oo::class create ::questlog::ui::Viewer {
         set WatchDirty 0
         my load
         my render
-        my index_matches $query
-        my index_tool_calls
-        my refresh_quote_control
-        my index_turns
-        my add_endhint
+        my index_all
         if {$scroll_to_line > 0} {
             my scroll_to_line $scroll_to_line
         } else {
@@ -1417,11 +1413,7 @@ oo::class create ::questlog::ui::Viewer {
             # Quiescence after growth: run the same catch-up pass resume_finish
             # runs, so the match/tool/quote/turn indexes and the endhint track
             # the appended records, and refresh the session's list row.
-            my index_matches $Query
-            my index_tool_calls
-            my refresh_quote_control
-            my index_turns
-            my add_endhint
+            my band_keep { my index_all }
             if {$OnRefresh ne ""} { {*}$OnRefresh $Path }
             set WatchDirty 0
         } elseif {$size < $WatchSize} {
@@ -1451,12 +1443,7 @@ oo::class create ::questlog::ui::Viewer {
         set LineMap [dict create]
         set LoadedLines 0
         my load
-        my render
-        my index_matches $Query
-        my index_tool_calls
-        my refresh_quote_control
-        my index_turns
-        my add_endhint
+        my band_keep { my render; my index_all }
         if {$tail} { my follow } else { $Text yview moveto $yv }
     }
 
@@ -1486,11 +1473,7 @@ oo::class create ::questlog::ui::Viewer {
         set Detached 0
         if {!$was_detached} {
             my append_new
-            my index_matches $Query
-            my index_tool_calls
-            my refresh_quote_control
-            my index_turns
-            my add_endhint
+            my band_keep { my index_all }
             my set_prompt_enabled 1
             if {$status} {
                 my prompt_status \
@@ -1788,11 +1771,17 @@ oo::class create ::questlog::ui::Viewer {
     # head-strip count from the recollected set makes the band's rows the
     # live set, so select_band_row's exact-set gate then passes and its
     # highlight tracks the step. An identical set (a first Next on the search
-    # term already shown) keeps the band's rarest-first order and open state,
-    # relabelling its rows in place: one index excerpts differently per term (a
-    # link's url, then its text). On a step: move the band highlight with it.
+    # term already shown) leaves the band as it is, refilled only when a label
+    # differs: one index excerpts differently per term (a link's url, then its
+    # text). On a step: move the band highlight with it.
     method on_find_collected {} {
-        if {$FindMatches ne $BandMatchSet} { my refill_match_band } else { my relabel_match_band }
+        set old $MatchLabels
+        set MatchLabels [lmap m $FindMatches { my find_excerpt $m }]
+        if {$FindMatches ne $BandMatchSet} {
+            my refresh_match_control
+        } elseif {$MatchLabels ne $old} {
+            my band_keep { my refresh_match_control }
+        }
     }
     method on_find_stepped {i} { my select_band_row $i }
 
@@ -1818,39 +1807,6 @@ oo::class create ::questlog::ui::Viewer {
     # "Sonnet", version digits) are equally chrome, not transcript - a search
     # for a family word or version number must never light every chip.
     method find_chrome_tags {} { return [list stub foldglyph modelchip editchip grouphdr] }
-
-    # Re-fill the Matches band and the head-strip count from the current
-    # FindMatches (a Ctrl-F recollect, not a search): rebuild the parallel
-    # per-match excerpts in document order, then hand to refresh_match_control,
-    # which records the band's set (BandMatchSet), fills the rows and sizes the
-    # count. An empty set collapses the band and hides the count, so the readers
-    # follow a term that matched nothing as faithfully as one that matched.
-    method refill_match_band {} {
-        set MatchLabels [list]
-        foreach m $FindMatches { lappend MatchLabels [my find_excerpt $m] }
-        my refresh_match_control
-    }
-
-    method relabel_match_band {} {
-        set labels [list]
-        foreach m $FindMatches { lappend labels [my find_excerpt $m] }
-        if {$labels eq $MatchLabels} return
-        set sel [$MatchList curselection]
-        set top [lindex [$MatchList yview] 0]
-        set i 0
-        foreach m $FindMatches lab $labels old $MatchLabels {
-            if {$lab ne $old} {
-                set fg [$MatchList itemcget $i -foreground]
-                $MatchList delete $i
-                $MatchList insert $i [lindex [my match_row $m $lab] 1]
-                $MatchList itemconfigure $i -foreground $fg
-            }
-            incr i
-        }
-        set MatchLabels $labels
-        foreach i $sel { $MatchList selection set $i }
-        $MatchList yview moveto $top
-    }
 
     # ---- match index (seeded from the search query) ------------------
 
@@ -1991,6 +1947,38 @@ oo::class create ::questlog::ui::Viewer {
             ASSISTANT     { return [::questlog::ui::theme::c assistant] }
             "TOOL RESULT" { return [::questlog::ui::theme::c tool_result] }
             default       { return [::questlog::ui::theme::c tool] }
+        }
+    }
+
+    # Fill every band list from the transcript as drawn, and end it with the
+    # hint.
+    method index_all {} {
+        my index_matches $Query
+        my index_tool_calls
+        my refresh_quote_control
+        my index_turns
+        my add_endhint
+    }
+
+    # Run a refill the reader did not ask for, leaving the band's tab, each
+    # list's scroll and selected row, and the current hit as they were. A row
+    # keeps its number as the session grows, except a match, whose place
+    # follows how common its term is; that one is found again by its index.
+    method band_keep {script} {
+        set hit [lindex $FindMatches $FindCur]
+        set held [list]
+        dict for {key d} $BandDesc {
+            set lb [dict get $d list]
+            lappend held $lb [$lb nearest 0] [$lb curselection]
+        }
+        dict set BandDesc matches auto 0
+        try { uplevel 1 $script } finally { dict set BandDesc matches auto 1 }
+        set FindCur [lsearch -exact $FindMatches $hit]
+        my update_find_readout
+        foreach {lb top sel} $held {
+            if {$sel ne "" && $lb eq $MatchList} { set sel [expr {max($FindCur, 0)}] }
+            if {$sel ne ""} { $lb selection set $sel }
+            $lb yview $top
         }
     }
 
@@ -2284,8 +2272,7 @@ oo::class create ::questlog::ui::Viewer {
     # counts in neither the numbering nor the head strip. The label was captured
     # at region_open (the prompt's first line, in the payload); collapse its
     # whitespace and clip it the way the match and quote rows clip, so a long or ragged opening still reads as one
-    # tidy row. Called from show and, after a streamed turn lands, from
-    # resume_finish - the store is the one source of truth, so a refill always
+    # tidy row. The store is the one source of truth, so a refill always
     # tracks region_count. Unlike the quote rows (appended live during render)
     # turn rows are not maintained incrementally, so this rebuilds them
     # wholesale.
@@ -2326,14 +2313,8 @@ oo::class create ::questlog::ui::Viewer {
         my refresh_band_control turns $Kept $lead
     }
 
-    # Jump the reading view to a clicked turn's header. A header line is never
-    # elided (the fold hides from the body down, keeping the header as the
-    # fold's visible handle), so the reveal here only unfolds a folded target
-    # and scrolls - it spills no detail. The jump still routes through
-    # reveal rather than a bare `see`, because that one-gate rule is the
-    # whole discipline: every transcript jump lands through the primitive that
-    # knows how to make an elided target visible, even where this particular
-    # target can never be elided.
+    # Jump the reading view to a clicked turn's header, opening the rolled-back
+    # branch that hides it, if one does.
     method turn_list_select {} {
         set sel [$TurnList curselection]
         if {$sel eq ""} return
