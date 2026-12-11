@@ -116,7 +116,12 @@ check "session, resolved: Resume in new terminal tab enabled" \
     [entry_state "Resume in new terminal tab" Menu] normal
 check "session, resolved: Copy resume command enabled" \
     [entry_state "Copy resume command" Menu] normal
-[set [info object namespace $SL]::Menu] unpost
+set m [set [info object namespace $SL]::Menu]
+clipboard clear
+$m invoke [$m index "Copy fork resume command"]
+check "resolved: Copy fork resume command copies a forking resume into the directory" \
+    [string match "cd '$SAND' && claude --resume * --fork-session" [clipboard get]] 1
+$m unpost
 clipboard clear
 $SL copy_selected_resume
 check "resolved: Ctrl+R copies a resume command into the directory" \
@@ -131,6 +136,8 @@ check "session, gone: Resume forked disabled" \
     [entry_state "Resume forked" Menu] disabled
 check "session, gone: Copy resume command disabled" \
     [entry_state "Copy resume command" Menu] disabled
+check "session, gone: Copy fork resume command disabled" \
+    [entry_state "Copy fork resume command" Menu] disabled
 check "session, gone: Reveal folder stays on the folder alone" \
     [entry_state "Reveal folder" Menu] normal
 [set [info object namespace $SL]::Menu] unpost

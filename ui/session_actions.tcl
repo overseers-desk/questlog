@@ -67,6 +67,9 @@ proc ::questlog::ui::session_actions::populate {menu ctx} {
     $menu add command -label "Copy resume command" -accelerator "Ctrl+R" \
         -command [list [namespace current]::act_copy_resume $ctx]
     dict lappend indices resume_indices [$menu index end]
+    $menu add command -label "Copy fork resume command" \
+        -command [list [namespace current]::act_copy_resume $ctx 1]
+    dict lappend indices resume_indices [$menu index end]
     $menu add command -label "Copy session id" \
         -command [list [namespace current]::act_copy_uuid $ctx]
     $menu add command -label "Copy session path" \
@@ -148,9 +151,9 @@ proc ::questlog::ui::session_actions::apply_state {menu indices state} {
 
 # ---- Tier-1 actions: depend only on the target + clipboard/parent. ----------
 
-proc ::questlog::ui::session_actions::act_copy_resume {ctx} {
+proc ::questlog::ui::session_actions::act_copy_resume {ctx {fork 0}} {
     {*}[dict get $ctx clipboard] [::questlog::ui::terminal::resume_command \
-        [tget $ctx cwd] [tget $ctx uuid]]
+        [tget $ctx cwd] [tget $ctx uuid] $fork]
 }
 proc ::questlog::ui::session_actions::act_copy_uuid {ctx} {
     {*}[dict get $ctx clipboard] [tget $ctx uuid]
