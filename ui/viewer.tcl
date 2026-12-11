@@ -2199,14 +2199,18 @@ oo::class create ::questlog::ui::Viewer {
         my refresh_tool_control
     }
 
-    # A record timestamp as a short local clock time for a timeline row. Seconds
-    # are kept (unlike the section header's %H:%M) so calls within the same
-    # minute stay distinguishable in order. Empty stamp renders as a placeholder
-    # rather than a misleading time.
+    # A record timestamp for an index row: the clock time alone for today, led
+    # by the date in the reader's LC_TIME form for any other day, so a bare time
+    # always means today. Seconds keep calls within one minute in order.
     method tool_time {ts_iso} {
         set epoch [my parse_iso $ts_iso]
         if {$epoch == 0} { return "--:--:--" }
-        return [clock format $epoch -format "%H:%M:%S"]
+        set day [clock format $epoch -format %Y-%m-%d]
+        if {$day eq [clock format [clock seconds] -format %Y-%m-%d]} {
+            return [clock format $epoch -format "%H:%M:%S"]
+        }
+        return [string trim [clock format $epoch -format "%x %H:%M:%S" \
+            -locale [::questlog::config::time_locale]]]
     }
 
     # Expose the Tools entry point from the collected calls (index_tool_calls has

@@ -278,6 +278,18 @@ check "a turn row reads its 1-based number, stamp and the prompt's first line" \
 check "turn rows carry 1-based numbers that increment down the list" \
     [$TurnLB get 1] \
     "2 · [$V tool_time [dict get [turn 1] ts]] · [dict get [turn 1] label]"
+set now_iso [clock format [clock seconds] -format %Y-%m-%dT%H:%M:%SZ -gmt 1]
+check "a stamp from today reads as the clock time alone" \
+    [$V tool_time $now_iso] \
+    [clock format [clock scan $now_iso -format %Y-%m-%dT%H:%M:%SZ -gmt 1] -format %H:%M:%S]
+set saved_lc [array get ::env LC_ALL]
+set ::env(LC_ALL) en_US.UTF-8
+set past [clock scan "2025-03-04 09:05:06" -format "%Y-%m-%d %H:%M:%S"]
+check "a stamp from another day leads with the date in the LC_TIME form" \
+    [$V tool_time [clock format $past -format %Y-%m-%dT%H:%M:%SZ -gmt 1]] \
+    "03/04/2025 09:05:06"
+unset ::env(LC_ALL)
+array set ::env $saved_lc
 
 # ---- 11. a Turns-tab jump scrolls the view to the target header ------------------
 # The old bbox-only check was vacuous: folded, the whole ToC fits the viewport
