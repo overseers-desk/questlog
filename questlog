@@ -227,6 +227,21 @@ proc ::questlog::config::claude_dir {} {
     return [file join $home .claude]
 }
 
+# The local locale Tcl should use to render a date, resolved POSIX-style from the
+# LC_TIME category rather than Tcl's -locale current (which reads LANG and would
+# show, say, Spanish on a machine whose LANG is es_ES but LC_TIME en_AU). The
+# .ENCODING suffix is stripped because -locale en_AU.UTF-8 falls back to C while
+# -locale en_AU resolves. The one home for the date locale; it sits
+# with claude_dir because readers in both lib/ and ui/ need it.
+proc ::questlog::config::time_locale {} {
+    foreach var {LC_ALL LC_TIME LANG} {
+        if {[info exists ::env($var)] && $::env($var) ne ""} {
+            return [lindex [split $::env($var) .] 0]
+        }
+    }
+    return C
+}
+
 # The suite and the isolated CLI workers need these defaults without running the
 # app: each sets ::questlog_config_only and sources this file, taking the config
 # namespace and stopping here. The guard is the price of config having no home

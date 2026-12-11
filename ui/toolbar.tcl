@@ -486,7 +486,7 @@ oo::class create ::questlog::ui::Toolbar {
     method build_mini_calendar {} {
         set cal $PopTop.f.cal
         foreach c [winfo children $cal] { destroy $c }
-        set loc [::questlog::scan::time_locale]
+        set loc [::questlog::config::time_locale]
         set anchor [clock scan $CalMonth -format %Y-%m-%d]
         set monthlabel [clock format $anchor -format "%B %Y" -locale $loc]
         set first_wd [scan [clock format $anchor -format %w] %d]

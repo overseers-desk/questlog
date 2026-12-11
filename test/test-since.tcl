@@ -89,7 +89,7 @@ check label_90m  {90 minutes} [::questlog::scan::since_label 90m]
 # The abs label tracks the locale, so assert against the same formatter rather
 # than a fixed string (otherwise the test would read en_AU on one box, C on another).
 check label_abs \
-    "since [string trim [clock format $abs_epoch -format %x -locale [::questlog::scan::time_locale]]]" \
+    "since [string trim [clock format $abs_epoch -format %x -locale [::questlog::config::time_locale]]]" \
     [::questlog::scan::since_label 2026-04-01]
 
 # ---- list_paths_for: a since bound prunes the scan corpus ----------

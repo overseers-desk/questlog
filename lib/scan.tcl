@@ -177,21 +177,6 @@ proc ::questlog::scan::ceiling_for {snapshot} {
     }
 }
 
-# The local locale Tcl should use to render a date, resolved POSIX-style from the
-# LC_TIME category rather than Tcl's -locale current (which reads LANG and would
-# show, say, Spanish on a machine whose LANG is es_ES but LC_TIME en_AU). The
-# .ENCODING suffix is stripped because -locale en_AU.UTF-8 falls back to C while
-# -locale en_AU resolves. The one home for the date locale, used by since_label
-# and the GUI calendar's month header.
-proc ::questlog::scan::time_locale {} {
-    foreach var {LC_ALL LC_TIME LANG} {
-        if {[info exists ::env($var)] && $::env($var) ne ""} {
-            return [lindex [split $::env($var) .] 0]
-        }
-    }
-    return C
-}
-
 # The one display-string home for a since value, shown by the GUI custom member.
 # "all" for no bound; a relative window as its largest exact unit, pluralised
 # ("6 hours", "2 weeks"); an absolute date rendered in the user's locale via the
@@ -202,8 +187,8 @@ proc ::questlog::scan::since_label {spec} {
     lassign [parse_since $spec] kind val
     switch -- $kind {
         none  { return all }
-        abs   { return "since [string trim [clock format $val -format %x -locale [time_locale]]]" }
-        absdt { return "since [string trim [clock format $val -format {%x %H:%M:%S} -locale [time_locale]]]" }
+        abs   { return "since [string trim [clock format $val -format %x -locale [::questlog::config::time_locale]]]" }
+        absdt { return "since [string trim [clock format $val -format {%x %H:%M:%S} -locale [::questlog::config::time_locale]]]" }
         rel  {
             foreach {unit secs} {week 604800 day 86400 hour 3600 minute 60} {
                 if {$val % $secs == 0} {
