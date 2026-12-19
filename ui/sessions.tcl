@@ -3762,6 +3762,7 @@ oo::class create ::questlog::ui::SessionList {
     # the node's folder heading (the row is now hidden or its folder collapsed),
     # then the absolute top.
     method rebuild_restore {anchor} {
+        ::questlog::watchdog::crumb "list rebuild_restore $anchor"
         if {$anchor eq ""} { $Text yview moveto 0; return }
         lassign $anchor kind key
         set m ""

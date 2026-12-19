@@ -195,6 +195,17 @@ namespace eval ::questlog::config {
     dict set Config drag_autoscroll_ms 60
     dict set Config drag_edge_band_px  16
 
+    # ---- watchdog ----------------------------------------------------------
+    # The watchdog thread (::questlog::watchdog) aborts the process once its
+    # memory, resident plus swapped, passes this many MB. A browse over the
+    # full history sits near 350, so the cap is far from honest work and a
+    # runaway reaches it in seconds.
+    dict set Config watchdog_mem_cap_mb 4096
+    # Seconds of main-thread silence the watchdog records as a stall. Recorded
+    # only: a long render is silent too.
+    dict set Config watchdog_stall_s 15
+    dict set Config watchdog_period_ms 1000
+
     # ---- debug -------------------------------------------------------------
     # 1 iff the launcher saw -debug 1: turns on the opt-in diagnostic log
     # (::questlog::debug), off by default so a normal run writes nothing. The
@@ -241,6 +252,11 @@ proc ::questlog::config::time_locale {} {
     }
     return C
 }
+
+# The watchdog loads with the config because the ui/ files leave it crumbs, and
+# the suite sources those files after a config-only source of this one. Loading
+# starts nothing; only the GUI branch below calls its start.
+source [file join $ROOT lib watchdog.tcl]
 
 # The suite and the isolated CLI workers need these defaults without running the
 # app: each sets ::questlog_config_only and sources this file, taking the config
@@ -400,4 +416,10 @@ proc questlog_seed {q} {
 if {[dict get $Query font] ne ""} {
     ::questlog::ui::theme::set_body_family [dict get $Query font]
 }
+::questlog::watchdog::start [dict create \
+    log [::questlog::watchdog::log_path] \
+    mem_cap_mb [::questlog::config::get watchdog_mem_cap_mb] \
+    stall_s [::questlog::config::get watchdog_stall_s] \
+    period_ms [::questlog::config::get watchdog_period_ms] \
+    info "questlog $QUESTLOG_VERSION tcl [info patchlevel] tk [package provide Tk]"]
 ::questlog::ui::app::start $ROOT [questlog_seed $Query]
