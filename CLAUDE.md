@@ -4,6 +4,10 @@ The invariants live in [`INVARIANTS.md`](INVARIANTS.md): read them before moving
 
 @INVARIANTS.md
 
+## Watchdog
+
+A GUI run starts a watchdog thread (`lib/watchdog.tcl`) that survives a main thread stuck inside one C call. It appends a record to `watchdog.log` under `$XDG_STATE_HOME/questlog` (`~/.local/state/questlog` when unset) and aborts the process when memory passes `watchdog_mem_cap_mb`; a main thread silent for `watchdog_stall_s` is recorded and left running. Each record ends with the crumb, the main thread's last note of what it was doing (`::questlog::watchdog::crumb`), which names the session or list batch to reproduce with. A healthy run writes nothing.
+
 ## Test conventions
 
 Each test locates the repo root from `info script`, adds `modules/` and `vendor/` to the tm path, carries its own `check` proc, and exits with its failure count. The coachman module's tests drive the harness against a fake claude binary through the `claude_bin` seam; nothing in the suite needs the real CLI.

@@ -236,6 +236,7 @@ oo::class create ::questlog::ui::Viewer {
     # the strip; the caller holds it already (the list keeps it in its store),
     # and the strip shows the cwd alone when there is none.
     method show {jsonl_path {scroll_to_line 0} {query {}} {name ""}} {
+        ::questlog::watchdog::crumb "viewer show $jsonl_path"
         # Leaving a session mid-stream detaches its turn (it finishes on disk and
         # reloads on next open) and folds the prompt bar away, like find_hide.
         # The bar is reset for the new session; a detached run never touches
@@ -1139,6 +1140,7 @@ oo::class create ::questlog::ui::Viewer {
     # at the bottom. Returns the number of records appended.
     method append_new {} {
         if {$Path eq "" || ![winfo exists $Text]} { return 0 }
+        ::questlog::watchdog::crumb "viewer tail $Path"
         if {[catch {open $Path r} fh]} { return 0 }
         chan configure $fh -encoding utf-8 -profile replace
         set lineno 0
@@ -1435,6 +1437,7 @@ oo::class create ::questlog::ui::Viewer {
     # and LineMap it also wipes need no separate reset here. The scroll position
     # is preserved across the swap, and a reader held at the tail stays there.
     method reload {} {
+        ::questlog::watchdog::crumb "viewer reload $Path"
         my copy_hide
         set yv [lindex [$Text yview] 0]
         set tail [my latched]

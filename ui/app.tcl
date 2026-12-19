@@ -652,6 +652,7 @@ proc ::questlog::ui::app::flush_scan {{slice 1}} {
     variable DeferredCost
     if {$ScanFlushTimer ne ""} { after cancel $ScanFlushTimer; set ScanFlushTimer "" }
     if {[llength $ScanPending] == 0} return
+    ::questlog::watchdog::crumb "list flush [llength $ScanPending] rows from [dict get [lindex $ScanPending 0] path]"
     set slice_ms [expr {$slice ? [::questlog::config::get scan_render_slice_ms] : 0}]
     set deadline [expr {[clock milliseconds] + $slice_ms}]
     set costing [expr {![::questlog::ui::any_criteria $PrevSnapshot]}]
