@@ -84,6 +84,24 @@ If stage 4 is not taken, its rows stay as they are today.
 
 **Invariant.** The third bullet of `INVARIANTS.md` says a scanned row lives in exactly one place. With Karlton, what is shown still has one home, the session list's store, and facts derived from content have one home, Karlton. The owner chose this structure on 2026-12-20; the amended wording is put to him with stage 3.
 
+## Design thinking
+
+**Why the balances have to be found.** Each decision in Karlton's shape sits between two ends that need no judgment to reach: keep nothing or keep everything, check nothing or check everything, own nothing or own everything. The two failure modes quoted above are what a snap to one end looks like. A balance cannot be borrowed, from an end, from an earlier answer or from this file, because the next case will differ. What carries over is the way of finding it. The owner, on 2026-12-20: "The importance is the reasoning to find the balance, rather than believing that balance does not need to be found and can be simply borrowed from extremes."
+
+**The exercise.** For a decision about Karlton:
+
+1. Say what is being traded, in this program's terms, as one axis.
+2. State each end as a concrete design and what it would do here, with a number where one exists.
+3. Find a test that a new case can be put through, so that where the case lands is derived each time and not remembered.
+4. Say what evidence places it, and what is unproven. A later measurement that moves it is the test working.
+5. Where the number of things in the design equals the number of things on some list (a kind per field, a kind per consumer, a freshness check per call site), ask by what principle items share one element. The length of the list as the only answer is the fault.
+
+**One example: three balances found on 2026-12-20.** They show the exercise at work and are open to challenge by the same means.
+
+- **Admission, what earns a place.** The ends: keep nothing, which is today, where every change of bound derives the whole bound again (#92); and keep everything derivable, a second copy of the corpus in another form. The test: what a fact costs to derive again, times how often it is asked for again, against what it weighs to hold and how hard it is to keep true. Where it landed: cost facts are in, in their flat form only (the two figures under "What goes in"); the session viewer's records are out, having one asker, a fast decode with the C parser and the weight in #91; scan rows are marginal, hence stage 4's condition. "Hard to keep true" keeps out whatever depends on more than the file's content, such as priced figures and labels. Kinds are counted by reads of the file, so there are two at most.
+- **Trust, how much evidence before an entry is believed.** The ends: believe an entry until some call site says otherwise; and prove it against the content, which costs the read the cache exists to save. The test: the cheapest evidence that changes whenever the content does, with what it misses written down. Where it landed: one stat per `get`. It misses the blind spot named above, and no writer is known that rewrites a transcript at unchanged size. A running session's cost also lags, but by the session list's choice of when to ask, which is no verdict of Karlton's. Unproven: how often the blind spot occurs.
+- **Reach, how much Karlton knows and does.** The ends: a bare dict that every caller stamps and checks for itself, which is the table of freshness checks above; and a data layer that knows the kinds, the producers, pricing and where a file is saved. The test: every decision about whether a held fact is still good, and about what holding it costs in memory, is inside; no meaning is. Where it landed: three procs with kinds opaque to them, `get` making the copy, and `put` replacing an entry whose stamp differs.
+
 ## What stays a read of the source
 
 Measured choices:
@@ -114,8 +132,8 @@ The baselines are the tables in #91 and #92; repeat those measurements against t
 
 - Stage 1: on a machine with `tcllib-critcl`, `::json::loaded` reads `critcl` in the main interpreter and in a pool worker. A differential run over the transcripts the default 7-day bound loads shows no line where the C parser fails and pure Tcl succeeds. Launch CPU-seconds fall.
 - Stage 2: peak memory while pricing the largest transcript is near the line-at-a-time figure in #91. `test/test-cost.tcl` passes with its literal line lists fed through a channel.
-- Stage 3: after the folder or time bound is changed and changed back, the cost pass reads no transcript whose stamp is unchanged (the scan still reads until stage 4). Changing the human-gap rule reads none at all. A test covers a changed `mtime`, a changed size, a deleted file, and a write that lands between `stamp` and the read.
-- Stage 4: a bound change reads no transcript whose stamp is unchanged, and the suite's scan tests pass.
+- Stage 3: after the folder or time bound is changed and changed back, the cost pass reads no transcript whose stamp is unchanged (the scan still reads until stage 4). Changing the human-gap rule reads none at all. After `get` and pricing, the held value is still plain text (`tcl::unsupported::representation` shows no list or dict form; `format %s` hands back the same value and is no copy). A path has at most one pricing job in flight. A test covers a changed `mtime`, a changed size, a deleted file, and a write that lands between `stamp` and the read.
+- Stage 4: a bound change reads no transcript whose stamp is unchanged, a `put` of one kind under a new stamp leaves no facts of the other kind, and the suite's scan tests pass.
 - Stage 5: memory held by an open session falls to its rendered text and indexes. A click on a row of the Tools list still scrolls the session to that call.
 
 ## Deferred
