@@ -197,9 +197,9 @@ namespace eval ::questlog::config {
 
     # ---- watchdog ----------------------------------------------------------
     # The watchdog thread (::questlog::watchdog) aborts the process once its
-    # memory, resident plus swapped, passes this many MB. A browse over the
-    # full history sits near 350, so the cap is far from honest work and a
-    # runaway reaches it in seconds.
+    # memory, resident plus swapped, passes this many MB. Honest memory follows
+    # the largest transcripts in the window, which the cost pass holds whole:
+    # a launch whose largest was 56 MB peaked near 800.
     dict set Config watchdog_mem_cap_mb 4096
     # Seconds of main-thread silence the watchdog records as a stall. Recorded
     # only: a long render is silent too.
