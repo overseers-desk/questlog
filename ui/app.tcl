@@ -51,7 +51,7 @@ namespace eval ::questlog::ui::app {
     variable ProgressLine     ;# in-flight "Scanning…" / "Searching…" text, owned by the mode
     variable ScanActive       ;# 1 while the corpus scan coroutine is in flight
     variable SearchActive     ;# 1 while a search is in flight
-    variable CostOutstanding  ;# path -> 1 once asked for again, for each cost job posted and not yet returned (the cost pass is live while any remain)
+    variable CostOutstanding  ;# path -> 1 if asked for again while its job was in flight, else 0; one entry per cost job posted and not yet returned (the cost pass is live while any remain)
     variable PrevSnapshot     ;# the last published snapshot: skips a no-op rebuild, and is what the scan callbacks read any_criteria against
 }
 
@@ -1423,9 +1423,9 @@ proc ::questlog::ui::app::set_human_gap {} {
 
 # ---- background cost queue ---------------------------------------------
 
-# One ask for a transcript's cost. Karlton answers for a transcript unchanged
-# since its facts were derived, and that hit is priced here with no job. A miss
-# posts a job, unless one is already in flight for the path.
+# Price one queued path. Karlton answers for a transcript unchanged since its
+# facts were derived, and that hit is priced here with no job. A miss posts a
+# job, unless one is already in flight for the path.
 proc ::questlog::ui::app::start_cost_one {path} {
     variable CostEpoch
     variable CostOutstanding
@@ -1466,15 +1466,15 @@ proc ::questlog::ui::app::cancel_cost {} {
     update_spinner
 }
 
-# Feed queued cost asks, visible reservoir first, keeping at most a pool-width
+# Feed the queued paths, visible reservoir first, keeping at most a pool-width
 # batch of jobs outstanding. The pool queue is FIFO and the arrival poll's
 # scan jobs share it, so a deep queued cost backlog would hold a live
 # session's row update behind whole-transcript parses; a shallow queue caps
 # that wait at one batch. The +2 margin keeps workers from idling between a
-# reply and its top-up. An ask Karlton answers is priced on this thread and
-# raises no count, so the loop stops at the scan_render_slice_ms budget and
-# re-arms, as flush_scan does. Called on every cost reply with the pool live;
-# armed by every other ask.
+# reply and its top-up. A path Karlton answers for is priced on this thread
+# and raises no count, so the loop stops at the scan_render_slice_ms budget
+# and re-arms, as flush_scan does. Called on every cost reply with the pool
+# live; armed by whatever else queues a path.
 proc ::questlog::ui::app::feed_cost {} {
     variable CostOutstanding
     variable VisibleCost
@@ -1493,8 +1493,8 @@ proc ::questlog::ui::app::feed_cost {} {
     }
 }
 
-# Feed on a later turn: the list asks inside its own loops, and an ask Karlton
-# answers would otherwise be priced there, outside any budget.
+# Feed on a later turn: the list queues paths inside its own loops, and one
+# Karlton answers for would otherwise be priced there, outside any budget.
 proc ::questlog::ui::app::arm_feed_cost {} {
     after cancel [namespace code feed_cost]
     after 0 [namespace code feed_cost]
@@ -1515,8 +1515,9 @@ proc ::questlog::ui::app::on_cost_worker_result {path epoch stamp result} {
     update_spinner
     # Priced from the facts as they arrived and not from a get: a running
     # session's file has usually moved on since the stamp, and it is still owed
-    # its first price. An ask made while the job was in flight is answered now,
-    # by Karlton if the file has not moved, by one more job if it has.
+    # its first price. A path queued again while its job was in flight is
+    # answered now, by Karlton if the file has not moved, by one more job if
+    # it has.
     if {$ok} { on_cost_result $path [::questlog::cost::build_cost_dict $result] }
     if {$again} { start_cost_one $path }
 }

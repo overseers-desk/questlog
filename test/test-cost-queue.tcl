@@ -4,8 +4,8 @@
 # a bound changed and changed back, or a moved human-gap rule, reads nothing
 # again. A path has one job in flight within a pass; a reply is filed even when
 # its pass was superseded; and a reply for a transcript that moved on while it
-# was parsed is still priced, so a running session gets its first figure. An
-# ask from the list is priced on a later turn, not inside the list's own call.
+# was parsed is still priced, so a running session gets its first figure. A
+# path the list queues is priced on a later turn, not inside the list's own call.
 #
 # Drives the real start_cost_one / feed_cost / on_cost_worker_result and the
 # real worker-side job_cost, with the pool's post captured so the test decides
@@ -69,7 +69,7 @@ namespace eval ::questlog::ui::app {
     set VisibleCost [list]
     set DeferredCost [list]
 }
-proc ask {args} {
+proc queue {args} {
     lappend ::questlog::ui::app::VisibleCost {*}$args
     ::questlog::ui::app::feed_cost
 }
@@ -93,13 +93,13 @@ foreach n {a b c d e} {
 }
 
 # ---- a miss posts one job per path ----
-ask $a $b
+queue $a $b
 check "a transcript Karlton has no facts for posts a job" [posted_paths] {a.jsonl b.jsonl}
 check "and nothing is priced before the job returns" $::PRICED {}
 ::questlog::ui::app::start_cost_one $a
-check "a second ask while the job is in flight posts nothing" [posted_paths] {a.jsonl b.jsonl}
+check "a path queued again while its job is in flight posts nothing" [posted_paths] {a.jsonl b.jsonl}
 run_posted
-check "each reply prices its path, and the ask made in flight is answered from Karlton" \
+check "each reply prices its path, and the one queued again in flight is answered from Karlton" \
     [lsort $::PRICED] {a.jsonl a.jsonl b.jsonl}
 check "no second job was posted for it" [posted_paths] {}
 check "no job is left in flight" [in_flight] 0
@@ -108,7 +108,7 @@ check "no job is left in flight" [in_flight] 0
 # asked for again
 set ::PRICED [list]
 ::questlog::ui::app::cancel_cost
-ask $a $b
+queue $a $b
 check "transcripts unchanged since they were derived are priced with no job" \
     [list [posted_paths] [lsort $::PRICED]] {{} {a.jsonl b.jsonl}}
 
@@ -117,7 +117,7 @@ set before [dict get $::COST a.jsonl human_secs]
 dict set ::questlog::config::Config cost_human_gap_threshold_min 60
 set ::PRICED [list]
 ::questlog::ui::app::cancel_cost
-ask $a
+queue $a
 check "a moved human-gap rule posts no job" [posted_paths] {}
 check "and the row is priced under the new rule" \
     [expr {[dict get $::COST a.jsonl human_secs] > $before}] 1
@@ -125,27 +125,27 @@ check "and the row is priced under the new rule" \
 # ---- a changed transcript is derived again ----
 write_transcript $a 40 [expr {$T0 + 60}]
 set ::PRICED [list]
-ask $a
+queue $a
 check "a transcript whose stamp moved posts a job" [posted_paths] {a.jsonl}
 run_posted
 check "and is priced when it returns" $::PRICED {a.jsonl}
 
 # ---- a reply from a superseded pass is filed, and the list does not hear of it
 set ::PRICED [list]
-ask $c
+queue $c
 set stale $::POSTED
 set ::POSTED [list]
 ::questlog::ui::app::cancel_cost
 lassign [lindex $stale 0] - path - epoch reply
 {*}$reply $path $epoch [::questlog::karlton::stamp $path] [::questlog::cost::parse_file $path]
 check "a reply from a superseded pass prices nothing" $::PRICED {}
-ask $c
+queue $c
 check "but its facts were filed, so the new pass needs no job" \
     [list [posted_paths] $::PRICED] {{} c.jsonl}
 
 # ---- a transcript that moves on while it is parsed (a running session) ----
 set ::PRICED [list]
-ask $d
+queue $d
 lassign [lindex $::POSTED 0] - path - epoch reply
 set ::POSTED [list]
 set stamp [::questlog::karlton::stamp $d]
@@ -158,15 +158,15 @@ check "and its facts do not answer for the newer file" [::questlog::karlton::get
 # ---- an unreadable file ----
 set ::PRICED [list]
 set gone [file join $dir gone.jsonl]
-ask $gone
+queue $gone
 run_posted
 check "an unreadable file is not priced, files nothing and leaves no job in flight" \
     [list $::PRICED [::questlog::karlton::get $gone] [in_flight]] {{} {} 0}
 
-# ---- an ask from the list is fed on a later turn, never inside the list's call
+# ---- a path the list queues is fed on a later turn, never inside the list's call
 set ::PRICED [list]
 ::questlog::ui::app::on_subagent_cost $b
-check "an ask Karlton answers is not priced inside the asking call" $::PRICED {}
+check "a path Karlton answers for is not priced inside the list's call" $::PRICED {}
 update
 check "the armed feed prices it on a later turn" $::PRICED {b.jsonl}
 set cap [expr {[::questlog::config::get pool_workers] + 2}]
@@ -175,21 +175,21 @@ for {set i 0} {$i < $cap + 3} {incr i} {
     write_transcript [file join $dir m$i.jsonl] 40 $T0
     ::questlog::ui::app::on_subagent_cost [file join $dir m$i.jsonl]
 }
-check "asks Karlton misses post no job inside the asking call" [posted_paths] {}
+check "paths Karlton has no facts for post no job inside the list's call" [posted_paths] {}
 update
 check "the armed feed posts at most the pool's width plus two" [llength $::POSTED] $cap
 run_posted
 check "replies top the pool up with the rest" [llength $::POSTED] 3
 run_posted
-check "and every ask is priced" [llength $::PRICED] [expr {$cap + 3}]
+check "and every queued path is priced" [llength $::PRICED] [expr {$cap + 3}]
 
 # ---- a run of hits stops at the time budget and re-arms ----
-ask $b $c $e
+queue $b $c $e
 run_posted
 set ::PRICED [list]
 ::questlog::ui::app::cancel_cost
 dict set ::questlog::config::Config scan_render_slice_ms 0
-ask $a $b $c $e
+queue $a $b $c $e
 check "with the budget spent, one call prices one hit and yields" [llength $::PRICED] 1
 set deadline [expr {[clock milliseconds] + 3000}]
 while {[llength $::PRICED] < 4 && [clock milliseconds] < $deadline} { update; after 5 }

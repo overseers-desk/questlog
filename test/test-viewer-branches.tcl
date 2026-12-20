@@ -242,7 +242,7 @@ check "the rewind folds the abandoned turn" [headers] \
     [list "▸ ROLLED BACK  1 turn · 09:02–09:03 · \"second live question\""]
 check "the abandoned answer is folded" [vischars "second live answer"] 0
 # The tool row was drawn from a record since let go; the re-render is what
-# gives it the abandoned turn's ink.
+# gives it the abandoned turn's muted colour.
 check "the abandoned turn's tool call now reads muted" \
     [list [$ToolList size] [$ToolList itemcget 0 -foreground]] [list 1 $muted]
 check "the new turn reads" [vischars "third live answer"] 17
