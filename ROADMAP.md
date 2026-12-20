@@ -23,9 +23,9 @@ The aim is memory and efficiency. Running without the transcripts is not an aim:
 
 **Interface.** Three procs in `lib/karlton.tcl`, namespace `::questlog::karlton`:
 
-- `get path kind` returns the facts of that kind for the path, or the empty string when there are none or they are stale. `kind` is `cost` from stage 3 and also `row` from stage 4.
+- `get path kind` returns a copy of the facts of that kind for the path, or the empty string when there are none or they are stale. The copy is Karlton's to make, so that nothing a caller does with the facts changes what is held. `kind` is `cost` from stage 3 and also `row` from stage 4.
 - `stamp path` returns the file's current stamp.
-- `put path stamp kind facts` files facts under the stamp they were derived at.
+- `put path stamp kind facts` files facts under the stamp they were derived at. A stamp that differs from the entry's replaces the entry, so one kind is never left standing under another's newer stamp.
 
 A namespace of procs over one dict is the form `::questlog::jobpool` already has. The owner called its file a class file; a TclOO class would change only the calling syntax, and the namespace form is proposed because there is one instance per process.
 
@@ -56,7 +56,7 @@ Known blind spot: a rewrite that keeps both the size and the second-granular `mt
 
 **What goes in.** A fact is admitted only if all three hold: it is derived from the file's content alone; deriving it costs a read of the file; and it is needed again, by another operation or by a repeat of the same one.
 
-- In, from stage 3: the result of `tallyman::parse_lines` for a transcript, before pricing (token totals per model and day, time stamps, turn count, the calls Claude Code asked about, context tokens). It is held as the flat text the worker returned and priced from a copy: measured on 2026-12-20 for the default 7-day bound, that text is about 28 MB, and pricing it in place leaves about 390 MB of list structure on the held values.
+- In, from stage 3: the result of `tallyman::parse_lines` for a transcript, before pricing (token totals per model and day, time stamps, turn count, the calls Claude Code asked about, context tokens). It is held as the flat text the worker returned, and pricing works on the copy `get` hands out: measured on 2026-12-20 for the default 7-day bound, that text is about 28 MB, and pricing the held values in place would leave about 400 MB of list structure on them.
 - In, from stage 4: the content fields of a scan row (title, first prompt, turn count, first timestamp, origin, working directory).
 - Out: priced figures, which depend on the rate table and the human-gap rule. The bookmark bit, the subagent listing and running state, which are not content and are read fresh. Everything the session list holds about what is shown. Everything the session viewer builds for the session it has open. Search results. The labels store (`lib/labels.tcl`), which is state and not a cache: a label is a model's judgement of a transcript, and it is shown even when stale.
 
@@ -72,7 +72,7 @@ The admission rule answers the first. The rule and the protocol answer the secon
 
 | Check | Where | Becomes |
 |---|---|---|
-| The cost gate: a row is priced when the list's store holds no cost for it. A bound change wipes the store, so every row is priced again | `flush_scan` in `ui/app.tcl` | Stage 3: the gate stays, and `start_cost_one`, where every pricing job is posted, calls `get`; a hit is priced at once and a miss posts a job |
+| The cost gate: a row is priced when the list's store holds no cost for it. A bound change wipes the store, so every row is priced again | `flush_scan` in `ui/app.tcl` | Stage 3: the gate stays, and `start_cost_one`, where every pricing job is posted, calls `get`; a hit is priced without a job, inside a time budget as `flush_scan` has, and a miss posts a job |
 | The `Kind` memo, `path -> {mtime origin}`, with its own mtime comparison in `session_kind`; that proc runs only under the `cli_only` option, which no caller passes | `lib/scan.tcl` | Stage 4: origin is a row fact; the memo and its comparison go |
 | The `KnownMtime` callback: the scanner asks the list's store which mtime it holds for a path, and skips the read when it matches. The store is wiped on every bound change, so the memory goes with it | `lib/scan.tcl`, `known_mtime` in `ui/app.tcl` | Stage 4: the scanner calls `get` |
 | The running poll compares a running session's mtime with the store's before rescanning it | `run_tick` in `ui/app.tcl` | Stage 4: it calls `get`, and a miss is the rescan |
