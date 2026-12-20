@@ -680,7 +680,7 @@ proc ::questlog::ui::app::flush_scan {{slice 1}} {
         if {$slice_ms > 0 && [clock milliseconds] >= $deadline} break
     }
     $SessionList end_batch
-    feed_cost
+    arm_feed_cost
     set ScanPending [lrange $ScanPending $i end]
     if {[llength $ScanPending] > 0} {
         set ScanFlushTimer [after 0 [namespace code flush_scan]]
@@ -719,7 +719,8 @@ proc ::questlog::ui::app::on_cost_result {path cost_dict} {
     }
 }
 
-# Drain the buffered cost results in one render pass. Keyed by path, so repeated
+# Drain the buffered cost results in render passes of scan_render_slice_ms,
+# re-arming for the rest as flush_scan does. Keyed by path, so repeated
 # results for one session within a window collapse to the last.
 proc ::questlog::ui::app::flush_cost {} {
     variable SessionList
@@ -728,7 +729,12 @@ proc ::questlog::ui::app::flush_cost {} {
     set CostFlushTimer ""
     set batch $CostPending
     set CostPending [dict create]
-    $SessionList refresh_cost_batch $batch
+    set rest [$SessionList refresh_cost_batch $batch \
+        [expr {[clock milliseconds] + [::questlog::config::get scan_render_slice_ms]}]]
+    if {[dict size $rest]} {
+        set CostPending [dict merge $rest $CostPending]
+        set CostFlushTimer [after 0 [namespace code flush_cost]]
+    }
 }
 
 # The single writer of the bottom bar's text. An opened session's path comes
@@ -835,7 +841,7 @@ proc ::questlog::ui::app::on_scan_done {scanned} {
     # every row's cwd_hint, so residence is answerable now, and a row admitted
     # on its own cwd_hint that residence contradicts is dropped.
     if {[llength [dict getdef $PrevSnapshot subtree {}]] > 0} { restamp_subtree }
-    feed_cost
+    arm_feed_cost
     set ScanActive 0
     $SessionList scan_end
     if {![::questlog::ui::any_criteria $PrevSnapshot]} { set StatusMode browse }
@@ -1308,7 +1314,7 @@ proc ::questlog::ui::app::on_subagents {path} {
 proc ::questlog::ui::app::on_subagent_cost {path} {
     variable VisibleCost
     set VisibleCost [linsert $VisibleCost 0 $path]
-    feed_cost
+    arm_feed_cost
 }
 
 # ---- shared helpers exposed to UI components --------------------------
@@ -1467,8 +1473,8 @@ proc ::questlog::ui::app::cancel_cost {} {
 # that wait at one batch. The +2 margin keeps workers from idling between a
 # reply and its top-up. An ask Karlton answers is priced on this thread and
 # raises no count, so the loop stops at the scan_render_slice_ms budget and
-# re-arms, as flush_scan does. Fired from every scan flush, at scan end and
-# (with the pool live) on every cost reply.
+# re-arms, as flush_scan does. Called on every cost reply with the pool live;
+# armed by every other ask.
 proc ::questlog::ui::app::feed_cost {} {
     variable CostOutstanding
     variable VisibleCost
@@ -1485,6 +1491,13 @@ proc ::questlog::ui::app::feed_cost {} {
         start_cost_one $path
         if {[clock milliseconds] >= $deadline} { after 0 [namespace code feed_cost]; break }
     }
+}
+
+# Feed on a later turn: the list asks inside its own loops, and an ask Karlton
+# answers would otherwise be priced there, outside any budget.
+proc ::questlog::ui::app::arm_feed_cost {} {
+    after cancel [namespace code feed_cost]
+    after 0 [namespace code feed_cost]
 }
 
 proc ::questlog::ui::app::on_cost_worker_result {path epoch stamp result} {

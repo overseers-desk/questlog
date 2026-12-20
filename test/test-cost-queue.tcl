@@ -4,7 +4,8 @@
 # a bound changed and changed back, or a moved human-gap rule, reads nothing
 # again. A path has one job in flight within a pass; a reply is filed even when
 # its pass was superseded; and a reply for a transcript that moved on while it
-# was parsed is still priced, so a running session gets its first figure.
+# was parsed is still priced, so a running session gets its first figure. An
+# ask from the list is priced on a later turn, not inside the list's own call.
 #
 # Drives the real start_cost_one / feed_cost / on_cost_worker_result and the
 # real worker-side job_cost, with the pool's post captured so the test decides
@@ -162,6 +163,26 @@ run_posted
 check "an unreadable file is not priced, files nothing and leaves no job in flight" \
     [list $::PRICED [::questlog::karlton::get $gone] [in_flight]] {{} {} 0}
 
+# ---- an ask from the list is fed on a later turn, never inside the list's call
+set ::PRICED [list]
+::questlog::ui::app::on_subagent_cost $b
+check "an ask Karlton answers is not priced inside the asking call" $::PRICED {}
+update
+check "the armed feed prices it on a later turn" $::PRICED {b.jsonl}
+set cap [expr {[::questlog::config::get pool_workers] + 2}]
+set ::PRICED [list]
+for {set i 0} {$i < $cap + 3} {incr i} {
+    write_transcript [file join $dir m$i.jsonl] 40 $T0
+    ::questlog::ui::app::on_subagent_cost [file join $dir m$i.jsonl]
+}
+check "asks Karlton misses post no job inside the asking call" [posted_paths] {}
+update
+check "the armed feed posts at most the pool's width plus two" [llength $::POSTED] $cap
+run_posted
+check "replies top the pool up with the rest" [llength $::POSTED] 3
+run_posted
+check "and every ask is priced" [llength $::PRICED] [expr {$cap + 3}]
+
 # ---- a run of hits stops at the time budget and re-arms ----
 ask $b $c $e
 run_posted
@@ -173,6 +194,22 @@ check "with the budget spent, one call prices one hit and yields" [llength $::PR
 set deadline [expr {[clock milliseconds] + 3000}]
 while {[llength $::PRICED] < 4 && [clock milliseconds] < $deadline} { update; after 5 }
 check "and the re-armed feed prices the rest" [lsort $::PRICED] {a.jsonl b.jsonl c.jsonl e.jsonl}
+
+# ---- the buffered results render in budgeted slices, re-armed for the rest
+set ::APPLIED [list]
+proc fakelist {method batch deadline} {
+    set first [lindex [dict keys $batch] 0]
+    lappend ::APPLIED $first
+    return [dict remove $batch $first]
+}
+set ::questlog::ui::app::SessionList fakelist
+set ::questlog::ui::app::CostFlushTimer ""
+set ::questlog::ui::app::CostPending [dict create p1 - p2 - p3 -]
+::questlog::ui::app::flush_cost
+check "a flush that runs out of budget applies what it reached" $::APPLIED {p1}
+set deadline [expr {[clock milliseconds] + 3000}]
+while {[llength $::APPLIED] < 3 && [clock milliseconds] < $deadline} { update; after 5 }
+check "and re-arms for the rest" [list $::APPLIED $::questlog::ui::app::CostPending] {{p1 p2 p3} {}}
 
 check "no background error" $::bgerr ""
 ::questlog::path::_real_file delete -force $dir

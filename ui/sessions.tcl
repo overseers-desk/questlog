@@ -124,6 +124,8 @@ oo::class create ::questlog::ui::SessionList {
     variable ViewRebuildTimer ;# after-id of the debounced hidden-aware rebuild, or ""
     variable DirtyHeadings    ;# dict folder -> 1: headings whose aggregates moved
                               ;# during the open batch, redrawn once at its close
+    variable DirtySessions    ;# dict path -> 1: sessions whose own or subagent cost
+                              ;# arrived in the open batch, settled once at its close
     variable TurnsView        ;# the toolbar's turns floor as a view filter: a
                               ;# session with nturns below it is hidden, never
                               ;# excluded - it stays stored, priced and counted
@@ -196,6 +198,7 @@ oo::class create ::questlog::ui::SessionList {
         set Pinned [dict create]
         set ViewRebuildTimer ""
         set DirtyHeadings [dict create]
+        set DirtySessions [dict create]
         set TurnsView 1
         set Query [dict create terms [list] nocase 0]
         set SelectedSet [dict create]
@@ -1080,13 +1083,16 @@ oo::class create ::questlog::ui::SessionList {
 
     # The base class's batch bracket, which a whole idle flush holds open so
     # it pays one anchor_save/restore and one rebuild for every move inside
-    # it, with the host's own close work: the headings whose sums moved are
-    # redrawn once, inside the bracket, and one schedule_resort follows. A row
-    # method that brackets itself when called singly (freshen_attached,
-    # on_scan_row) opens a no-op inner bracket when an outer one holds the
-    # widget, so only the outermost close settles anything.
+    # it, with the host's own close work: the sessions whose cost arrived are
+    # settled and the headings whose sums moved are redrawn, each once, inside
+    # the bracket, and one schedule_resort follows. A row method that brackets
+    # itself when called singly (freshen_attached, on_scan_row) opens a no-op
+    # inner bracket when an outer one holds the widget, so only the outermost
+    # close settles anything.
     method end_batch {} {
         if {[my batch_depth] == 1} {
+            dict for {p _} $DirtySessions { my settle_cost $p }
+            set DirtySessions [dict create]
             dict for {f _} $DirtyHeadings { my redraw_folder_heading $f }
             set DirtyHeadings [dict create]
         }
@@ -1702,9 +1708,7 @@ oo::class create ::questlog::ui::SessionList {
         }
     }
 
-    # Drop and redraw a session's whole children block (cheap: subagents per
-    # session are few). Used when a child's cost arrives, so the new cell lands
-    # without per-row mark surgery.
+    # Drop and redraw a session's whole children block, O(its subagents).
     method rerender_children {path} {
         if {![my has_session $path]} return
         if {![my sflag $path rendered]} return
@@ -2725,33 +2729,36 @@ oo::class create ::questlog::ui::SessionList {
     }
 
     # Apply a batch of buffered cost results in one pass (see app.tcl
-    # flush_cost). Each row's model and render work runs through apply_cost;
+    # flush_cost). Each result is stored through apply_cost and each session
+    # it touches is settled once at the bracket's close (settle_cost);
     # the status line's grand total derives from the whole store, so it is
     # refreshed once here after the loop rather than per row - a thousand-session
     # flush would otherwise re-walk the store a thousand times (issue #64).
     # Grouping the render into one event-loop turn also keeps a flood of worker
-    # results from churning the list while the user interacts.
-    method refresh_cost_batch {batch} {
+    # results from churning the list while the user interacts. With a deadline
+    # (clock milliseconds) it stops there and returns the results it left.
+    method refresh_cost_batch {batch {deadline ""}} {
         my begin_batch
         dict for {path cost_dict} $batch {
             my apply_cost $path $cost_dict
+            dict unset batch $path
+            if {$deadline ne "" && [clock milliseconds] >= $deadline} break
         }
         my end_batch
         my refresh_status
+        return $batch
     }
 
-    # A single cost result, model and render and status. The batch path calls
-    # apply_cost directly and refreshes the status once for the whole flush.
+    # A single cost result, a batch of one, and the status.
     method refresh_cost {path cost_dict} {
-        my apply_cost $path $cost_dict
+        my batch { my apply_cost $path $cost_dict }
         my refresh_status
     }
 
-    # Late arrival from the cost-pass worker, without the status refresh (its
-    # caller owns that). Diffs the new cost against the cached one (so a retry on
-    # a re-scanned file does not double-count) to decide whether the folder
-    # heading changed, then redraws the row's meta region and its folder heading
-    # in place. The status line's total is derived, not maintained here.
+    # A cost result's writes to the store, inside a batch bracket. What sums a
+    # session with its subagents waits for the bracket's close (settle_cost),
+    # so a session settles once however many of its subagents report in one
+    # batch, rather than re-summing all its subagents for each of them.
     method apply_cost {path cost_dict} {
         if {![dict exists $PathNode $path]} return
         # A subagent's cost lands on its child row, not a session row.
@@ -2759,11 +2766,7 @@ oo::class create ::questlog::ui::SessionList {
             my apply_child_cost $path $cost_dict
             return
         }
-        set folder [my sget $path folder]
-        set old_cost [my sget $path cost]
-        if {$old_cost eq "" || $old_cost < 0} { set old_cost 0.0 }
         my write_cost_fields $path $cost_dict
-        my recompute_parent_totals $path
         # The cost pass counts the turns the conversation kept; the scan's
         # running count also holds the turns a rewind abandoned, which only the
         # whole file shows. The min-turns floor takes the lower count from here,
@@ -2776,18 +2779,18 @@ oo::class create ::questlog::ui::SessionList {
                 my schedule_view_rebuild
             }
         }
+        dict set DirtySessions $path 1
+    }
 
-        set new_cost [my sget $path cost]
-        if {$new_cost eq "" || $new_cost < 0} { set new_cost 0.0 }
-        set delta [expr {$new_cost - $old_cost}]
-
-        # Heading and session line both re-lay through the item primitive,
-        # which owns its own widget state, so this method holds none.
-        if {$delta != 0} { my mark_heading_dirty $folder }
+    # A session whose own or subagent cost arrived in the closing batch: one
+    # fresh re-sum, its heading marked when the sum moved, its row redrawn.
+    # end_batch's resort follows.
+    method settle_cost {path} {
+        if {![my has_session $path]} return
+        set old [my sget $path cost]
+        my recompute_parent_totals $path
+        if {[my sget $path cost] != $old} { my mark_heading_dirty [my sget $path folder] }
         if {[my sflag $path rendered]} { my redraw_header $path }
-        # The worker result can change cost-, turns-, duration-, A/H- or
-        # context-sorted order.
-        if {[lindex [my sort] 0] in {cost turns duration ah context}} { my schedule_resort }
     }
 
     # The cost arrival's payload writes, shared by the attached path (which
@@ -2807,10 +2810,10 @@ oo::class create ::questlog::ui::SessionList {
         my sset $path model_breakdown [dict getdef $cost_dict model_breakdown ""]
     }
 
-    # A subagent's cost/turns/duration arriving from the second pass. Stored on
-    # the child and shown on its own row, but also folded up to the parent
-    # session level. Redraws the parent's children block and updates the parent
-    # row. No status refresh (its caller owns that); the grand total is derived.
+    # A subagent's cost/turns/duration from the second pass: its own line is
+    # rewritten in place, and its session folds it in when the batch closes.
+    # Re-laying the session's whole children block instead costs a second for
+    # a session with a thousand subagents.
     method apply_child_cost {cp cost_dict} {
         if {![my has_session $cp]} return
         my sset $cp cost [dict get $cost_dict cost_usd]
@@ -2819,31 +2822,8 @@ oo::class create ::questlog::ui::SessionList {
         my sset $cp human_secs [dict getdef $cost_dict human_secs ""]
         my sset $cp model [dict getdef $cost_dict model ""]
         my sset $cp context_pct [dict getdef $cost_dict context_pct ""]
-        set parent [my sget $cp parent_path]
-        if {[my has_session $parent]} {
-            set folder [my sget $parent folder]
-            set old_cost [my sget $parent cost]
-            if {$old_cost eq "" || $old_cost < 0} { set old_cost 0.0 }
-
-            my recompute_parent_totals $parent
-
-            set new_cost [my sget $parent cost]
-            if {$new_cost eq "" || $new_cost < 0} { set new_cost 0.0 }
-            set delta [expr {$new_cost - $old_cost}]
-
-            $Text configure -state normal
-            if {$delta != 0} { my mark_heading_dirty $folder }
-            if {[my sflag $parent rendered]} {
-                my redraw_header $parent
-            }
-            if {[my node_field [my sid $cp] rendered]} {
-                my rerender_children $parent
-            }
-            $Text configure -state disabled
-            # The worker result can change cost-, turns-, duration-, A/H- or
-            # context-sorted order.
-            if {[lindex [my sort] 0] in {cost turns duration ah context}} { my schedule_resort }
-        }
+        if {[my sflag $cp rendered]} { my item [my sid $cp] }
+        dict set DirtySessions [my sget $cp parent_path] 1
     }
 
     # Recomputes the parent session's aggregated totals from its own raw values
