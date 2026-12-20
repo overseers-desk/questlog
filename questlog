@@ -293,6 +293,7 @@ package require logman
 source [file join $ROOT lib match.tcl]
 source [file join $ROOT lib scan.tcl]
 source [file join $ROOT lib cost.tcl]
+source [file join $ROOT lib karlton.tcl]
 source [file join $ROOT lib search.tcl]
 source [file join $ROOT lib jobpool.tcl]
 source [file join $ROOT lib rename.tcl]
