@@ -134,7 +134,7 @@ The baselines are the tables in #91 and #92; repeat those measurements against t
 - Stage 2: peak memory while pricing the largest transcript is near the line-at-a-time figure in #91. `test/test-cost.tcl` passes with its literal line lists fed through a channel.
 - Stage 3: after the folder or time bound is changed and changed back, the cost pass reads no transcript whose stamp is unchanged (the scan still reads until stage 4). Changing the human-gap rule reads none at all. After `get` and pricing, the held value is still plain text (`tcl::unsupported::representation` shows no list or dict form; `format %s` hands back the same value and is no copy). A path has at most one pricing job in flight. A test covers a changed `mtime`, a changed size, a deleted file, and a write that lands between `stamp` and the read.
 - Stage 4: a bound change reads no transcript whose stamp is unchanged, a `put` of one kind under a new stamp leaves no facts of the other kind, and the suite's scan tests pass.
-- Stage 5: memory held by an open session falls to its rendered text and indexes. A click on a row of the Tools list still scrolls the session to that call.
+- Stage 5: once a session is opened and indexed, `Records` is empty, and the Tools list still holds every earlier row after a later index pass. Tcl does not return freed memory, so the saving is not read off resident size afterwards: opened in a fresh process, a session's peak falls by about what `toolUseResult` weighed, and two sessions opened in turn peak near the larger of the two. A click on a row of the Tools list still scrolls the session to that call.
 
 ## Deferred
 
