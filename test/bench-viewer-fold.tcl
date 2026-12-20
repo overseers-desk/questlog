@@ -247,7 +247,7 @@ $V expand_all; update
 set sweep_expanded [sweep]
 
 # document shape, for the caption and per-scenario detail.
-set nrec   [llength [set ${NS}::Records]]
+set nrec   [set ${NS}::LoadedLines]
 set nturns [llength [set ${NS}::Turns]]
 set nlines [expr {[lindex [split [$T index end] .] 0] - 1}]
 
@@ -272,7 +272,7 @@ set src [expr {$SYNTH ? "synthetic fallback (no real session found)" : $SESSION}
 puts "Tcl [info patchlevel], Tk [package present Tk], $cpu, [exec uname -sr],\
 Xvfb (software rendering)."
 puts "Session: $src"
-puts "On disk $szmb MB; renders to $nlines lines / $nrec records / $nturns turns\
+puts "On disk $szmb MB; $nrec transcript lines render to $nlines lines / $nturns turns\
 (the viewer caps tool output, so a big jsonl renders far smaller)."
 puts ""
 puts "| scenario | median (min-max) | detail | notes |"

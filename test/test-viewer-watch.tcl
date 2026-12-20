@@ -131,6 +131,7 @@ proc endhint_present {} {
 # ---- 1. growth: a tick renders, quiescence runs the catch-up ----------------
 check "show loaded the one initial turn" [llength [peek Turns]] 1
 check "show indexed the one tool call" [$ToolLB size] 1
+check "show let the records go once the tool band had read them" [llength [peek Records]] 0
 set ::refreshed [list]
 append_records $JA $A_GROW
 
@@ -143,6 +144,8 @@ check "growth tick has not yet caught up the tool band" [$ToolLB size] 1
 
 tick
 check "quiescence caught up the tool band" [$ToolLB size] 2
+check "the earlier call kept its row, though its record is gone" \
+    [list [string match "*Read*" [$ToolLB get 0]] [llength [peek Records]]] {1 0}
 check "quiescence left the endhint present" [endhint_present] 1
 check "quiescence fired the refresh exactly once" [llength $::refreshed] 1
 check "the refresh carried the session path" [lindex $::refreshed 0] $JA
@@ -197,6 +200,7 @@ set ::bgerr [list]
 tick
 check "the shrink reloaded the new transcript" [expr {[occurrences "ShrinkNew"] > 0}] 1
 check "the shrink dropped the old transcript" [occurrences "Alpha reply"] 0
+check "the shrink dropped the old transcript's tool calls" [$ToolLB size] 0
 check "the shrink kept the unsent prompt text" [peek PromptVar] "unsent draft text"
 check "the shrink kept the session identity" [peek Uuid] $uuid_before
 check "the shrink cleared the dirty flag" [peek WatchDirty] 0

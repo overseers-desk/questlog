@@ -51,7 +51,7 @@ oo::class create ::questlog::ui::Viewer {
     variable Empty            ;# centered empty-state frame, shown until first load
     variable Shown            ;# 0 until the first session replaces the empty state
     variable Path
-    variable Records
+    variable Records          ;# decoded records awaiting the Tools index, which lets them go (index_tool_calls); toolUseResult, which nothing reads, is dropped at decode
     variable Sections        ;# list of dicts: {kind label start_idx end_idx}
     variable Text             ;# the text widget
     variable Sb               ;# the transcript's scrollbar (alias, like Text)
@@ -82,7 +82,7 @@ oo::class create ::questlog::ui::Viewer {
                               ;# from; select_band_row compares against it so a
                               ;# Ctrl-F recollect that left the band stale is skipped
     variable ToolList         ;# listbox of per-call rows (alias of BandDesc tools list)
-    variable ToolLines        ;# {jsonl line, ordinal in record} of each call, parallel to the ToolList rows
+    variable ToolLines        ;# {jsonl line, ordinal in record, timestamp, tool, path, branch depth} of each call, parallel to the ToolList rows, which are drawn from it
     variable QuoteList        ;# listbox of per-quote rows (alias of BandDesc quotes list)
     variable QuoteIdx         ;# text index of each quote block, parallel to QuoteList rows
     variable QuoteBodies      ;# raw de-quoted text of each quote, parallel to QuoteIdx (for copy)
@@ -1039,6 +1039,7 @@ oo::class create ::questlog::ui::Viewer {
                 if {[chan eof $fh]} { incr lineno -1 }
                 continue
             }
+            dict unset rec toolUseResult
             dict set rec _line $lineno
             lappend Records $rec
         }
@@ -1062,6 +1063,7 @@ oo::class create ::questlog::ui::Viewer {
         set QuoteIdx [list]
         set QuoteBodies [list]
         set RenderModel ""
+        set ToolLines [list]
         my render_records $Records
     }
 
@@ -1151,6 +1153,7 @@ oo::class create ::questlog::ui::Viewer {
             if {$line eq ""} continue
             set rec [::logman::parse_line $line $Path]
             if {$rec eq ""} continue
+            dict unset rec toolUseResult
             dict set rec _line $lineno
             lappend recs $rec
         }
@@ -2170,31 +2173,30 @@ oo::class create ::questlog::ui::Viewer {
 
     # ---- tool-call timeline (the did-versus-claimed audit, issue #15) ----
 
-    # Walk the loaded Records in document order, collect every assistant
-    # tool_use block as one timeline row "time · tool · path", and fill the
-    # head-strip count. Records are already in chronological order, so the
-    # walk needs no sort. Each row remembers its record's jsonl line and the
-    # call's ordinal within the record (in ToolLines, parallel to the listbox
-    # rows) so a click jumps the reading view to that call. With no tool calls
-    # both the band's Tools tab and the head count stay hidden.
+    # Take every assistant tool_use block of the Records rendered since the
+    # last pass into ToolLines, let those Records go, and draw the list from
+    # ToolLines, one timeline row "time · tool · path" per call. Records
+    # arrive in chronological order, so the rows need no sort. Each row keeps
+    # its record's jsonl line and the call's ordinal within the record, so a
+    # click jumps the reading view to that call. With no tool calls both the
+    # band's Tools tab and the head count stay hidden.
     method index_tool_calls {} {
-        set ToolLines [list]
-        $ToolList delete 0 end
         foreach rec $Records {
-            set lineno [dict get $rec _line]
-            set when [my tool_time [::logman::record_timestamp $rec]]
-            set k 0
+            set k -1
             foreach use [::logman::record_tool_uses $rec] {
-                set name [dict get $use name]
-                set path [dict get $use path]
-                set row "$when · $name"
-                if {$path ne ""} { append row " · $path" }
-                $ToolList insert end $row
-                $ToolList itemconfigure end -foreground \
-                    [my row_color tool [dict getdef $rec _branch_depth 0]]
-                lappend ToolLines [list $lineno $k]
-                incr k
+                lappend ToolLines [list [dict get $rec _line] [incr k] \
+                    [::logman::record_timestamp $rec] [dict get $use name] \
+                    [dict get $use path] [dict getdef $rec _branch_depth 0]]
             }
+        }
+        set Records [list]
+        $ToolList delete 0 end
+        foreach call $ToolLines {
+            lassign $call - - ts name path depth
+            set row "[my tool_time $ts] · $name"
+            if {$path ne ""} { append row " · $path" }
+            $ToolList insert end $row
+            $ToolList itemconfigure end -foreground [my row_color tool $depth]
         }
         my refresh_tool_control
     }

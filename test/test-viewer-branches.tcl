@@ -223,12 +223,14 @@ write_lines $JL [list \
     [L P q1 ""  0900 "first live question"] \
     [L A b1 q1  0901 "first live answer"] \
     [L P q2 b1  0902 "second live question"] \
-    [L A b2 q2  0903 "second live answer"]]
+    [L A b2 q2  0903 "second live answer" 1]]
 $V show $JL 0 {}
 update idletasks
 $V follow
 update idletasks
 check "before the rewind nothing is folded" [headers] {}
+check "and the second turn's tool call reads as live" \
+    [$ToolList itemcget 0 -foreground] [::questlog::ui::theme::c tool]
 write_lines $JL [list \
     [L C k1 b1  0905 ""] \
     [L P q3 k1  0906 "third live question"] \
@@ -239,6 +241,10 @@ update
 check "the rewind folds the abandoned turn" [headers] \
     [list "▸ ROLLED BACK  1 turn · 09:02–09:03 · \"second live question\""]
 check "the abandoned answer is folded" [vischars "second live answer"] 0
+# The tool row was drawn from a record since let go; the re-render is what
+# gives it the abandoned turn's ink.
+check "the abandoned turn's tool call now reads muted" \
+    [list [$ToolList size] [$ToolList itemcget 0 -foreground]] [list 1 $muted]
 check "the new turn reads" [vischars "third live answer"] 17
 check "a reader held at the tail stays there" \
     [expr {[lindex [$Text yview] 1] >= 0.999}] 1
