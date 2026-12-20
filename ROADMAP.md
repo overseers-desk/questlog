@@ -105,5 +105,5 @@ Measured during the audit of 2026-12-20 and the work on #94, on the corpus descr
 | `lib/match.tcl`, search read | A file that matches is read twice | 1.5 times the bytes |
 | `lib/search.tcl`, `worker_run` | Every hit is sent to the main thread, which keeps three per session | 43 MB for a one-letter query |
 | `lib/scan.tcl`, `list_pairs_for` | Enumerates every project folder on the main thread on each query change | 0.3 s, 5.6 s under load |
-| `test/startup-latency` | Its 1.0 s gate for the first row fails on `main` | 2.97 and 3.58 s on a busy machine; cause not looked for |
+| `test/startup-latency` | Its 1.0 s gate for the first row fails on `main` | issue #95 |
 | Comments in the launcher's config block, `ui/app.tcl`, `ui/sessions.tcl`, `ui/viewer.tcl`, `lib/scan.tcl` | State a cost bound that this corpus refutes | twelve found, among them the tick's "O(running sessions)" and "a session has few subagents" |
