@@ -118,7 +118,7 @@ set script [string map [list @GATE@ $gate_dir @DIR@ $dir @PDIR@ $pdir] {
 }]
 catch {exec tclsh9.0 << $script} out
 check "the meter names the tallyman it needs when an older one is on the path" \
-    [string match {*tallyman 1.6 or later*} $out] 1
+    [string match {*tallyman 2.0 or later*} $out] 1
 
 # No rates at all: pricing refuses rather than reading a false 0 that
 # would leave an armed cap untrippable.

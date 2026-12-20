@@ -4,7 +4,7 @@ package require logger
 package require json
 package require json::write
 package require deadman
-package provide coachman 1.17
+package provide coachman 1.18
 
 # coachman - drives one harnessed `claude -p` CLI session.
 #
@@ -52,7 +52,7 @@ package provide coachman 1.17
 # owns the child's pipe, stall clock, and group kill. deadman's home,
 # man page, and test suite are in the teatotal module shelf; vendor a
 # copy beside this file. `package require coachman` fails without it.
-# The default cost meter additionally wants `tallyman` 1.6 or later
+# The default cost meter additionally wants `tallyman` 2.0 or later
 # (authored beside this module) and anthropic-rates.tcl; both optional,
 # see COST METER.
 #
@@ -404,24 +404,23 @@ oo::class create coachman::Harness {
         if {[llength $rates] == 0} {
             error "coachman: session_cost_usd unmetered - no rates table (see cost_rates)"
         }
-        if {[catch {package require tallyman 1.6}]} {
-            error "coachman: session_cost_usd unmetered - tallyman 1.6 or later is not on the module path"
+        if {[catch {package require tallyman 2}]} {
+            error "coachman: session_cost_usd unmetered - tallyman 2.0 or later is not on the module path"
         }
         set files [coachman::_session_files $sid [my transcripts_root]]
         if {[llength $files] == 0} { return 0.0 }
         # Gather every request across the parent and every subagent
         # file, then price once: each request is priced on its own row,
         # so a model billed by prompt length pays the card each request
-        # fell on. Reading each file's lines is ours (tallyman does no
-        # I/O); the dedup of a request split across stream records is
-        # tallyman's.
+        # fell on. Opening each file is ours (tallyman opens none and
+        # reads the channel a line at a time); the dedup of a request
+        # split across stream records is tallyman's.
         set requests [list]
         foreach f $files {
             if {[catch {open $f r} fd]} continue
             fconfigure $fd -encoding utf-8 -profile replace
-            set lines [split [read $fd] "\n"]
+            set res [tallyman::parse_chan $fd]
             close $fd
-            set res [tallyman::parse_lines $lines]
             lappend requests {*}[dict get $res requests]
         }
         # Each request is priced in the era of its own date; today's
@@ -449,8 +448,8 @@ oo::class create coachman::Harness {
         if {[llength [my cost_rates]] == 0} {
             error "coachman: cost cap \$$WorkerCostCapUsd armed but unmetered - no rates table beside the module; supply cost_rates, override session_cost_usd, or set the cap to 0"
         }
-        if {[catch {package require tallyman 1.6}]} {
-            error "coachman: cost cap \$$WorkerCostCapUsd armed but unmetered - tallyman 1.6 or later is not on the module path; vendor it beside the module, override session_cost_usd, or set the cap to 0"
+        if {[catch {package require tallyman 2}]} {
+            error "coachman: cost cap \$$WorkerCostCapUsd armed but unmetered - tallyman 2.0 or later is not on the module path; vendor it beside the module, override session_cost_usd, or set the cap to 0"
         }
     }
 

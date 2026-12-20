@@ -15,6 +15,13 @@ package require logman
 source [file join $ROOT lib cost.tcl]
 source [file join $ROOT cli cost.tcl]
 set failures 0
+# tallyman reads a channel, so a literal list of lines reaches it through one:
+# the result of `cmd channel args...` over those lines.
+package require tcl::chan::string
+proc over_lines {lines cmd args} {
+    set ch [tcl::chan::string [join $lines \n]]
+    try { return [{*}$cmd $ch {*}$args] } finally { close $ch }
+}
 proc check {name got want} {
     if {$got eq $want} {
         puts "ok   - $name"
@@ -172,54 +179,54 @@ check "compute_usd: a request is priced in its own era" \
 check "compute_usd: a request without a date takes the session's" \
     [format %.1f [tallyman::compute_usd {{m 1000000 0 0 0}} $eras 2026-02-15]] 10.0
 
-# parse_lines carries each request's hour-kept writes and the UTC date of its
+# parse_chan carries each request's hour-kept writes and the UTC date of its
 # earliest record: a request split over midnight keeps the earlier date.
-set r [tallyman::parse_lines {
+set r [over_lines {
     {{"type":"assistant","requestId":"r1","timestamp":"2026-01-31T23:59:59.000Z","message":{"model":"m","usage":{"input_tokens":10,"output_tokens":1,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":600,"ephemeral_1h_input_tokens":400}}}}}
     {{"type":"assistant","requestId":"r1","timestamp":"2026-02-01T00:00:01.000Z","message":{"model":"m","usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":600,"ephemeral_1h_input_tokens":400}}}}}
-}]
-check "parse_lines: a request carries its hour-kept writes and its earliest date" \
+} tallyman::parse_chan]
+check "parse_chan: a request carries its hour-kept writes and its earliest date" \
     [lrange [lindex [dict get $r requests] 0] 3 end] {1000 0 400 2026-01-31}
-set r [tallyman::parse_lines {
+set r [over_lines {
     {{"type":"assistant","requestId":"r2","timestamp":"2026-02-01T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":10,"output_tokens":1,"cache_creation_input_tokens":1000,"cache_creation":null}}}}
-}]
-check "parse_lines: a null cache_creation is no split, not a dropped request" \
+} tallyman::parse_chan]
+check "parse_chan: a null cache_creation is no split, not a dropped request" \
     [lrange [lindex [dict get $r requests] 0] 3 end] {1000 0 0 2026-02-01}
-set r [tallyman::parse_lines {
+set r [over_lines {
     {{"type":"assistant","requestId":"r2","timestamp":"2026-02-01T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":10,"output_tokens":1,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":1000,"ephemeral_1h_input_tokens":null}}}}}
-}]
-check "parse_lines: a null hour count is no split" \
+} tallyman::parse_chan]
+check "parse_chan: a null hour count is no split" \
     [lindex [lindex [dict get $r requests] 0] 5] 0
 # The date is the record's own timestamp field, not a timestamp string a
 # tool input happens to carry earlier on the line; a record without one
 # dates its request by nothing, which compute_usd reads as the session's date.
-set r [tallyman::parse_lines {
+set r [over_lines {
     {{"type":"assistant","requestId":"r3","message":{"model":"m","content":[{"type":"tool_use","input":{"timestamp":"1999-01-01T00:00:00Z"}}],"usage":{"input_tokens":10,"output_tokens":1}},"timestamp":"2026-02-01T10:00:00.000Z"}}
     {{"type":"assistant","requestId":"r4","message":{"model":"m","usage":{"input_tokens":10,"output_tokens":1}}}}
-}]
-check "parse_lines: the request's date is the record's own field, or nothing" \
+} tallyman::parse_chan]
+check "parse_chan: the request's date is the record's own field, or nothing" \
     [lmap e [dict get $r requests] {lindex $e 6}] {2026-02-01 {}}
 
-# accrue_lines prices each in-window request in the era of its own anchor:
+# accrue_chan prices each in-window request in the era of its own anchor:
 # the January request at 1 and the February one at 10, over an open window.
-set a [tallyman::accrue_lines {
+set a [over_lines {
     {{"type":"assistant","requestId":"r1","timestamp":"2026-01-15T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":1000000,"output_tokens":0}}}}
     {{"type":"assistant","requestId":"r2","timestamp":"2026-02-15T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":1000000,"output_tokens":0}}}}
-} 0 "" $eras 1800 300]
-check "accrue_lines: each request in its own era" [format %.1f [dict get $a cost_usd]] 11.0
+} tallyman::accrue_chan 0 "" $eras 1800 300]
+check "accrue_chan: each request in its own era" [format %.1f [dict get $a cost_usd]] 11.0
 
-# accrue_lines takes an assistant record's time from its own timestamp field,
+# accrue_chan takes an assistant record's time from its own timestamp field,
 # a tool input's earlier on the line notwithstanding, and prices hour-kept
 # writes: 600 at 3 + 400 at 6 on m's hour row, in a window that holds only
 # the record's own day.
-set a [tallyman::accrue_lines {
+set a [over_lines {
     {{"type":"assistant","requestId":"r9","message":{"model":"m","content":[{"type":"tool_use","input":{"timestamp":"1999-01-01T00:00:00Z"}}],"usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":600,"ephemeral_1h_input_tokens":400}}},"timestamp":"2026-01-15T10:00:00.000Z"}}
-} [clock scan "2026-01-15 00:00:00" -gmt 1] [clock scan "2026-01-16 00:00:00" -gmt 1] $hour 1800 300]
-check "accrue_lines: the record's own time anchors it, and hour-kept writes pay the hour rate" \
+} tallyman::accrue_chan [clock scan "2026-01-15 00:00:00" -gmt 1] [clock scan "2026-01-16 00:00:00" -gmt 1] $hour 1800 300]
+check "accrue_chan: the record's own time anchors it, and hour-kept writes pay the hour rate" \
     [format %.4f [dict get $a cost_usd]] 0.0042
 
 # The calls Claude Code asked about count by the reason it gave, with its
-# detail where it named one; a call a mode allowed is no ask. accrue_lines
+# detail where it named one; a call a mode allowed is no ask. accrue_chan
 # counts only the asks answered inside its window.
 set asklines {
     {{"type":"user","timestamp":"2026-01-15T10:00:00.000Z","message":{"role":"user","content":[{"tool_use_id":"a","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"user_temporary","grantScope":"once","reasonCode":"safetyCheck","circuitBreaker":"dangerousRemoval"}}}
@@ -227,14 +234,14 @@ set asklines {
     {{"type":"user","timestamp":"2026-01-15T12:00:00.000Z","message":{"role":"user","content":[{"tool_use_id":"c","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"user_temporary","grantScope":"session"}}}
     {{"type":"user","timestamp":"2026-01-15T13:00:00.000Z","message":{"role":"user","content":[{"tool_use_id":"d","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"config","reasonType":"mode"}}}
 }
-check "parse_lines: asks count by reason and detail" \
-    [dict get [tallyman::parse_lines $asklines] asks] \
+check "parse_chan: asks count by reason and detail" \
+    [dict get [over_lines $asklines tallyman::parse_chan] asks] \
     {safetyCheck/dangerousRemoval 1 bashMiss:too-complex 1 unrecorded 1}
 check "build_cost_dict: the asks ride into the cost dict" \
-    [dict get [tallyman::build_cost_dict [tallyman::parse_lines $asklines] $flat 1800 300] asks] \
+    [dict get [tallyman::build_cost_dict [over_lines $asklines tallyman::parse_chan] $flat 1800 300] asks] \
     {safetyCheck/dangerousRemoval 1 bashMiss:too-complex 1 unrecorded 1}
-check "accrue_lines: only the asks inside the window count" \
-    [dict get [tallyman::accrue_lines $asklines [clock scan "2026-01-15 10:30:00" -gmt 1] \
+check "accrue_chan: only the asks inside the window count" \
+    [dict get [over_lines $asklines tallyman::accrue_chan [clock scan "2026-01-15 10:30:00" -gmt 1] \
         [clock scan "2026-01-15 11:30:00" -gmt 1] $flat 1800 300] asks] \
     {bashMiss:too-complex 1}
 
