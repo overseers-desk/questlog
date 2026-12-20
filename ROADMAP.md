@@ -118,11 +118,11 @@ Each stage is one commit that leaves the suite passing. A stage that cannot stay
 |---|---|---|
 | 1 | The code in #92 that selects the C parser goes into `lib/match.tcl`, after its `package require json` | +8 |
 | 2 | tallyman reads lines from a channel instead of taking a list (a new tallyman version); `lib/cost.tcl`, `lib/labels.tcl` and coachman pass the open channel | 0 or fewer |
-| 3 | `lib/karlton.tcl`, holding `cost` facts. `start_cost_one` calls `get`; a worker's result is `put`; pricing reads from it. `INVARIANTS.md` is amended | +55 |
+| 3 | `lib/karlton.tcl`, holding `cost` facts. `start_cost_one` calls `get`; a worker's result is `put`; pricing reads from it. `INVARIANTS.md` is amended | +75 |
 | 4 | Scan rows' content fields become `row` facts; the `Kind` memo and the `KnownMtime` callback go. The scan is a small share of a launch's work (#92), so this stage earns its place only by removing at least as much code as it adds | 0 or fewer |
 | 5 | The session viewer drops the transcript key `toolUseResult` at decode, which no code reads, and empties `Records` once the Tools list has taken what it reads (#91). Not in Karlton, by the admission rule | +8 |
 
-Size budget (the Birkin share). Written afresh by someone who knew the end state, the parts these stages touch would come to about 130 lines: parser selection 8, the cost read path 25, Karlton 45, the viewer's Tools index 30, the scanner's use of it 20. That is 0.4% of the 32,679 lines in `lib/`, `ui/`, `cli/`, `modules/`, `vendor/` and the launcher. The stages may therefore add about 70 lines in total.
+Size budget (the Birkin share). Written afresh by someone who knew the end state, the parts these stages touch would come to about 160 lines: parser selection 8, the cost read path 25, Karlton 50, its use by the cost queue 25 (asking, filing, the time budget, one job per path), the viewer's Tools index 30, the scanner's use of it 20. That is 0.5% of the 32,679 lines in `lib/`, `ui/`, `cli/`, `modules/`, `vendor/` and the launcher, comments and blank lines counted as they are in that total. The stages may therefore add about 90 lines in total.
 
 A small optimisation in code a stage already touches is taken if the code does not grow.
 
