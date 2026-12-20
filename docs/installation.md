@@ -21,6 +21,8 @@ sudo apt install ./questlog_<version>_all.deb
 
 The Tcl 9 packages it depends on first ship together in Debian 13 and Ubuntu 25.10, so on anything older apt will refuse the deb; take the single-file image instead.
 
+The package also recommends `tcllib-critcl`, tcllib's C accelerators, which apt installs with it by default. Where that package carries a library for Tcl 9, questlog decodes transcripts with its C JSON parser, which takes most of the decoding time out of a launch. questlog runs the same without it, more slowly.
+
 ### Fedora / RHEL
 
 Download `questlog-<version>-1.noarch.rpm` and install it:

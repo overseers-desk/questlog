@@ -75,11 +75,11 @@ proc ::questlog::labels::computed {path} {
     set size [file size $path]
     set fh [open $path r]
     chan configure $fh -encoding utf-8 -profile replace
-    set lines [split [::read $fh] \n]
-    seek $fh 0
-    set title [lindex [::questlog::match::last_seen $fh] 0]
-    close $fh
-    set u [tallyman::parse_lines $lines]
+    try {
+        set u [tallyman::parse_chan $fh]
+        seek $fh 0
+        set title [lindex [::questlog::match::last_seen $fh] 0]
+    } finally { close $fh }
     set ctx_pct ""
     if {[dict get $u ctx_tokens] ne ""} {
         set win [tallyman::model_context_window [dict get $u ctx_model]]

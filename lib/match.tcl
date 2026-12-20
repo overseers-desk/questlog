@@ -1,5 +1,12 @@
 package require Tcl 9
 package require json
+# tcllib 2.0's loader refuses its own C parser under Tcl 9 (json.tcl's version
+# test asks for Tcl 8.4), so where tcllibc provides it, it is selected here
+# through that loader's own switch, for every json2dict in this interpreter. A
+# tcllib whose loader differs keeps the parser it chose.
+if {![catch {package require tcllibc}] && [llength [info commands ::json::json2dict_critcl]]} {
+    catch { set ::json::accel(critcl) 1; ::json::SwitchTo critcl }
+}
 package require must
 package require logman
 

@@ -51,7 +51,7 @@ namespace eval ::questlog::ui::app {
     variable ProgressLine     ;# in-flight "Scanning…" / "Searching…" text, owned by the mode
     variable ScanActive       ;# 1 while the corpus scan coroutine is in flight
     variable SearchActive     ;# 1 while a search is in flight
-    variable CostOutstanding  ;# cost jobs posted but not yet returned (the cost pass is live when > 0)
+    variable CostOutstanding  ;# path -> 1 if asked for again while its job was in flight, else 0; one entry per cost job posted and not yet returned (the cost pass is live while any remain)
     variable PrevSnapshot     ;# the last published snapshot: skips a no-op rebuild, and is what the scan callbacks read any_criteria against
 }
 
@@ -93,7 +93,7 @@ proc ::questlog::ui::app::start {root {seed {}}} {
     set ProgressLine ""
     set ScanActive 0
     set SearchActive 0
-    set CostOutstanding 0
+    set CostOutstanding [dict create]
     # The first publish has nothing to diff against, so it always takes the heavy path.
     set PrevSnapshot {}
     set StatusVar [bounds_status]
@@ -680,7 +680,7 @@ proc ::questlog::ui::app::flush_scan {{slice 1}} {
         if {$slice_ms > 0 && [clock milliseconds] >= $deadline} break
     }
     $SessionList end_batch
-    feed_cost
+    arm_feed_cost
     set ScanPending [lrange $ScanPending $i end]
     if {[llength $ScanPending] > 0} {
         set ScanFlushTimer [after 0 [namespace code flush_scan]]
@@ -719,7 +719,8 @@ proc ::questlog::ui::app::on_cost_result {path cost_dict} {
     }
 }
 
-# Drain the buffered cost results in one render pass. Keyed by path, so repeated
+# Drain the buffered cost results in render passes of scan_render_slice_ms,
+# re-arming for the rest as flush_scan does. Keyed by path, so repeated
 # results for one session within a window collapse to the last.
 proc ::questlog::ui::app::flush_cost {} {
     variable SessionList
@@ -728,7 +729,13 @@ proc ::questlog::ui::app::flush_cost {} {
     set CostFlushTimer ""
     set batch $CostPending
     set CostPending [dict create]
-    $SessionList refresh_cost_batch $batch
+    set rest [$SessionList refresh_cost_batch $batch \
+        [expr {[clock milliseconds] + [::questlog::config::get scan_render_slice_ms]}]]
+    if {[dict size $rest]} {
+        set CostPending [dict merge $rest $CostPending]
+        set CostFlushTimer [after 0 [namespace code flush_cost]]
+    }
+    update_spinner
 }
 
 # The single writer of the bottom bar's text. An opened session's path comes
@@ -763,11 +770,17 @@ proc ::questlog::ui::app::update_spinner {} {
     variable ScanActive
     variable SearchActive
     variable CostOutstanding
+    variable VisibleCost
+    variable DeferredCost
+    variable CostPending
     set spin .top.statusbar.spin
     # The widget command doubles as the existence test: [winfo exists] would
     # itself error once quit has destroyed the window, winfo included.
     if {![llength [info commands $spin]]} return
-    set busy [expr {$ScanActive || $SearchActive || $CostOutstanding > 0}]
+    # The cost pass is live while a job is out, a path is queued or a result
+    # waits to be applied: held facts are priced with no job at all.
+    set busy [expr {$ScanActive || $SearchActive || [dict size $CostOutstanding]
+        || [llength $VisibleCost] || [llength $DeferredCost] || [dict size $CostPending]}]
     set shown [expr {[winfo manager $spin] ne ""}]
     # Act on transitions only: start/stop schedule recurring timers, so calling
     # start on an already-running bar (the cost flood does this) would stack them.
@@ -835,7 +848,7 @@ proc ::questlog::ui::app::on_scan_done {scanned} {
     # every row's cwd_hint, so residence is answerable now, and a row admitted
     # on its own cwd_hint that residence contradicts is dropped.
     if {[llength [dict getdef $PrevSnapshot subtree {}]] > 0} { restamp_subtree }
-    feed_cost
+    arm_feed_cost
     set ScanActive 0
     $SessionList scan_end
     if {![::questlog::ui::any_criteria $PrevSnapshot]} { set StatusMode browse }
@@ -1308,7 +1321,7 @@ proc ::questlog::ui::app::on_subagents {path} {
 proc ::questlog::ui::app::on_subagent_cost {path} {
     variable VisibleCost
     set VisibleCost [linsert $VisibleCost 0 $path]
-    feed_cost
+    arm_feed_cost
 }
 
 # ---- shared helpers exposed to UI components --------------------------
@@ -1417,73 +1430,103 @@ proc ::questlog::ui::app::set_human_gap {} {
 
 # ---- background cost queue ---------------------------------------------
 
+# Price one queued path. Karlton answers for a transcript unchanged since its
+# facts were derived, and that hit is priced here with no job. A miss posts a
+# job, unless one is already in flight for the path.
 proc ::questlog::ui::app::start_cost_one {path} {
     variable CostEpoch
     variable CostOutstanding
-    if {![::questlog::jobpool::available]} {
+    set facts [::questlog::karlton::get $path]
+    if {$facts ne ""} {
+        on_cost_result $path [::questlog::cost::build_cost_dict $facts]
+    } elseif {![::questlog::jobpool::available]} {
         # No worker pool (Thread package unavailable): parse on the main
         # thread, the same synchronous path the CLI uses (cli/cost.tcl), so
         # per-session cost still shows. The parse does not yield, so the UI
         # stalls for its duration; the stutter the banner warns about.
-        on_cost_worker_result $path $CostEpoch [::questlog::cost::parse_file $path]
-        return
+        on_cost_worker_result $path $CostEpoch [::questlog::karlton::stamp $path] \
+            [::questlog::cost::parse_file $path]
+    } elseif {[dict exists $CostOutstanding $path]} {
+        dict set CostOutstanding $path 1
+    } else {
+        dict set CostOutstanding $path 0
+        update_spinner
+        ::questlog::jobpool::post [list job_cost $path [thread::id] $CostEpoch \
+            [list ::questlog::ui::app::on_cost_worker_result]]
     }
-    incr CostOutstanding
-    update_spinner
-    ::questlog::jobpool::post [list job_cost $path [thread::id] $CostEpoch \
-        [list ::questlog::ui::app::on_cost_worker_result]]
 }
 
 # An epoch bump abandons every still-queued job. The local epoch makes arrived
-# replies drop without decrementing, so the counter zeroes here in lockstep;
-# the pool's shared epoch makes still-queued jobs no-op before reading a file.
+# replies drop without retiring a job, so the in-flight set empties here in
+# lockstep; the pool's shared epoch makes still-queued jobs no-op before
+# reading a file. A job already parsing runs on, so the next pass may parse
+# those few paths a second time.
 proc ::questlog::ui::app::cancel_cost {} {
     variable CostEpoch
     variable CostOutstanding
     variable VisibleCost
     variable DeferredCost
     incr CostEpoch
-    set CostOutstanding 0
+    set CostOutstanding [dict create]
     set VisibleCost [list]
     set DeferredCost [list]
     if {[::questlog::jobpool::available]} { ::questlog::jobpool::bump cost }
     update_spinner
 }
 
-# Feed queued cost jobs to the pool, visible reservoir first, keeping at most
-# a pool-width batch outstanding. The pool queue is FIFO and the arrival
-# poll's scan jobs share it, so a deep queued cost backlog would hold a live
+# Feed the queued paths, visible reservoir first, keeping at most a pool-width
+# batch of jobs outstanding. The pool queue is FIFO and the arrival poll's
+# scan jobs share it, so a deep queued cost backlog would hold a live
 # session's row update behind whole-transcript parses; a shallow queue caps
 # that wait at one batch. The +2 margin keeps workers from idling between a
-# reply and its top-up. Fired from every scan flush, at scan end and (with
-# the pool live) on every cost reply; without the pool each posted job
-# completes synchronously, so one call drains both reservoirs.
+# reply and its top-up. A path Karlton answers for is priced on this thread
+# and raises no count, so the loop stops at the scan_render_slice_ms budget
+# and re-arms, as flush_scan does. Called on every cost reply with the pool
+# live; armed by whatever else queues a path.
 proc ::questlog::ui::app::feed_cost {} {
     variable CostOutstanding
     variable VisibleCost
     variable DeferredCost
+    after cancel [namespace code feed_cost]
     set cap [expr {[::questlog::config::get pool_workers] + 2}]
-    while {$CostOutstanding < $cap} {
+    set deadline [expr {[clock milliseconds] + [::questlog::config::get scan_render_slice_ms]}]
+    while {[dict size $CostOutstanding] < $cap} {
         if {[llength $VisibleCost] > 0} {
             set VisibleCost [lassign $VisibleCost path]
         } elseif {[llength $DeferredCost] > 0} {
             set DeferredCost [lassign $DeferredCost path]
         } else break
         start_cost_one $path
+        if {[clock milliseconds] >= $deadline} { after 0 [namespace code feed_cost]; break }
     }
+    update_spinner
 }
 
-proc ::questlog::ui::app::on_cost_worker_result {path epoch result} {
+# Feed on a later turn: the list queues paths inside its own loops, and one
+# Karlton answers for would otherwise be priced there, outside any budget.
+proc ::questlog::ui::app::arm_feed_cost {} {
+    after cancel [namespace code feed_cost]
+    after 0 [namespace code feed_cost]
+}
+
+proc ::questlog::ui::app::on_cost_worker_result {path epoch stamp result} {
     variable CostEpoch
     variable CostOutstanding
+    # Facts hold for the file whatever the bound, so a reply from a superseded
+    # pass is filed too, and the epoch gate decides only whether the list hears
+    # of it. An unreadable file files nothing and is read again when next asked.
+    set ok [dict get $result ok]
+    if {$ok} { ::questlog::karlton::put $path $stamp $result }
     if {$epoch != $CostEpoch} return
-    # Decrement for every live-epoch reply, success or failure, before the ok
-    # gate, so a failed cost parse still retires its job and the counter drains.
-    if {$CostOutstanding > 0} { incr CostOutstanding -1 }
+    set again [dict getdef $CostOutstanding $path 0]
+    dict unset CostOutstanding $path
     if {[::questlog::jobpool::available]} { feed_cost }
     update_spinner
-    if {![dict get $result ok]} return
-
-    set cost_dict [::questlog::cost::build_cost_dict $result]
-    on_cost_result $path $cost_dict
+    # Priced from the facts as they arrived and not from a get: a running
+    # session's file has usually moved on since the stamp, and it is still owed
+    # its first price. A path queued again while its job was in flight is
+    # answered now, by Karlton if the file has not moved, by one more job if
+    # it has.
+    if {$ok} { on_cost_result $path [::questlog::cost::build_cost_dict $result] }
+    if {$again} { start_cost_one $path }
 }

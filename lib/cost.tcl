@@ -5,9 +5,9 @@ package require tallyman
 #
 # tallyman does the computation (parse token usage from transcript lines, price
 # per model, split the wall clock). This file owns questlog's I/O around it: it
-# reads the rate CSV into the rates dict tallyman prices against, reads a
-# transcript's lines off disk to hand in, and supplies the human-gap rule from
-# config. The pure formatters are tallyman's, re-exported here under the names
+# reads the rate CSV into the rates dict tallyman prices against, opens a
+# transcript for tallyman to read line by line, and supplies the human-gap rule
+# from config. The pure formatters are tallyman's, re-exported here under the names
 # the UI and CLI already call.
 
 namespace eval ::questlog::cost {
@@ -67,17 +67,15 @@ proc ::questlog::cost::load_rates {root} {
     return $n
 }
 
-# Read a transcript's lines off disk and hand them to tallyman. `ok 0` on an
-# unreadable file (tallyman never sees a file, so the empty-file result is the
-# host's to build); otherwise tallyman's whole-transcript result dict.
+# Open a transcript and hand the channel to tallyman. `ok 0` on an unreadable
+# file (tallyman never opens one, so the empty-file result is the host's to
+# build); otherwise tallyman's whole-transcript result dict.
 proc ::questlog::cost::parse_file {path} {
     if {[catch {open $path r} fh]} {
         return [dict create per_model {} requests {} first_ts "" last_ts "" turns 0 stamps {} last_model "" ok 0]
     }
     chan configure $fh -encoding utf-8 -profile replace
-    set lines [split [read $fh] "\n"]
-    close $fh
-    return [tallyman::parse_lines $lines]
+    try { return [tallyman::parse_chan $fh] } finally { close $fh }
 }
 
 # The human-gap rule from config, {threshold credit} in the seconds tallyman's
@@ -101,7 +99,7 @@ proc ::questlog::cost::build_cost_dict {res} {
     return [tallyman::build_cost_dict $res $Rates {*}[human_gap]]
 }
 
-# Windowed spend for `--accrued-cost`: read the transcript's lines, supply the
+# Windowed spend for `--accrued-cost`: open the transcript, supply the
 # rule and rate table, and let tallyman anchor each request in [lo, hi].
 proc ::questlog::cost::accrue_window {path lo hi} {
     variable Rates
@@ -110,7 +108,5 @@ proc ::questlog::cost::accrue_window {path lo hi} {
             last_ts "" turns 0 stamps {} last_model "" ok 0]]
     }
     chan configure $fh -encoding utf-8 -profile replace
-    set lines [split [read $fh] "\n"]
-    close $fh
-    return [tallyman::accrue_lines $lines $lo $hi $Rates {*}[human_gap]]
+    try { return [tallyman::accrue_chan $fh $lo $hi $Rates {*}[human_gap]] } finally { close $fh }
 }

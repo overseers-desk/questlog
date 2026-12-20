@@ -26,19 +26,23 @@ namespace eval ::questlog::jobpool {
 # Worker-side job procs, evaluated in each worker interp after the shared
 # prelude (tm paths, logman, lib/match.tcl - see search::worker_prelude).
 # job_cost prices one transcript: parse on the worker, send the raw result
-# home; the caller's reply prefix receives {path epoch result} and does the
-# pricing against the main interp's rate table. lib/cost.tcl (and tallyman
-# behind it) loads lazily on the first cost job, so building the pool costs
-# no package loads beyond the prelude's.
+# home; the caller's reply prefix receives {path epoch stamp result} and does
+# the pricing against the main interp's rate table. The stamp is Karlton's,
+# taken just before the file is opened: a job can wait in the queue, and a
+# stamp from when it was posted would waste the parse of a file that changed
+# meanwhile. lib/cost.tcl (and tallyman behind it) loads lazily on the first
+# cost job, so building the pool costs no package loads beyond the prelude's.
 set ::questlog::jobpool::WorkerProcs {
     proc job_cost {path tid epoch reply} {
         if {[tsv::get questlog cost_epoch] != $epoch} return
         if {![info exists ::questlog_cost_loaded]} {
+            source [file join $::questlog_root lib karlton.tcl]
             source [file join $::questlog_root lib cost.tcl]
             set ::questlog_cost_loaded 1
         }
+        set stamp [::questlog::karlton::stamp $path]
         set r [::questlog::cost::parse_file $path]
-        thread::send -async $tid [list {*}$reply $path $epoch $r]
+        thread::send -async $tid [list {*}$reply $path $epoch $stamp $r]
     }
 }
 
@@ -78,8 +82,9 @@ proc ::questlog::jobpool::post {script} {
     tpool::post -detached -nowait $Pool $script
 }
 
-# Bump a pass's shared epoch (which = scan|cost): every job queued or running
-# under the old epoch no-ops at its next check. Returns the new epoch.
+# Bump a pass's shared epoch (which = scan|cost): every job under the old
+# epoch no-ops at its next check. A cost job checks once, as it starts, so one
+# already parsing runs to its end. Returns the new epoch.
 proc ::questlog::jobpool::bump {which} {
     return [tsv::incr questlog ${which}_epoch]
 }

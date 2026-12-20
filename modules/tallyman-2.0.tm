@@ -1,7 +1,7 @@
 package require Tcl 9
 package require json
 package require logman
-package provide tallyman 1.10
+package provide tallyman 2.0
 
 # tallyman - prices a Claude Code session's token usage.
 #
@@ -15,14 +15,14 @@ package provide tallyman 1.10
 # asked, and renders the short labels a caller shows for a model id or a
 # duration.
 #
-# tallyman is filesystem-free: it never opens a file and never parses a rate
-# file. The caller owns all I/O - it reads the transcript's lines off disk and
-# hands them in as a list, and it builds the rate table into a dict and hands
-# that in too. tallyman only computes. The rate table's format, where it lives,
-# and how it is loaded are the caller's business, not tallyman's.
+# tallyman never opens a file and never parses a rate file. The caller opens the
+# transcript, configures the channel, hands it in and closes it afterwards;
+# tallyman reads it a line at a time, so no transcript is held whole. The caller
+# also builds the rate table into a dict and hands that in. The rate table's
+# format, where it lives, and how it is loaded are the caller's business.
 #
-# The transcript lines are the raw lines of a Claude Code session `.jsonl`
-# transcript, one JSON record per line, passed in as a Tcl list. tallyman reads
+# The channel carries the raw lines of a Claude Code session `.jsonl`
+# transcript, one JSON record per line. tallyman reads
 # a record's `type`, `timestamp`, and `isSidechain`, and for assistant records
 # `requestId`, `message.model`, and `message.usage` (`input_tokens`,
 # `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`,
@@ -31,7 +31,7 @@ package provide tallyman 1.10
 # deduped by taking the max usage across them. A tool result's
 # `permissionDecision` is read through logman's line_asks.
 #
-#   set res   [tallyman::parse_lines $lines]     ;# lines: a list of JSONL lines
+#   set res   [tallyman::parse_chan $chan]       ;# chan: the open transcript
 #   set costd [tallyman::build_cost_dict $res $rates $threshold $credit]
 #   dict get $costd cost_usd
 #     ;# $threshold and $credit, in seconds, are the human-gap rule (see
@@ -39,7 +39,7 @@ package provide tallyman 1.10
 #     ;# longer one is the user away and back, worth $credit.
 #
 # For spend inside a date window rather than the whole transcript, use
-#   accrue_lines $lines $lo $hi $rates $threshold $credit
+#   accrue_chan $chan $lo $hi $rates $threshold $credit
 # where lo/hi are epoch-second window bounds (hi "" for no upper edge).
 #
 # Rates dict: model -> sorted list of
@@ -303,7 +303,7 @@ proc tallyman::_off_timeline {line} {
 
 # ── transcript compute ─────────────────────────────────────────────────────
 
-# Fold a transcript's raw JSONL lines into a result dict:
+# Fold the raw JSONL lines read from a transcript's channel into a result dict:
 #   {per_model {model -> {in out cw cr}}
 #    requests {{model in out cw cr cw_1h date} ...}
 #    first_ts  last_ts  turns  stamps {{epoch class} ...}  last_model
@@ -326,7 +326,7 @@ proc tallyman::_off_timeline {line} {
 # they never set the pair - except in a subagent's own transcript, where every
 # record is marked sidechain and the sidechain reading is the file's own; a
 # non-sidechain record wins whenever one exists at all.
-proc tallyman::parse_lines {lines} {
+proc tallyman::parse_chan {chan} {
     set req_usage [dict create]
     set dummy_req 0
     set first_ts ""
@@ -339,7 +339,7 @@ proc tallyman::parse_lines {lines} {
     set ctx_model ""
     set side_ctx_tokens ""
     set side_ctx_model ""
-    foreach line $lines {
+    while {[chan gets $chan line] >= 0} {
         if {$line eq ""} continue
         if {[_off_timeline $line]} continue
         # A turn is a prompt the user actually wrote: the drafts of a message
@@ -468,7 +468,7 @@ proc tallyman::ask_reason {ask} {
     return [expr {$detail eq "" ? $reason : "$reason/$detail"}]
 }
 
-# A parse_lines result + the rate table + the human-gap rule (threshold and
+# A parse_chan result + the rate table + the human-gap rule (threshold and
 # credit, seconds, as split_secs reads them) -> the caller-facing cost dict:
 #   {cost_usd input_tokens output_tokens cache_write_tokens cache_read_tokens
 #    model_breakdown model turns duration_secs human_secs context_pct asks}
@@ -515,7 +515,7 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
 
 # Cost accrued strictly inside the window [lo, hi] by each assistant message's
 # own timestamp - the accounting unit for a windowed spend query. A separate
-# pass from parse_lines (which sums the whole transcript): here a requestId is
+# pass from parse_chan (which sums the whole transcript): here a requestId is
 # the atomic unit of spend, anchored by the earliest timestamp of its assistant
 # records, counted in full (max usage across all its records, regardless of each
 # record's own ts) iff that anchor falls in the window. So a streamed request
@@ -524,14 +524,14 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
 # out); hi is the inclusive ceiling, or "" for no upper edge. Returns the
 # build_cost_dict shape with every field windowed; an empty model_breakdown
 # (cost_usd -1.0) with turns 0 marks a window with no in-window spend.
-proc tallyman::accrue_lines {lines lo hi rates threshold credit} {
+proc tallyman::accrue_chan {chan lo hi rates threshold credit} {
     set req_usage [dict create]
     set dummy_req 0
     set stamps [list]
     set ask_ids [dict create]
     set asks [dict create]
     set last_model ""
-    foreach line $lines {
+    while {[chan gets $chan line] >= 0} {
         if {$line eq ""} continue
         if {[_off_timeline $line]} continue
 
