@@ -1,6 +1,6 @@
 package require Tcl 9
 
-# ::questlog::karlton - the one home of the cost facts derived from each
+# ::questlog::karlton - a cache of the cost facts derived from each
 # transcript's content: path -> {stamp facts}. The facts are tallyman's result
 # for the file, as text; the stamp is the file's mtime and size when they were
 # derived. Named after Phil Karlton, to whom the remark is attributed that the

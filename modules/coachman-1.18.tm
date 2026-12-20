@@ -419,8 +419,7 @@ oo::class create coachman::Harness {
         foreach f $files {
             if {[catch {open $f r} fd]} continue
             fconfigure $fd -encoding utf-8 -profile replace
-            set res [tallyman::parse_chan $fd]
-            close $fd
+            try { set res [tallyman::parse_chan $fd] } finally { close $fd }
             lappend requests {*}[dict get $res requests]
         }
         # Each request is priced in the era of its own date; today's

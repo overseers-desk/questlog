@@ -75,9 +75,7 @@ proc ::questlog::cost::parse_file {path} {
         return [dict create per_model {} requests {} first_ts "" last_ts "" turns 0 stamps {} last_model "" ok 0]
     }
     chan configure $fh -encoding utf-8 -profile replace
-    set res [tallyman::parse_chan $fh]
-    close $fh
-    return $res
+    try { return [tallyman::parse_chan $fh] } finally { close $fh }
 }
 
 # The human-gap rule from config, {threshold credit} in the seconds tallyman's
@@ -110,7 +108,5 @@ proc ::questlog::cost::accrue_window {path lo hi} {
             last_ts "" turns 0 stamps {} last_model "" ok 0]]
     }
     chan configure $fh -encoding utf-8 -profile replace
-    set res [tallyman::accrue_chan $fh $lo $hi $Rates {*}[human_gap]]
-    close $fh
-    return $res
+    try { return [tallyman::accrue_chan $fh $lo $hi $Rates {*}[human_gap]] } finally { close $fh }
 }

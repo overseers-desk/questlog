@@ -735,6 +735,7 @@ proc ::questlog::ui::app::flush_cost {} {
         set CostPending [dict merge $rest $CostPending]
         set CostFlushTimer [after 0 [namespace code flush_cost]]
     }
+    update_spinner
 }
 
 # The single writer of the bottom bar's text. An opened session's path comes
@@ -769,11 +770,17 @@ proc ::questlog::ui::app::update_spinner {} {
     variable ScanActive
     variable SearchActive
     variable CostOutstanding
+    variable VisibleCost
+    variable DeferredCost
+    variable CostPending
     set spin .top.statusbar.spin
     # The widget command doubles as the existence test: [winfo exists] would
     # itself error once quit has destroyed the window, winfo included.
     if {![llength [info commands $spin]]} return
-    set busy [expr {$ScanActive || $SearchActive || [dict size $CostOutstanding] > 0}]
+    # The cost pass is live while a job is out, a path is queued or a result
+    # waits to be applied: held facts are priced with no job at all.
+    set busy [expr {$ScanActive || $SearchActive || [dict size $CostOutstanding]
+        || [llength $VisibleCost] || [llength $DeferredCost] || [dict size $CostPending]}]
     set shown [expr {[winfo manager $spin] ne ""}]
     # Act on transitions only: start/stop schedule recurring timers, so calling
     # start on an already-running bar (the cost flood does this) would stack them.
@@ -1452,7 +1459,8 @@ proc ::questlog::ui::app::start_cost_one {path} {
 # An epoch bump abandons every still-queued job. The local epoch makes arrived
 # replies drop without retiring a job, so the in-flight set empties here in
 # lockstep; the pool's shared epoch makes still-queued jobs no-op before
-# reading a file.
+# reading a file. A job already parsing runs on, so the next pass may parse
+# those few paths a second time.
 proc ::questlog::ui::app::cancel_cost {} {
     variable CostEpoch
     variable CostOutstanding
@@ -1491,6 +1499,7 @@ proc ::questlog::ui::app::feed_cost {} {
         start_cost_one $path
         if {[clock milliseconds] >= $deadline} { after 0 [namespace code feed_cost]; break }
     }
+    update_spinner
 }
 
 # Feed on a later turn: the list queues paths inside its own loops, and one

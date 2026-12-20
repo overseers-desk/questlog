@@ -82,8 +82,9 @@ proc ::questlog::jobpool::post {script} {
     tpool::post -detached -nowait $Pool $script
 }
 
-# Bump a pass's shared epoch (which = scan|cost): every job queued or running
-# under the old epoch no-ops at its next check. Returns the new epoch.
+# Bump a pass's shared epoch (which = scan|cost): every job under the old
+# epoch no-ops at its next check. A cost job checks once, as it starts, so one
+# already parsing runs to its end. Returns the new epoch.
 proc ::questlog::jobpool::bump {which} {
     return [tsv::incr questlog ${which}_epoch]
 }
