@@ -14,7 +14,10 @@ namespace eval ::questlog::path {
 # folder under ~/.claude/projects/. Read-only subcommands (isdirectory,
 # mtime, size, dirname, tail, join, normalize, exists, isfile, ...)
 # pass through untouched - the rest of the codebase uses them
-# constantly for legitimate non-mutating purposes.
+# constantly for legitimate non-mutating purposes. One that writes a
+# caller's variable does not: `file stat path varName` sets the variable
+# in the dispatcher's frame and the caller sees nothing, so a caller
+# takes the dict `file stat path` returns.
 #
 # The original `file` is preserved as ::questlog::path::_real_file and is
 # the way the legitimate sinks reach the filesystem: this module's own
