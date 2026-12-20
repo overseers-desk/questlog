@@ -56,9 +56,9 @@ Known blind spot: a rewrite that keeps both the size and the second-granular `mt
 
 **What goes in.** A fact is admitted only if all three hold: it is derived from the file's content alone; deriving it costs a read of the file; and it is needed again, by another operation or by a repeat of the same one.
 
-- In, from stage 3: the result of `tallyman::parse_lines` for a transcript, before pricing (token totals per model and day, time stamps, turn count, the calls Claude Code asked about, context tokens).
+- In, from stage 3: the result of `tallyman::parse_lines` for a transcript, before pricing (token totals per model and day, time stamps, turn count, the calls Claude Code asked about, context tokens). It is held as the flat text the worker returned and priced from a copy: measured on 2026-12-20 for the default 7-day bound, that text is about 28 MB, and pricing it in place leaves about 390 MB of list structure on the held values.
 - In, from stage 4: the content fields of a scan row (title, first prompt, turn count, first timestamp, origin, working directory).
-- Out: priced figures, which depend on the rate table and the human-gap rule. The bookmark bit, the subagent listing and running state, which are not content and are read fresh. Everything the session list holds about what is shown. Everything the session viewer builds for the session it has open. Search results.
+- Out: priced figures, which depend on the rate table and the human-gap rule. The bookmark bit, the subagent listing and running state, which are not content and are read fresh. Everything the session list holds about what is shown. Everything the session viewer builds for the session it has open. Search results. The labels store (`lib/labels.tcl`), which is state and not a cache: a label is a model's judgement of a transcript, and it is shown even when stale.
 
 **Two failure modes to guard against.** The owner named them on 2026-12-20 (spelling corrected):
 
@@ -72,13 +72,15 @@ The admission rule answers the first. The rule and the protocol answer the secon
 
 | Check | Where | Becomes |
 |---|---|---|
-| The cost gate: a row is priced when the list's store holds no cost for it. A bound change wipes the store, so every row is priced again | `flush_scan` in `ui/app.tcl` | Stage 3: the gate calls `get`; a hit is priced at once and a miss posts a job |
+| The cost gate: a row is priced when the list's store holds no cost for it. A bound change wipes the store, so every row is priced again | `flush_scan` in `ui/app.tcl` | Stage 3: the gate stays, and `start_cost_one`, where every pricing job is posted, calls `get`; a hit is priced at once and a miss posts a job |
 | The `Kind` memo, `path -> {mtime origin}`, with its own mtime comparison in `session_kind`; that proc runs only under the `cli_only` option, which no caller passes | `lib/scan.tcl` | Stage 4: origin is a row fact; the memo and its comparison go |
 | The `KnownMtime` callback: the scanner asks the list's store which mtime it holds for a path, and skips the read when it matches. The store is wiped on every bound change, so the memory goes with it | `lib/scan.tcl`, `known_mtime` in `ui/app.tcl` | Stage 4: the scanner calls `get` |
 | The running poll compares a running session's mtime with the store's before rescanning it | `run_tick` in `ui/app.tcl` | Stage 4: it calls `get`, and a miss is the rescan |
+| `freshen_attached` returns early when an arriving row's mtime equals the store's | `ui/sessions.tcl` | Stage 4: it calls `get` |
+| The check for a session that has just stopped compares the store's mtime with the file's before its one re-price | `reconcile_running` in `ui/sessions.tcl` | Stage 4: it calls `get` |
 | The session viewer compares the open file's size with the size it last saw | `watch_tick` in `ui/viewer.tcl` | Stays. It tracks one open file for one view, which the admission rule keeps out |
 
-If stage 4 is not taken, its three rows stay as they are today.
+If stage 4 is not taken, its rows stay as they are today.
 
 **Invariant.** The third bullet of `INVARIANTS.md` says a scanned row lives in exactly one place. With Karlton, what is shown still has one home, the session list's store, and facts derived from content have one home, Karlton. The owner chose this structure on 2026-12-20; the amended wording is put to him with stage 3.
 
@@ -88,7 +90,7 @@ Measured choices:
 
 - Opening a session in the session viewer reads and decodes the file. One view uses the result, and the decode time with the C parser is the figure in #92.
 - A search reads the files it searches. Its results belong to one query.
-- A changed transcript is derived again whole, as today. A running session that is appended to every few seconds pays this on each change.
+- A changed transcript is derived again whole, as today. A running session's row is rescanned on each change. Its cost is not: it keeps its last priced figure while it runs and is priced once more when it stops (`freshen_attached`), and stage 3 keeps that.
 
 ## Stages
 
@@ -98,7 +100,7 @@ Each stage is one commit that leaves the suite passing. A stage that cannot stay
 |---|---|---|
 | 1 | The code in #92 that selects the C parser goes into `lib/match.tcl`, after its `package require json` | +8 |
 | 2 | tallyman reads lines from a channel instead of taking a list (a new tallyman version); `lib/cost.tcl`, `lib/labels.tcl` and coachman pass the open channel | 0 or fewer |
-| 3 | `lib/karlton.tcl`, holding `cost` facts. The cost gate calls `get`; a worker's result is `put`; pricing reads from it. `INVARIANTS.md` is amended | +55 |
+| 3 | `lib/karlton.tcl`, holding `cost` facts. `start_cost_one` calls `get`; a worker's result is `put`; pricing reads from it. `INVARIANTS.md` is amended | +55 |
 | 4 | Scan rows' content fields become `row` facts; the `Kind` memo and the `KnownMtime` callback go. The scan is a small share of a launch's work (#92), so this stage earns its place only by removing at least as much code as it adds | 0 or fewer |
 | 5 | The session viewer drops the transcript key `toolUseResult` at decode, which no code reads, and empties `Records` once the Tools list has taken what it reads (#91). Not in Karlton, by the admission rule | +8 |
 
@@ -112,7 +114,7 @@ The baselines are the tables in #91 and #92; repeat those measurements against t
 
 - Stage 1: on a machine with `tcllib-critcl`, `::json::loaded` reads `critcl` in the main interpreter and in a pool worker. A differential run over the transcripts the default 7-day bound loads shows no line where the C parser fails and pure Tcl succeeds. Launch CPU-seconds fall.
 - Stage 2: peak memory while pricing the largest transcript is near the line-at-a-time figure in #91. `test/test-cost.tcl` passes with its literal line lists fed through a channel.
-- Stage 3: typing a search and clearing it reads no transcript whose stamp is unchanged. Changing the human-gap rule reads none at all. A test covers a changed `mtime`, a changed size, a deleted file, and a write that lands between `stamp` and the read.
+- Stage 3: after the folder or time bound is changed and changed back, the cost pass reads no transcript whose stamp is unchanged (the scan still reads until stage 4). Changing the human-gap rule reads none at all. A test covers a changed `mtime`, a changed size, a deleted file, and a write that lands between `stamp` and the read.
 - Stage 4: a bound change reads no transcript whose stamp is unchanged, and the suite's scan tests pass.
 - Stage 5: memory held by an open session falls to its rendered text and indexes. A click on a row of the Tools list still scrolls the session to that call.
 
