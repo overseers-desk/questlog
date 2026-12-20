@@ -21,8 +21,8 @@ proc check {name got want} {
     }
 }
 
-if {[catch {package require tcllibc}]} {
-    puts "skip: tcllibc not installed"
+if {[catch {package require tcllibc}] || ![llength [info commands ::json::json2dict_critcl]]} {
+    puts "skip: no tcllibc with a JSON parser installed"
     exit 0
 }
 source [file join $ROOT lib match.tcl]

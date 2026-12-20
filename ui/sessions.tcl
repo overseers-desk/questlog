@@ -2812,8 +2812,8 @@ oo::class create ::questlog::ui::SessionList {
 
     # A subagent's cost/turns/duration from the second pass: its own line is
     # rewritten in place, and its session folds it in when the batch closes.
-    # Re-laying the session's whole children block instead measured 1.4 s for
-    # a session with 1,133 subagents.
+    # Re-laying the session's whole children block for each result instead
+    # would be quadratic in its subagents.
     method apply_child_cost {cp cost_dict} {
         if {![my has_session $cp]} return
         my sset $cp cost [dict get $cost_dict cost_usd]

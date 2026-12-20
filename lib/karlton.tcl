@@ -21,10 +21,10 @@ package require Tcl 9
 #
 # Facts are copied on the way in and on the way out, because Tcl grows a value
 # in place when it is read as a dict or indexed as a string: priced where they
-# were held, a week's 28 MB of facts measured 400 MB (2026-12-20). string cat
-# with a space is the copy. format %s and string cat with nothing hand back
-# the same value, and string range leaves a wide-character copy on a held
-# value that has a non-ASCII character in it.
+# were held, the facts measured over ten times their size. string cat with a
+# space is the copy. format %s and string cat with nothing hand back the same
+# value, and string range leaves a wide-character copy on a held value that
+# has a non-ASCII character in it.
 
 namespace eval ::questlog::karlton {
     variable Held [dict create]
