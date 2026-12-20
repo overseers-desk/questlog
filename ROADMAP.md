@@ -23,9 +23,11 @@ The aim is memory and efficiency. Running without the transcripts is not an aim:
 
 **Interface.** Three procs in `lib/karlton.tcl`, namespace `::questlog::karlton`:
 
-- `get path kind` returns a copy of the facts of that kind for the path, or the empty string when there are none or they are stale. The copy is Karlton's to make, so that nothing a caller does with the facts changes what is held. `kind` is `cost` from stage 3 and also `row` from stage 4.
+- `get path` returns a copy of the facts for the path, or the empty string when there are none or they are stale.
 - `stamp path` returns the file's current stamp.
-- `put path stamp kind facts` files facts under the stamp they were derived at. A stamp that differs from the entry's replaces the entry, so one kind is never left standing under another's newer stamp.
+- `put path stamp facts` files a copy of the facts under the stamp they were derived at, replacing any entry for the path.
+
+Karlton copies on the way in and on the way out, so that nothing a caller does with a value, before filing it or after getting it, changes what is held. Cost facts are the only kind held until stage 4. If that stage is taken, the three procs gain a kind argument, and a `put` under a stamp that differs from the entry's then replaces the whole entry.
 
 A namespace of procs over one dict is the form `::questlog::jobpool` already has. The owner called its file a class file; a TclOO class would change only the calling syntax, and the namespace form is proposed because there is one instance per process.
 
@@ -37,7 +39,7 @@ A namespace of procs over one dict is the form `::questlog::jobpool` already has
 
 1. `get`. A hit is used as is.
 2. On a miss, `stamp`, and only then read the file and derive.
-3. `put` the facts with that stamp.
+3. `put` the facts with that stamp, and go on using what was derived. A producer does not `get` its own result back: the file may have moved since the stamp, as a running session's does, and that `get` would miss.
 
 If the file changes after the stamp was taken, the entry fails the next comparison and is derived again. An entry is never filed under a stamp newer than its content.
 
@@ -100,7 +102,7 @@ If stage 4 is not taken, its rows stay as they are today.
 
 - **Admission, what earns a place.** The ends: keep nothing, which is today, where every change of bound derives the whole bound again (#92); and keep everything derivable, a second copy of the corpus in another form. The test: what a fact costs to derive again, times how often it is asked for again, against what it weighs to hold and how hard it is to keep true. Where it landed: cost facts are in, in their flat form only (the two figures under "What goes in"); the session viewer's records are out, having one asker, a fast decode with the C parser and the weight in #91; scan rows are marginal, hence stage 4's condition. "Hard to keep true" keeps out whatever depends on more than the file's content, such as priced figures and labels. Kinds are counted by reads of the file, so there are two at most.
 - **Trust, how much evidence before an entry is believed.** The ends: believe an entry until some call site says otherwise; and prove it against the content, which costs the read the cache exists to save. The test: the cheapest evidence that changes whenever the content does, with what it misses written down. Where it landed: one stat per `get`. It misses the blind spot named above, and no writer is known that rewrites a transcript at unchanged size. A running session's cost also lags, but by the session list's choice of when to ask, which is no verdict of Karlton's. Unproven: how often the blind spot occurs.
-- **Reach, how much Karlton knows and does.** The ends: a bare dict that every caller stamps and checks for itself, which is the table of freshness checks above; and a data layer that knows the kinds, the producers, pricing and where a file is saved. The test: every decision about whether a held fact is still good, and about what holding it costs in memory, is inside; no meaning is. Where it landed: three procs with kinds opaque to them, `get` making the copy, and `put` replacing an entry whose stamp differs.
+- **Reach, how much Karlton knows and does.** The ends: a bare dict that every caller stamps and checks for itself, which is the table of freshness checks above; and a data layer that knows the kinds, the producers, pricing and where a file is saved. The test: every decision about whether a held fact is still good, and about what holding it costs in memory, is inside; no meaning is. Where it landed: three procs that know nothing of what the facts mean, with Karlton copying on the way in and on the way out.
 
 ## What stays a read of the source
 
@@ -119,7 +121,7 @@ Each stage is one commit that leaves the suite passing. A stage that cannot stay
 | 1 | The code in #92 that selects the C parser goes into `lib/match.tcl`, after its `package require json` | +8 |
 | 2 | tallyman reads lines from a channel instead of taking a list (a new tallyman version); `lib/cost.tcl`, `lib/labels.tcl` and coachman pass the open channel | 0 or fewer |
 | 3 | `lib/karlton.tcl`, holding `cost` facts. `start_cost_one` calls `get`; a worker's result is `put`; pricing reads from it. `INVARIANTS.md` is amended | +75 |
-| 4 | Scan rows' content fields become `row` facts; the `Kind` memo and the `KnownMtime` callback go. The scan is a small share of a launch's work (#92), so this stage earns its place only by removing at least as much code as it adds | 0 or fewer |
+| 4 | Scan rows' content fields become `row` facts; the `Kind` memo and the `KnownMtime` callback go. The scan is a small share of a launch's work (#92), so this stage earns its place only by removing at least as much code as it adds. It is decided after stage 3, on a measurement of what a bound changed and changed back then costs | 0 or fewer |
 | 5 | The session viewer drops the transcript key `toolUseResult` at decode, which no code reads, and empties `Records` once the Tools list has taken what it reads (#91). Not in Karlton, by the admission rule | +8 |
 
 Size budget (the Birkin share). Written afresh by someone who knew the end state, the parts these stages touch would come to about 160 lines: parser selection 8, the cost read path 25, Karlton 50, its use by the cost queue 25 (asking, filing, the time budget, one job per path), the viewer's Tools index 30, the scanner's use of it 20. That is 0.5% of the 32,679 lines in `lib/`, `ui/`, `cli/`, `modules/`, `vendor/` and the launcher, comments and blank lines counted as they are in that total. The stages may therefore add about 90 lines in total.
