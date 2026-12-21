@@ -87,10 +87,10 @@ check "unknown zone gives empty" \
 
 # ---- _classify_usage_limit ------------------------------------------------
 
-# A parseable reset time is the whole test for waitable: English and
-# Spanish rolling windows wait; a limit-scented message with no clock
-# reset (reworded window, or a monthly/spend/fast limit an hourly retry
-# would never clear) is suspected and fails loud; anything else is none.
+# A reset clock beside a limit word waits: English and Spanish rolling
+# windows. A subscription-window marker with no clock reset (a reworded
+# window, or a monthly/spend/fast limit an hourly retry would never
+# clear) is suspected and fails loud; anything else is none.
 check "English rolling window is waitable" \
     [lindex [$h classify "5-hour limit reached - resets 3am (UTC)"] 0] wait
 check "Spanish rolling window is waitable" \

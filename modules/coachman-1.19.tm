@@ -4,7 +4,7 @@ package require logger
 package require json
 package require json::write
 package require deadman
-package provide coachman 1.18
+package provide coachman 1.19
 
 # coachman - drives one harnessed `claude -p` CLI session.
 #
@@ -30,7 +30,7 @@ package provide coachman 1.18
 # hung child, the runaway spender).
 #
 # COST METER. The cap needs a meter. The default session_cost_usd
-# prices the tracked session (the parent plus its subagents) from the
+# prices the running session (the parent plus its subagents) from the
 # stream transcripts under transcripts_root, using the tallyman module
 # and the anthropic-rates.tcl table beside this file. Both are
 # dependencies of the default only: a host that overrides
@@ -53,8 +53,8 @@ package provide coachman 1.18
 # man page, and test suite are in the teatotal module shelf; vendor a
 # copy beside this file. `package require coachman` fails without it.
 # The default cost meter additionally wants `tallyman` 2.0 or later
-# (authored beside this module) and anthropic-rates.tcl; both optional,
-# see COST METER.
+# (authored beside this module) and anthropic-rates.tcl; an armed cap
+# on the default meter refuses to run without them, see COST METER.
 #
 # SYNOPSIS. Subclass, point the injections at your own services, drive:
 #
@@ -291,8 +291,8 @@ oo::class create coachman::Harness {
         # bounds a runaway think/retry loop that spends fast (BOUNDS in
         # the header holds the no-wall-clock rationale). The prompt
         # dir's meta.env tunes the default per run (key
-        # WORKER_COST_CAP_USD). Zero disables the watchdog; so does an
-        # unmetered session_cost_usd (see that method).
+        # WORKER_COST_CAP_USD). Zero disables the watchdog; an armed cap
+        # with no meter refuses the run (_assert_metered).
         set WorkerCostCapUsd 10.0
         # Per-session stall watchdog: SIGTERM a child that has emitted no
         # stdout for STALL_TIMEOUT_SECS, catching a hung tool call that the
@@ -338,7 +338,7 @@ oo::class create coachman::Harness {
 
     # ── Host override points ──────────────────────────────────────────
     #
-    # Four methods carry the harness's reach into its host. Each has a
+    # These methods carry the harness's reach into its host. Each has a
     # working default, so a subclass overrides only what it needs.
 
     # log_service - the logger service runtime output goes through, used
@@ -380,7 +380,7 @@ oo::class create coachman::Harness {
     # with. Default: anthropic-rates.tcl beside this module (generated
     # from the anthropic-rates.csv source of truth), sourced once per
     # process and cached. Returns {} when the file is absent, which
-    # leaves the meter dormant.
+    # makes call and resume refuse to run under an armed cap.
     method cost_rates {} {
         if {!$::coachman::rates_loaded} {
             set path [file join $::coachman::module_dir anthropic-rates.tcl]
@@ -516,9 +516,8 @@ oo::class create coachman::Harness {
     #
     # SESSION CAPTURE IS FIRST-WINS, and that is a contract, not an accident.
     # The harness tracks ONE session: the first that `call` gets an id from.
-    # `resume` continues that one, and the cost meter prices it. A later `call`
-    # runs a genuinely separate session and deliberately does NOT become the
-    # tracked one.
+    # `resume` continues that one. A later `call` runs a genuinely separate
+    # session and deliberately does NOT become the tracked one.
     #
     # This is what lets a caller keep a persistent session while running
     # context-isolated side sessions off the same harness: one session drafts
@@ -533,9 +532,8 @@ oo::class create coachman::Harness {
             return 2
         }
         my _assert_metered
-        # RunInFlight is what lets abort mark a run caught BETWEEN waits:
-        # after sleep_wake cleared the sleep state but before the resume
-        # ran, or between the wake and the next invocation. In those gaps
+        # RunInFlight lets abort report a run caught BETWEEN waits: after
+        # sleep_wake cleared the sleep state but before the resume ran,
         # neither a handle nor a sleeper exists, yet the run is live.
         set RunInFlight 1
         try {
@@ -544,8 +542,7 @@ oo::class create coachman::Harness {
             set RunInFlight 0
         }
         # Capture whenever the stream produced an id (including an incomplete
-        # or budget-killed run) so an interrupted call can still be resumed and
-        # the cost meter can find the transcript.
+        # or budget-killed run) so an interrupted call can still be resumed.
         if {$SessionId eq ""} {
             set SessionId [my _extract_session_id "${log_file}.json"]
         }
@@ -583,13 +580,13 @@ oo::class create coachman::Harness {
     # is killed with cause `caller` (the mark, not deadman's
     # first-cause-wins cause, is what actually stops the retry loop); a
     # usage-window sleep is woken at once through sleep_wake rather than
-    # slept out. The return value reports only whether there was a live
-    # wait to interrupt (handle, sleep, or a call between waits), 1, or
-    # nothing running this instant, 0; either way the mark stands and the
-    # next stage honours it. Only a coroutine-driven run holds a handle
-    # or a wakeable sleep: deadman's synchronous mode blocks its caller
-    # until the child is reaped, so a synchronous caller is itself parked
-    # inside the very run it would abort.
+    # slept out. The return value is 1 while a call or resume is in
+    # flight and 0 otherwise; either way the mark stands and the next
+    # stage honours it. Only a coroutine-driven run holds a handle or a
+    # wakeable sleep. A synchronous run's wait still services events, so
+    # an abort can reach it from a timer or a Tk button: the mark is
+    # set, the child or the sleep runs to its own end, and the run ends
+    # there.
     method abort {} {
         set AbortRequested 1
         if {$DeadmanHandle ne ""} {
@@ -751,9 +748,7 @@ oo::class create coachman::Harness {
                 # The sleep state is held on the instance so abort can
                 # end it early; both the reset timer and abort wake
                 # through sleep_wake, the funnel that makes the second
-                # waker a no-op. After the wake, the mark check at the
-                # top of the next iteration's _invoke return is too late
-                # (it would re-invoke first), so check it here.
+                # waker a no-op.
                 set SleepCoro [info coroutine]
                 # The timer callback guards against the harness being
                 # destroyed mid-sleep (a pool torn down): a bare
@@ -763,14 +758,17 @@ oo::class create coachman::Harness {
                         if {[llength [info commands $obj]]} { $obj sleep_wake }
                     }} [self]]]
                 yield
-                if {$AbortRequested} {
-                    my _fail "FAIL ($stage: aborted by caller): $Slug"
-                    return 2
-                }
             } else {
                 after [expr {$UsageResetSecs * 1000}] \
                     [list set [my varname _wake] 1]
                 vwait [my varname _wake]
+            }
+            # After either wait, the mark check that follows the next
+            # _invoke comes too late (it would re-invoke first), so
+            # check it here.
+            if {$AbortRequested} {
+                my _fail "FAIL ($stage: aborted by caller): $Slug"
+                return 2
             }
 
             # Already in resume mode (either a resume-initiated call, or a
@@ -866,9 +864,8 @@ oo::class create coachman::Harness {
         # coroutine (a standalone or a test run) deadman's own vwait blocks
         # until the child is reaped.
         if {[info coroutine] ne ""} {
-            # The returned handle is the outside kill path: abort reaches
-            # it while the run is in flight. Cleared once the result
-            # lands, so abort on an idle harness stays a no-op.
+            # The returned handle is abort's kill path while the child
+            # runs; it is cleared once the result lands.
             set DeadmanHandle [deadman::run $cmd {*}$dm -done [info coroutine]]
             set r [yield]
             set DeadmanHandle ""
@@ -902,15 +899,9 @@ oo::class create coachman::Harness {
                     "FAIL ($stage: cost cap \$$WorkerCostCapUsd reached — budget kill): $Slug"
                 return 3
             }
-            # A caller abort is an external kill by request: return 2 (the
-            # product may hold real work), and because StallKilled stays 0
-            # the recovery loop does not retry it - an auto-retried abort
-            # would defeat the abort.
-            if {$CallerKilled} {
-                my _fail \
-                    "FAIL ($stage: aborted by caller): $Slug"
-                return 2
-            }
+            # A caller abort: _with_recovery's mark check names it and
+            # ends the run, so it logs no FAIL line of its own here.
+            if {$CallerKilled} { return 2 }
             # A stall kill is the same animal as an external kill for
             # recovery (the disk product may hold real work), so it shares
             # return 2 (validate-the-product). Check it AFTER CostKilled so a
@@ -1125,9 +1116,7 @@ oo::class create coachman::Harness {
     # Parse "resets 3am (Australia/Brisbane)" → seconds to sleep. The zone
     # is whatever the message states in parentheses; a message that names
     # none is read in the system's own zone, which is the best available
-    # guess for where the caller is. An hour is the fallback whenever the
-    # string does not parse: long enough to be worth waiting, short enough
-    # that a wrong guess costs one retry rather than a night.
+    # guess for where the caller is.
     method _credit_wait_secs {msg} {
         # The reset lead-in is the CLI's own wording: English "resets", the
         # Spanish "se reinicia" / "se restablece" an operator on a Spanish
@@ -1167,15 +1156,14 @@ oo::class create coachman::Harness {
 
     # _classify_usage_limit - read an is_error envelope's result text.
     # Returns {wait <secs>} for a rolling-window block the harness can
-    # sleep out and retry, {suspected {}} for a limit-scented message
-    # with no parseable reset time (a reworded window, or a monthly /
-    # spend / fast limit an hourly retry would never clear), or {none {}}
-    # for an ordinary error. A parseable reset time is the whole test for
-    # waitable: it retires any keyword list of window kinds and makes a
-    # future rewording fail loud (suspected) rather than masquerade as a
-    # product. This and _credit_wait_secs are the only prose-dependent
-    # code in the harness, kept here as the single home to harden when the
-    # CLI wording drifts.
+    # sleep out and retry, {suspected {}} for a message that names a
+    # subscription window with no parseable reset time (a reworded
+    # window, or a monthly / spend / fast limit an hourly retry would
+    # never clear), or {none {}} for an ordinary error. Waitable is a
+    # parseable reset time beside a limit word; suspected is a window
+    # marker without one. This, _credit_wait_secs and
+    # _usage_window_marker are the harness's prose-dependent code, the
+    # home to harden when the CLI wording drifts.
     method _classify_usage_limit {text} {
         set secs [my _credit_wait_secs $text]
         if {$secs ne "" && ([string match -nocase {*limit*} $text]

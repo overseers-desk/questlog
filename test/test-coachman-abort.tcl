@@ -81,6 +81,7 @@ oo::class create AbortHarness {
     superclass coachman::Harness
     method log_service {} { return $::QUIET }
     method claude_bin {} { return $::FAKE }
+    method _fail {msg} { incr ::fail_lines; next $msg }
 }
 
 set dir [file tempdir]
@@ -107,6 +108,7 @@ check "abort with nothing running returns 0" [$h_idle abort] 0
 # the event loop stays free for the after-event that aborts it.
 set ::abort_ret ""
 set ::call_rc ""
+set ::fail_lines 0
 coroutine runner apply {{h logd} {
     set ::call_rc [$h call research [file join $logd r.log] "p"]
     set ::call_done 1
@@ -122,7 +124,8 @@ check "fail_cause names the abort" \
     [string match "*aborted by caller*" [$h fail_cause]] 1
 check "the abort is not retried" \
     [llength [split [string trim [read_file $::env(FAKE_ARGV_LOG)]] \n]] 1
-check "the handle is cleared: abort after the kill is a no-op" [$h abort] 0
+check "the abort logs one FAIL line" $::fail_lines 1
+check "the handle is cleared: abort after the kill returns 0" [$h abort] 0
 
 # ---- abort that loses the kill race still ends the run --------------------
 
@@ -197,6 +200,25 @@ check "the sleep was woken, not slept out" [expr {$elapsed < 5000}] 1
 check "no retry followed the woken abort" \
     [llength [split [string trim [read_file $::env(FAKE_ARGV_LOG)]] \n]] 1
 
+# ---- abort during a synchronous usage-window sleep ------------------------
+
+# Outside a coroutine the sleep cannot be woken, but its vwait services
+# events, so an abort can arrive from one. The abort is armed as the
+# block is classified, so it fires inside that vwait, the only wait left
+# before the retry; the slept-out run then ends on the mark.
+set ::env(FAKE_ARGV_LOG) [file join $dir argv-sync.log]
+set h4 [SleepHarness new $pdir3 $logd]
+oo::objdefine $h4 method _credit_wait_secs {msg} {
+    after 100 [list [self] abort]
+    return 1
+}
+check "a synchronous run aborted in its sleep returns 2" \
+    [$h4 call draft [file join $logd sync.log] "p"] 2
+check "fail_cause names the abort" \
+    [string match "*aborted by caller*" [$h4 fail_cause]] 1
+check "no invocation followed the slept-out abort" \
+    [llength [split [string trim [read_file $::env(FAKE_ARGV_LOG)]] \n]] 1
+
 # ---- sleep_wake funnels double wakes ---------------------------------------
 
 # The reset timer and abort can both try to wake the sleeping coroutine
@@ -259,8 +281,7 @@ check "a pending sleep timer outliving the harness raises no bgerror" $::bg_erro
 
 # sleep_wake clears the sleep state at once but defers the resume; an
 # abort landing in that gap finds no handle and no sleeper, yet the run
-# is live. The in-flight mark keeps it an abort instead of a silently
-# dropped 0 followed by a retry.
+# is live: abort still reports 1, and the mark ends the run unretried.
 set h7 [TornHarness new $pdir3 $logd]
 set ::env(FAKE_ARGV_LOG) [file join $dir argv-gap.log]
 set ::env(FAKE_SCENARIO) limit
