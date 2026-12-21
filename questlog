@@ -303,6 +303,8 @@ if {$SUBCOMMAND eq "install-claude-command"} {
 if {[::questlog::cli::commandline::asks $argv] eq ""} { ::questlog::claude::refresh }
 
 source [file join $ROOT lib debug.tcl]
+source [file join $ROOT lib harness.tcl]
+::questlog::harness::load
 source [file join $ROOT lib path.tcl]
 source [file join $ROOT lib listfilter.tcl]
 package require logman

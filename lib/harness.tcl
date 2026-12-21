@@ -1,0 +1,108 @@
+# The harnesses whose sessions questlog reads. A harness is the agent CLI that
+# wrote a session, and everything questlog knows of one lives in its module,
+# modules/harness_<name>-<version>.tm: a namespace ::harness::<name> of procs
+# that answer questions about that harness's sessions, hold no state and write
+# nothing. Membership is the glob in `load`, so a harness joins by its module
+# file being on the module path.
+#
+# Interface is the whole contract between a module and the code that lists,
+# reads, searches, prices and acts on sessions. A module is refused at load
+# when it lacks a required entry, defines an entry with other arguments, or
+# defines a proc the table does not name (a misspelt entry would otherwise
+# read as an absent one); a helper of its own starts with an underscore. An
+# optional entry a module leaves out is defined here with the answer of a
+# harness that has no such thing, so a caller never tests for the proc.
+namespace eval ::questlog::harness {
+    # entry -> {argument names, required, the answer of a harness without it}
+    variable Interface {
+        label     {{}     1 {}}
+        root      {{}     1 {}}
+        owns_line {{line} 1 {}}
+    }
+    variable Members [dict create]   ;# name -> the entries its module defined
+    variable Filled [dict create]    ;# the procs `admit` defined, as a set
+}
+
+proc ::questlog::harness::load {} {
+    variable Members
+    set Members [dict create]
+    foreach dir [::tcl::tm::path list] {
+        foreach f [glob -nocomplain -directory $dir -tails -- harness_*-*.tm] {
+            if {![regexp {^harness_([a-z][a-z0-9]*)-[0-9]} $f -> name]} continue
+            if {[dict exists $Members $name]} continue
+            package require harness_$name
+            dict set Members $name [admit $name]
+        }
+    }
+    return [names]
+}
+
+proc ::questlog::harness::admit {name} {
+    variable Interface
+    variable Filled
+    set ns ::harness::$name
+    set defined [list]
+    foreach p [info procs ${ns}::*] {
+        set entry [namespace tail $p]
+        if {[string index $entry 0] eq "_" || [dict exists $Filled $p]} continue
+        if {![dict exists $Interface $entry]} {
+            error "harness $name: $entry is not an entry of the harness interface"
+        }
+        lappend defined $entry
+    }
+    dict for {entry spec} $Interface {
+        lassign $spec params required none
+        if {$entry in $defined} {
+            if {[info args ${ns}::$entry] ne $params} {
+                error "harness $name: $entry takes {$params}, not {[info args ${ns}::$entry]}"
+            }
+        } elseif {$required} {
+            error "harness $name: required entry $entry is missing"
+        } else {
+            proc ${ns}::$entry $params [list return $none]
+            dict set Filled ${ns}::$entry 1
+        }
+    }
+    return $defined
+}
+
+proc ::questlog::harness::names {} {
+    variable Members
+    return [lsort [dict keys $Members]]
+}
+
+# 1 iff the harness's own module defined the entry: what enables an action
+# that only some harnesses offer.
+proc ::questlog::harness::has {name entry} {
+    variable Members
+    return [expr {$entry in [dict get $Members $name]}]
+}
+
+# The harness a session file belongs to, "" when none claims it: the one whose
+# store holds the file, else the one that recognises its opening line (a file
+# named on the command line may lie under no store). Rows and worker jobs
+# carry their harness, so only an entry point that is handed a bare path asks.
+proc ::questlog::harness::of_file {path} {
+    set p [resolved $path]
+    foreach name [names] {
+        set root [::harness::${name}::root]
+        if {$root eq ""} continue
+        set r [resolved $root]/
+        if {[string equal -length [string length $r] $r $p]} { return $name }
+    }
+    if {[catch {open $path r} fh]} { return "" }
+    chan configure $fh -encoding utf-8 -profile replace
+    set line ""
+    while {[chan gets $fh line] >= 0 && $line eq ""} {}
+    close $fh
+    foreach name [names] {
+        if {[::harness::${name}::owns_line $line]} { return $name }
+    }
+    return ""
+}
+
+# A path with every symbolic link followed, its last component included, which
+# `file normalize` leaves as written: a store root is often itself a link.
+proc ::questlog::harness::resolved {path} {
+    return [file dirname [file normalize [file join $path _]]]
+}
