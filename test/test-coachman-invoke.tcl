@@ -298,6 +298,32 @@ check "the resumed id is the one the init event named" \
     [expr {[lsearch -exact [lindex $lines 1] sid-limit] >= 0}] 1
 unset ::env(FAKE_STEP)
 
+# ---- first-wins holds through a later call's recovery ---------------------
+
+# A second call that waits out a usage block, stalls once, or restarts
+# fresh recovers on its own session; the harness keeps tracking the first.
+# The cap is off so the stall clock ticks at its own pace, not the cost
+# poll's.
+set step 1
+foreach {name posture steps} {
+    "a usage block"     resume  limit:second
+    "one stall"         resume  stall:second
+    "a restarted block" restart limit:second
+} {
+    set ::env(FAKE_SCENARIO) ok
+    set hs [FakeHarness new $pdir $logd]
+    $hs set_worker_cost_cap 0
+    $hs set_stall_timeout 0.4
+    oo::objdefine $hs method recovery_posture {stage} [list return $posture]
+    $hs call draft [file join $logd first.log] "p"
+    set ::env(FAKE_SCENARIO) $steps
+    set ::env(FAKE_STEP) [file join $dir step[incr step]]
+    $hs call critic [file join $logd later.log] "p"
+    check "a later call through $name leaves the tracked session" \
+        [$hs session_id] sid-fake
+    unset ::env(FAKE_STEP)
+}
+
 file delete -force $dir
 
 if {$failures == 0} {

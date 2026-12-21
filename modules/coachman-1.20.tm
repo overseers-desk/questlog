@@ -4,7 +4,7 @@ package require logger
 package require json
 package require json::write
 package require deadman
-package provide coachman 1.19
+package provide coachman 1.20
 
 # coachman - drives one harnessed `claude -p` CLI session.
 #
@@ -677,12 +677,12 @@ oo::class create coachman::Harness {
     #     the resume's own prompt; replay verbatim to continue the session.
     #   - call-initiated (entry=call), posture resume (the default everywhere):
     #     the interrupted work is worth preserving, so switch to --resume
-    #     <captured sid> plus a continuation prompt for the remaining attempts.
-    #     session_id is captured from json_file here, before the next _invoke
-    #     truncates it.
+    #     <the blocked session's sid> plus a continuation prompt for the
+    #     remaining attempts. The sid is read from json_file here, before
+    #     the next _invoke truncates it, and becomes the tracked session
+    #     only while none is captured (first-wins, see `call`).
     #   - call-initiated, posture restart (per-stage override): re-issue fresh
-    #     with the original prompt+args, clearing SessionId so the new session
-    #     is metered by its own init event, not the dead one.
+    #     with the original prompt+args.
     method _with_recovery {entry stage log_file prompt args} {
         set max_retries 5
         # A stall kill is a recoverable interruption, not a verdict on the
@@ -723,13 +723,9 @@ oo::class create coachman::Harness {
                 incr stall_attempt
                 [my log_service]::warn \
                     "\[$Slug\] Stalled (retry $stall_attempt/$max_stall_retries) — restarting on a fresh session"
-                # A resume-initiated stall replays verbatim on its own session
-                # (restarting fresh would discard the work that session holds); a
-                # call-initiated one clears the captured session so the retry is
-                # metered by a fresh init event, not the hung one.
-                if {$entry ne "resume" && [lsearch -exact $args --resume] < 0} {
-                    set SessionId ""
-                }
+                # The replay is verbatim: a run already resuming a session
+                # continues it (restarting fresh would discard the work that
+                # session holds), and any other call starts a fresh session.
                 continue
             }
             if {$rc != 4} { return $rc }
@@ -779,11 +775,9 @@ oo::class create coachman::Harness {
             }
             if {[my recovery_posture $stage] eq "resume" \
                     && [set sid [my _extract_session_id $json_file]] ne ""} {
-                set SessionId $sid
+                if {$SessionId eq ""} { set SessionId $sid }
                 set prompt [my continuation_prompt $stage]
                 set args [linsert $args 0 --resume $sid]
-            } else {
-                set SessionId ""
             }
         }
     }
