@@ -244,6 +244,12 @@ proc ::questlog::ui::session_actions::act_reveal {ctx} {
     reveal_dir [file join [::harness::${harness}::root] [tget $ctx folder]]
 }
 
+# 1 iff act_reveal has a directory to show for a session of harness filed
+# under folder, the has_folder a host passes to apply_state.
+proc ::questlog::ui::session_actions::reveals {harness folder} {
+    return [expr {$folder ne "" || ![::questlog::harness::has $harness folder_of]}]
+}
+
 # Hand a folder or a web address to the desktop's own opener, which shows a
 # folder in the file manager and a URL in the browser, so a platform is taught
 # once.

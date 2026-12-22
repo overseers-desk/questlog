@@ -921,8 +921,7 @@ oo::class create ::questlog::ui::Viewer {
     # "Open in viewer" is omitted (the session is already shown). The folder is
     # the store folder the harness files the session in, the same value
     # app::move_one derives, so Reveal and the bookmark work without an app
-    # round-trip; for a harness that files no folders, Reveal shows the
-    # transcript's own directory, as act_reveal does. Rename is always enabled in the menu; the app's rename dialog
+    # round-trip. Rename is always enabled in the menu; the app's rename dialog
     # disables its OK button while the session is running.
     method actions_menu_popup {} {
         if {$Path eq ""} return
@@ -938,8 +937,8 @@ oo::class create ::questlog::ui::Viewer {
             state [dict create \
                 is_bookmarked [file executable $Path] \
                 has_cwd [file isdirectory $Cwd] \
-                has_folder [expr {$folder ne ""
-                    || ![::questlog::harness::has $Harness folder_of]}]]]
+                has_folder [::questlog::ui::session_actions::reveals \
+                    $Harness $folder]]]
         set idx [::questlog::ui::session_actions::populate $ActionMenu $ctx]
         ::questlog::ui::session_actions::apply_state \
             $ActionMenu $idx [dict get $ctx state]

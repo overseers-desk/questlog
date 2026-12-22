@@ -3501,7 +3501,8 @@ oo::class create ::questlog::ui::SessionList {
             state [dict create \
                 is_bookmarked [file executable $path] \
                 has_cwd [file isdirectory $cwd] \
-                has_folder [expr {$folder ne ""}]]]
+                has_folder [::questlog::ui::session_actions::reveals \
+                    $harness $folder]]]
         # A hit adds the two match-specific entries: "Open at this match" reuses
         # the badge's left-click open (on_snippet_release), "Copy this snippet"
         # rides the clipboard. The snippet text was already resolved from the
