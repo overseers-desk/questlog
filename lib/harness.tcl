@@ -85,7 +85,8 @@ namespace eval ::questlog::harness {
     #   resume          {argv dir}: the command that resumes session id in a
     #                   terminal, fork 1 as a new session branched from it, and
     #                   the directory it must run in, "" when it runs anywhere;
-    #                   cwd is the directory the session is filed under
+    #                   cwd is the directory the session is filed under. {}
+    #                   with fork 1 for a harness that resumes but cannot fork
     #   oneshot         {argv dir}: the command that sends prompt as one
     #                   headless turn of session id, with the tool access mode
     #                   grants (readonly, edits, edits-git or full)
@@ -206,6 +207,35 @@ proc ::questlog::harness::stored {} {
 proc ::questlog::harness::has {name entry} {
     variable Members
     return [expr {$entry in [dict get $Members $name]}]
+}
+
+# The line a reader runs in a shell to resume the session, or with fork 1 to
+# fork it: what the list copies and --json prints. "" when the harness has no
+# such command.
+proc ::questlog::harness::resume_line {name id cwd {fork 0}} {
+    set cmd [::harness::${name}::resume $id $cwd $fork]
+    if {[lindex $cmd 0] eq ""} { return "" }
+    return [shell_line {*}$cmd]
+}
+
+# {argv dir}, the form an entry returns a command in, as one shell line that
+# runs argv in dir, or wherever the shell is when dir is "".
+proc ::questlog::harness::shell_line {argv dir} {
+    set cmd [shjoin $argv]
+    if {$dir eq ""} { return $cmd }
+    return "cd [shquote $dir] && $cmd"
+}
+
+# argv as bash words, quoting only a word that needs it, so a plain command
+# reads as typed.
+proc ::questlog::harness::shjoin {argv} {
+    return [join [lmap w $argv {
+        expr {[regexp {^[-A-Za-z0-9_./=:@%+,]+$} $w] ? $w : [shquote $w]}
+    }] " "]
+}
+
+proc ::questlog::harness::shquote {s} {
+    return '[string map {' '\\''} $s]'
 }
 
 # The harness a session file belongs to, "" when none claims it: the one whose

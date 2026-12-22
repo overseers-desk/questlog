@@ -19,7 +19,7 @@
 #   on_bookmark command prefix; invoked {*}$cb path
 #   on_rename command prefix; invoked {*}$cb harness path
 #
-# An action the target's harness does not offer (resume, move, bookmark,
+# An action the target's harness does not offer (resume, fork, move, bookmark,
 # rename) stays in the menu, disabled.
 #
 # ctx keys present only on a search-hit right-click (the list's snippet rows;
@@ -70,14 +70,16 @@ proc ::questlog::ui::session_actions::populate {menu ctx} {
     }
 
     set resumes [offers $harness resume]
+    set forks [expr {$resumes && [::questlog::harness::resume_line \
+        $harness [tget $ctx uuid] [tget $ctx cwd] 1] ne ""}]
     $menu add command -label "Copy resume command" -accelerator "Ctrl+R" \
         -state [state_of $resumes] \
         -command [list [namespace current]::act_copy_resume $ctx]
     if {$resumes} { dict lappend indices resume_indices [$menu index end] }
     $menu add command -label "Copy fork resume command" \
-        -state [state_of $resumes] \
+        -state [state_of $forks] \
         -command [list [namespace current]::act_copy_resume $ctx 1]
-    if {$resumes} { dict lappend indices resume_indices [$menu index end] }
+    if {$forks} { dict lappend indices resume_indices [$menu index end] }
     $menu add command -label "Copy session id" \
         -command [list [namespace current]::act_copy_uuid $ctx]
     $menu add command -label "Copy session path" \
@@ -104,9 +106,9 @@ proc ::questlog::ui::session_actions::populate {menu ctx} {
         -command [list [namespace current]::act_resume $ctx 0]
     if {$resumes} { dict lappend indices resume_indices [$menu index end] }
     $menu add command -label "Resume forked" \
-        -state [state_of $resumes] \
+        -state [state_of $forks] \
         -command [list [namespace current]::act_resume $ctx 1]
-    if {$resumes} { dict lappend indices resume_indices [$menu index end] }
+    if {$forks} { dict lappend indices resume_indices [$menu index end] }
 
     $menu add separator
     $menu add command -label "Move to..." \
@@ -181,7 +183,7 @@ proc ::questlog::ui::session_actions::state_of {on} {
 # ---- Tier-1 actions: depend only on the target + clipboard/parent. ----------
 
 proc ::questlog::ui::session_actions::act_copy_resume {ctx {fork 0}} {
-    {*}[dict get $ctx clipboard] [::questlog::ui::terminal::resume_command \
+    {*}[dict get $ctx clipboard] [::questlog::harness::resume_line \
         [tget $ctx harness] [tget $ctx uuid] [tget $ctx cwd] $fork]
 }
 proc ::questlog::ui::session_actions::act_copy_uuid {ctx} {
@@ -230,8 +232,8 @@ proc ::questlog::ui::session_actions::act_export_markdown {ctx} {
     }
 }
 proc ::questlog::ui::session_actions::act_resume {ctx fork} {
-    ::questlog::ui::terminal::launch_tab {*}[::harness::[tget $ctx harness]::resume \
-        [tget $ctx uuid] [tget $ctx cwd] $fork]
+    ::questlog::ui::terminal::resume_tab \
+        [tget $ctx harness] [tget $ctx uuid] [tget $ctx cwd] $fork
 }
 proc ::questlog::ui::session_actions::act_reveal {ctx} {
     set harness [tget $ctx harness]

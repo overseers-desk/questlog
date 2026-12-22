@@ -3234,7 +3234,7 @@ oo::class create ::questlog::ui::SessionList {
         if {![file isdirectory $cwd]} return
         set harness [my sget $path harness]
         if {![::questlog::harness::has $harness resume]} return
-        my clipboard_set [::questlog::ui::terminal::resume_command \
+        my clipboard_set [::questlog::harness::resume_line \
             $harness [my sget $path uuid] $cwd]
     }
 

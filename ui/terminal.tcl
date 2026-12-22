@@ -1,29 +1,16 @@
 package require Tcl 9
 
 namespace eval ::questlog::ui::terminal {
-    namespace export launch_tab resume_command shell_line
+    namespace export launch_tab resume_tab
     variable Detected ""
 }
 
-# The resume command a reader copies to run in a shell, from the session's
-# harness.
-proc ::questlog::ui::terminal::resume_command {harness uuid cwd {fork 0}} {
-    return [shell_line {*}[::harness::${harness}::resume $uuid $cwd $fork]]
-}
-
-# One shell line that runs argv in dir, or wherever the shell is when dir is "".
-proc ::questlog::ui::terminal::shell_line {argv dir} {
-    set cmd [shjoin $argv]
-    if {$dir eq ""} { return $cmd }
-    return "cd [shquote $dir] && $cmd"
-}
-
-# argv as bash words, quoting only a word that needs it, so a plain command
-# reads as typed.
-proc ::questlog::ui::terminal::shjoin {argv} {
-    return [join [lmap w $argv {
-        expr {[regexp {^[-A-Za-z0-9_./=:@%+,]+$} $w] ? $w : [shquote $w]}
-    }] " "]
+# Resume the session, or with fork 1 fork it, in a new terminal tab. A resume
+# that runs anywhere opens in cwd, the session's own directory.
+proc ::questlog::ui::terminal::resume_tab {harness uuid cwd fork} {
+    lassign [::harness::${harness}::resume $uuid $cwd $fork] argv dir
+    if {$argv eq ""} { return 0 }
+    return [launch_tab $argv [expr {$dir eq "" ? $cwd : $dir}]]
 }
 
 # argv as cmd.exe words, quoted where a space or a cmd metacharacter would
@@ -110,12 +97,12 @@ proc ::questlog::ui::terminal::walk_parents {} {
     return ""
 }
 
-# Open a new terminal tab (or window) running argv in dir, with dir "" for a
-# command that runs anywhere. Returns 1 on success, 0 on failure.
+# Open a new terminal tab (or window) running argv in dir, the home directory
+# when the caller has none to name. Returns 1 on success, 0 on failure.
 proc ::questlog::ui::terminal::launch_tab {argv dir} {
     set t [detect]
     if {$dir eq ""} { set dir [file home] }
-    set inner "[shjoin $argv]; exec bash"
+    set inner "[::questlog::harness::shjoin $argv]; exec bash"
     switch -- $t {
         wt {
             # `nt` is a new tab and `-w 0` puts it in the running window, so
@@ -147,7 +134,7 @@ proc ::questlog::ui::terminal::launch_tab {argv dir} {
             # grant Accessibility to osascript; with no Terminal window open
             # yet, fall back to a plain "do script" so the first launch
             # never depends on that permission.
-            set shell "cd [shquote $dir] && $inner"
+            set shell "cd [::questlog::harness::shquote $dir] && $inner"
             set as [string map [list %CMD% [asquote $shell]] {
 tell application "Terminal"
     activate
@@ -165,7 +152,7 @@ end tell
         iterm2 {
             # iTerm has first-class tab scripting; fall back to a new window
             # if none is open. Same shell command as Terminal.app.
-            set shell "cd [shquote $dir] && $inner"
+            set shell "cd [::questlog::harness::shquote $dir] && $inner"
             set as [string map [list %CMD% [asquote $shell]] {
 tell application "iTerm"
     activate
@@ -185,7 +172,7 @@ end tell
         xterm - alacritty - kitty - default {
             # No reliable tab CLI: fall back to a fresh window.
             set bin [expr {$t eq "" ? "xterm" : $t}]
-            return [exec_ok $bin -e bash -c "cd [shquote $dir] && $inner"]
+            return [exec_ok $bin -e bash -c "cd [::questlog::harness::shquote $dir] && $inner"]
         }
     }
 }
@@ -196,11 +183,6 @@ proc ::questlog::ui::terminal::exec_ok {args} {
         return 0
     }
     return 1
-}
-
-# Conservative shell-quote for a path that will appear inside a bash -c string.
-proc ::questlog::ui::terminal::shquote {s} {
-    return '[string map {' '\\''} $s]'
 }
 
 # cmd.exe quoting for a path or word inside a /k command string. cmd has no

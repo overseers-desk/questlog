@@ -1378,7 +1378,7 @@ oo::class create ::questlog::ui::Viewer {
             my prompt_status "session is already running"
             return
         }
-        set inner [::questlog::ui::terminal::shell_line \
+        set inner [::questlog::harness::shell_line \
             {*}[::harness::${Harness}::oneshot $Uuid $Cwd $prompt $PermVar]]
         if {[catch {open [list |bash -c "$inner 2>&1"] r} pipe]} {
             my prompt_status "launch failed: $pipe"

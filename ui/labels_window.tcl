@@ -206,7 +206,7 @@ oo::class create ::questlog::ui::LabelsWindow {
         if {$uuid eq ""} { return "" }
         set harness [dict get $Rows $uuid harness]
         if {![::questlog::harness::has $harness resume]} { return "" }
-        return [::questlog::ui::terminal::resume_command \
+        return [::questlog::harness::resume_line \
             $harness $uuid [dict get $Rows $uuid cwd]]
     }
 
@@ -215,8 +215,8 @@ oo::class create ::questlog::ui::LabelsWindow {
         if {$uuid eq ""} return
         set harness [dict get $Rows $uuid harness]
         if {![::questlog::harness::has $harness resume]} return
-        ::questlog::ui::terminal::launch_tab {*}[::harness::${harness}::resume \
-            $uuid [dict get $Rows $uuid cwd] 0]
+        ::questlog::ui::terminal::resume_tab \
+            $harness $uuid [dict get $Rows $uuid cwd] 0
     }
 
     method tree {} { return $Tv }

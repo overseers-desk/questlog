@@ -260,10 +260,19 @@ proc ::questlog::cli::main::format_json {folders_dict} {
                     [format_matches [dict get $sub matches]]]
             }
             
-            lappend session_parts [format {{"uuid":"%s","harness":"%s","path":"%s","title":"%s","first_ts":"%s","cost_usd":%s,"turns":%d,"asks":%s,"duration_secs":%s,"human_secs":%s,"matches":[%s],"subagents":[%s]}} \
+            # resume and fork are the shell lines that reopen the session,
+            # absent where its harness has no such command or the directory
+            # the session ran in is gone.
+            set reopen ""
+            foreach field {resume fork} {
+                if {![dict exists $sess $field]} continue
+                append reopen [format {"%s":"%s",} $field [escape_json [dict get $sess $field]]]
+            }
+            lappend session_parts [format {{"uuid":"%s","harness":"%s","path":"%s",%s"title":"%s","first_ts":"%s","cost_usd":%s,"turns":%d,"asks":%s,"duration_secs":%s,"human_secs":%s,"matches":[%s],"subagents":[%s]}} \
                 [escape_json [dict get $sess uuid]] \
                 [escape_json [dict getdef $sess harness ""]] \
                 [escape_json [dict get $sess path]] \
+                $reopen \
                 [escape_json [dict get $sess title]] \
                 [escape_json [dict get $sess first_ts]] \
                 [format_cost [dict get $sess cost_usd]] \
@@ -978,6 +987,17 @@ proc ::questlog::cli::main::run {q} {
             "human_secs" $parent_human \
             "matches" $limited_sess_matches \
             "subagents" $subagents_list]
+
+        # The directory as the session's folder names it, not dir's spelling
+        # with links followed, which the harness may file as another folder.
+        set run_dir [$scan resolve_folder $harness $folder]
+        if {[file isdirectory $run_dir]} {
+            foreach {field fork} {resume 0 fork 1} {
+                set line [::questlog::harness::resume_line \
+                    $harness $parent_uuid $run_dir $fork]
+                if {$line ne ""} { dict set session_json $field $line }
+            }
+        }
 
         if {![dict exists $groups $key]} {
             dict set groups $key [dict create dir $dir sources {} sessions {}]

@@ -1,9 +1,10 @@
 # harness_codex - what is known of OpenAI Codex's sessions, for any program
 # that reads them: where its session store is, how a session file is named,
 # which of a thread's files stands for it, where the store keeps thread names,
-# and what a line of a session file means. Each proc answers one question about
-# Codex and writes nothing; the state of a read is its caller's, and that of
-# the channel `open` returns is the channel's.
+# what a line of a session file means, and the commands that resume and fork a
+# thread. Each proc answers one question about Codex and writes nothing; the
+# state of a read is its caller's, and that of the channel `open` returns is
+# the channel's.
 #
 # The store: <root>/YYYY/MM/DD/rollout-<time>-<thread>.jsonl, root being
 # $CODEX_HOME/sessions ($HOME/.codex/sessions when CODEX_HOME is unset), the
@@ -125,6 +126,12 @@ package require logman 2
 namespace eval ::harness::codex {}
 
 proc ::harness::codex::label {} { return Codex }
+
+# Codex works in the directory it is started in, so a thread's resume runs in
+# the one the thread recorded.
+proc ::harness::codex::resume {id cwd fork} {
+    return [list [list codex [expr {$fork ? "fork" : "resume"}] $id] $cwd]
+}
 
 proc ::harness::codex::tools {} {
     return {CommandExecution FileChange web.search ImageView image_gen.generation

@@ -106,7 +106,7 @@ $SL selection_set $s02
 clipboard clear
 clipboard append "sentinel"
 $SL copy_selected_resume
-set want [::questlog::ui::terminal::resume_command claude [file rootname [file tail $s02]] $SAND]
+set want [::questlog::harness::resume_line claude [file rootname [file tail $s02]] $SAND]
 check "copy_selected_resume puts the resume command on the clipboard" \
     [clipboard get] $want
 
