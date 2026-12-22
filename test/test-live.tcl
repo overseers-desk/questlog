@@ -46,7 +46,7 @@ unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
 ::questlog::path::_real_file delete -force $LIVEHOME
 set sdir $LIVEHOME/.claude/sessions
 ::questlog::path::_real_file mkdir $sdir
-# The profile's own session store, so projects_root resolves inside this home
+# The profile's own session store, so the claude harness's root resolves inside this home
 # and not to a shared cache the machine may hold.
 ::questlog::path::_real_file mkdir $LIVEHOME/.claude/projects
 

@@ -193,7 +193,7 @@ check "export_session: the dialogue view wraps it too" \
 check "resolve_session: an existing file path is taken as-is" \
     [::questlog::cli::main::resolve_session $f] $f
 
-# A bare uuid resolves against the projects store. Override projects_root to a
+# A bare uuid resolves against the projects store. Override the claude harness's root to a
 # temp tree (the test-scan idiom) and build it through _real_file, since
 # lib/path.tcl guards file mkdir/delete outside its own namespace.
 set proot /tmp/questlog-show-projects-[pid]

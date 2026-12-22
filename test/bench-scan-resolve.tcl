@@ -39,7 +39,7 @@ proc ::logman::first_cwd {f} {
 
 # The caller supplies the exact recorded cwd: the folder-name and cwd
 # derivations stay in ONE place (measure) - split across procs they drift,
-# and a control whose cwd does not round-trip through encode_cwd (or whose
+# and a control whose cwd does not round-trip through folder_for_dir (or whose
 # directory is missing) silently degenerates into the unresolvable case it
 # is meant to contrast.
 proc build_folder {fname n cwd} {

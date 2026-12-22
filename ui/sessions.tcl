@@ -435,7 +435,6 @@ oo::class create ::questlog::ui::SessionList {
         return $id
     }
     method fid {folder} { return [dict get $FolderNode $folder] }
-    # The harness whose store holds the folder.
     method folder_harness {folder} { return [my node_pget [my fid $folder] harness] }
 
     method sget {path key {dflt ""}} { my node_pget [my sid $path] $key $dflt }

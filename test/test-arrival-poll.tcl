@@ -40,7 +40,7 @@ proc bgerror {msg} { set ::bgerr $msg }
 proc noop {args} {}
 
 # A session transcript of $prompts user turns, each answered, dated at $secs.
-# The recorded cwd is $cwd, so its project folder resolves (encode_cwd($cwd)
+# The recorded cwd is $cwd, so its project folder resolves (folder_for_dir($cwd)
 # names the folder) and the subtree predicate has a residence to read.
 proc write_session {path cwd prompts secs} {
     ::questlog::path::_real_file mkdir [file dirname $path]

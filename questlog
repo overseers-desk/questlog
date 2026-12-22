@@ -220,10 +220,10 @@ proc ::questlog::config::get {key} {
     return [dict get $Config $key]
 }
 
-# The harnesses load with the config: the command install needs Claude Code's
-# config directory, which harness_claude holds, before any library loads; and
-# the suite and the CLI workers, which stop at the config-only return below,
-# read sessions through them.
+# The harnesses load with the config: the command install below needs Claude
+# Code's config directory, which harness_claude holds; and the suite and the
+# CLI workers, which stop at the config-only return below, read sessions
+# through them.
 source [file join $ROOT lib harness.tcl]
 ::questlog::harness::load
 
@@ -276,7 +276,7 @@ proc questlog_forbid_ui {} {
 # Claude Code's config directory, so a Claude Code session reaches for
 # questlog when the user asks to search a past session. It is a system-level
 # install, unrelated to the `projects/` store that lib/path.tcl guards, so it
-# runs before any library loads, using the native `file` command. The explicit
+# runs before lib/path.tcl loads, using the native `file` command. The explicit
 # subcommand writes with feedback and exits; every other launch silently
 # refreshes the copy.
 source [file join $ROOT cli claude_command.tcl]

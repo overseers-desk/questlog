@@ -227,7 +227,7 @@ check "the pin followed to the moved node" \
     [dict exists [set ${NS}::Pinned] [$SL sid $qq_new]] 1
 check "audit clean after a pinned move" [$SL audit] {}
 
-# --- Two dirs whose encoded basenames collide (encode_cwd folds every
+# --- Two dirs whose encoded basenames collide (folder_for_dir folds every
 #     non-alphanumeric to '-', so work/coll-x and work/coll/x share one encoded
 #     name and one on-disk folder). The old no-op check compared encoded
 #     basenames and silently swallowed a real move between them; the move must

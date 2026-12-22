@@ -211,9 +211,8 @@ proc ::questlog::scan::since_label {spec} {
 # (.../code/app does not match .../code/apptest). An encoding that makes every
 # non-alphanumeric "-" is lossy - .../proj/sub and .../proj-sub both encode to
 # ...-proj-sub - so this can over-include a hyphenated sibling repo;
-# row_subtree_match settles that per row. The pair: this narrows the walk for speed, row_subtree_match
-# confirms each row. A harness that names no folder for a directory prunes
-# nothing.
+# row_subtree_match settles that per row. A harness that names no folder for a
+# directory prunes nothing.
 proc ::questlog::scan::folder_subtree_candidate {harness fname subtree_list} {
     set sep [::harness::${harness}::encode_segment /]
     foreach u $subtree_list {

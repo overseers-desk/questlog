@@ -11,6 +11,7 @@ namespace eval ::harness::claude {}
 
 proc ::harness::claude::label {} { return "Claude Code" }
 
+# The shared cache stands in when the user's own store is absent.
 proc ::harness::claude::root {} {
     set root [file join [config_dir] projects]
     set cache /var/local/cache/claude/projects

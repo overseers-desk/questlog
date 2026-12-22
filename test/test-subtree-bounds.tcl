@@ -1,7 +1,7 @@
 #!/usr/bin/env tclsh9.0
 # `subtree` is the scan's enumeration root: list_pairs_for walks only the folders
 # at or below the bounded directory, so out-of-bounds sessions are never opened.
-# Because encode_cwd is lossy (every non-alphanumeric -> -), the folder-name test
+# Because the folder encoding is lossy (every non-alphanumeric -> -), the folder-name test
 # can pull in a hyphenated sibling (.../proj-x looks like a child of .../proj);
 # row_subtree_match confirms each kept row. This pins the enumeration
 # restriction, the residence semantics (the row's project folder resolved on
