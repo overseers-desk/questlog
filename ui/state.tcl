@@ -2,7 +2,7 @@ package require Tcl 9
 
 # ::questlog::ui::state - the app's one piece of cross-launch state: small UI flags
 # under the XDG state directory. The session model is never persisted (the
-# JSONL under ~/.claude/projects is its source of truth, re-read each launch);
+# harnesses' stores are its source of truth, re-read each launch);
 # this holds only flags like "the first-run welcome was dismissed", which have
 # no home in the filesystem the app already reads. A flag is an empty marker
 # file named for the flag, so presence is the boolean.

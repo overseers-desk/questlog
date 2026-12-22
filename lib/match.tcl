@@ -158,8 +158,8 @@ proc ::questlog::match::btype_in_regions {btype regions} {
 
 # A content condition is one leaf clause: a keyword or regex needle in an
 # optional region set, or a structured tool/file condition. neg negates the
-# leaf (a --not in front of it); asked narrows a tool leaf to the calls Claude
-# Code asked about before running (an --asked in front of it). These
+# leaf (a --not in front of it); asked narrows a tool leaf to the calls a
+# harness asked about before running (an --asked in front of it). These
 # constructors are the one home for the leaf shape leaf_record_hit reads and the
 # CLI and GUI builders write.
 proc ::questlog::match::kw_leaf {needle regions neg} {
@@ -209,7 +209,7 @@ proc ::questlog::match::eval_tree {node effsat} {
 # tool_uses - a file leaf by what each use did to a file and a path tail, a tool
 # leaf by name with an empty or substring key. nocase governs keyword matching
 # only; a regex carries its own case (folding someone's pattern would be wrong).
-# An asked tool leaf cannot settle on the call alone, since whether Claude Code
+# An asked tool leaf cannot settle on the call alone, since whether the harness
 # asked is recorded on the call's result: its matching calls come back as
 # pending, a list of {tool_use_id content}, for scan_file to settle when their
 # results arrive.

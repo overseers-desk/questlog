@@ -3,7 +3,7 @@ package require Tk
 package require logman
 package require showman
 
-# ::questlog::ui::Conversation - a Claude conversation as one composed surface: the
+# ::questlog::ui::Conversation - an agent conversation as one composed surface: the
 # showman transcript above, a prompt strip for the two prompts a
 # session raises mid-turn (a tool-use permission, a question), and an
 # input strip for the operator's typed line below. Driver-agnostic on

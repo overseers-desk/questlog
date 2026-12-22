@@ -357,7 +357,7 @@ proc ::questlog::cli::commandline::check_human_gap {value} {
 }
 
 # Canonicalise (tilde-expanded, absolute) so the bounds predicates compare
-# against the form Claude records as a cwd; an inexpandible ~user fails loud
+# against the form a harness records as a cwd; an inexpandible ~user fails loud
 # instead of matching nothing.
 proc ::questlog::cli::commandline::check_subtree {value} {
     if {[catch {::questlog::path::canon_dir $value} out]} { return "--subtree: $out" }

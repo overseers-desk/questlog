@@ -25,8 +25,8 @@ package provide tallyman 3.0
 # table's format, where it lives, and how it is loaded are the caller's
 # business.
 #
-#   lassign [::harness::claude::open $path] chan state
-#   set res   [tallyman::parse_chan claude $chan $state]
+#   lassign [::harness::<name>::open $path] chan state
+#   set res   [tallyman::parse_chan $harness $chan $state]
 #   set costd [tallyman::build_cost_dict $res $rates $models $threshold $credit]
 #   dict get $costd cost_usd
 #     ;# $threshold and $credit, in seconds, are the human-gap rule (see
@@ -66,9 +66,9 @@ package provide tallyman 3.0
 # effective_from at or before a request's date are the era that billed it; a
 # sixth element, the smallest prompt length (one request's input + cache-write
 # + cache-read tokens) a row prices, splits an era into cards for a model
-# billed by prompt length (Haiku 5.5 from 100,001 tokens), and reads as 0 when
+# billed by prompt length, and reads as 0 when
 # absent; a seventh is the price of a cache write kept for an hour, which
-# Anthropic bills above the five-minute write in cw, and reads as cw when
+# is billed above the five-minute write in cw, and reads as cw when
 # absent. A model absent from the dict (a local model, or one no rate covers)
 # prices as nothing, so an unpriced session reads as a blank figure rather than
 # a false zero.

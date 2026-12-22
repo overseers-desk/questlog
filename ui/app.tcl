@@ -1290,7 +1290,7 @@ proc ::questlog::ui::app::prompt_rename {current ident} {
         [list set [namespace which -variable RenameOutcome] cancel]
     # OK tracks the live running state, not a snapshot: while the session runs
     # the title write is held back (OK disabled, Return unbound) so it never
-    # interleaves with claude's own appends, and OK re-enables the instant the
+    # interleaves with the session writer's own appends, and OK re-enables the instant the
     # session stops, even with the dialog already open.
     set RenamePoll ""
     track_rename_ok $dlg $ident

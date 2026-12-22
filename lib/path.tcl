@@ -73,7 +73,7 @@ proc ::questlog::path::pretty_home {path} {
 
 # The directory questlog was launched from. Prefer the shell's logical
 # $PWD, which preserves the symlinked path the user cd'd through (the same
-# form Claude Code records as a session cwd), and fall back to the physical
+# form a harness records as a session cwd), and fall back to the physical
 # getcwd when $PWD is unset. $PWD is exported by interactive shells but not
 # by GUI launchers (Finder, Spotlight, the Dock, a .desktop entry), so
 # reading $::env(PWD) directly would error there; [pwd] is always defined.
@@ -185,7 +185,7 @@ proc ::questlog::path::clear_bookmark {path} {
 
 # Find every real directory on disk whose folder name in a harness's store
 # equals $basename, for a harness that names a folder by encoding the whole
-# directory path with encode_segment. Such an encoding is lossy (Claude Code's
+# directory path with encode_segment. Such an encoding is lossy (harness_claude's
 # makes every character but a letter or digit '-', losing the boundary between
 # '/', '.', '-', '_' and so on), so recover ambiguities by walking the
 # filesystem level by level: at each step glob the current directory and

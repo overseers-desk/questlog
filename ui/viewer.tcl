@@ -1054,7 +1054,7 @@ oo::class create ::questlog::ui::Viewer {
             set recs [$records $line st]
             if {![llength $recs]} {
                 # A newline-less final line that does not parse is the tail
-                # claude is mid-write on: uncount it so append_new re-reads
+                # the session's writer is mid-write on: uncount it so append_new re-reads
                 # it once the writer completes it (counted here, it would sit
                 # under LoadedLines and the finished record would be skipped
                 # forever - append_new never counts such a tail). A complete
@@ -1170,7 +1170,7 @@ oo::class create ::questlog::ui::Viewer {
     # growing the file) to the end of the transcript, through the base class's
     # append_records so the new turns look exactly like a fresh load. Re-reads from the top and
     # skips already-rendered lines; cheap enough for one active stream. A line
-    # without a trailing newline is the partial tail claude is mid-write on, so
+    # without a trailing newline is the partial tail the writer is mid-write on, so
     # it is left for the next pass. Auto-scrolls only if the reader was already
     # at the bottom. Returns the number of records appended.
     method append_new {} {
@@ -1199,7 +1199,7 @@ oo::class create ::questlog::ui::Viewer {
         set ReadState $st
         if {[llength $recs]} { set Unread "" }
         # Records are read before the widget is touched, so the common empty
-        # tick (the 300 ms cadence outruns claude's writes) mutates nothing -
+        # tick (the 300 ms cadence outruns the writer's appends) mutates nothing -
         # in particular it does not churn the open turn's stub line. A tick
         # with a held-back turn start standing is the exception: it carries no
         # new records but has the hold to release, so it goes through.
@@ -1425,7 +1425,7 @@ oo::class create ::questlog::ui::Viewer {
     }
 
     # The file-growth watch: one stat per tick against the open session's file,
-    # so an external writer (a claude process outside questlog, a syncthing
+    # so an external writer (an agent process outside questlog, a syncthing
     # replace) reaches the view without a switch away and back. Distinct from
     # resume_tick's 300 ms interactive cadence; while that pipe owns the tail
     # (Running, not Detached) this steps aside and only re-arms.
@@ -1495,9 +1495,9 @@ oo::class create ::questlog::ui::Viewer {
         if {$tail} { my follow } else { $Text yview moveto $yv }
     }
 
-    # Stop rendering a running stream into this view without killing claude: the
+    # Stop rendering a running stream into this view without killing its process: the
     # turn finishes on disk and reloads on next open. The pipe keeps draining
-    # (so claude is not blocked on a full stdout buffer) until EOF, when
+    # (so the process is not blocked on a full stdout buffer) until EOF, when
     # resume_finish reaps it and refreshes the row.
     method resume_detach {} {
         if {!$Running || $Detached} return
@@ -1848,8 +1848,8 @@ oo::class create ::questlog::ui::Viewer {
         $MatchList see $i
     }
 
-    # The base skips stub and fold-glyph hits; the chip's words ("Opus",
-    # "Sonnet", version digits) are equally chrome, not transcript - a search
+    # The base skips stub and fold-glyph hits; the chip's words (a model's
+    # family name, version digits) are equally chrome, not transcript - a search
     # for a family word or version number must never light every chip.
     method find_chrome_tags {} { return [list stub foldglyph modelchip editchip grouphdr] }
 

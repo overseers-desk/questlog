@@ -35,7 +35,7 @@ package provide showman 0.5
 #     append_records drops finished records (tool calls, results) into the
 #     open turn between streamed messages.
 #
-# Display-only: Showman knows nothing about claude, processes, files or
+# Display-only: Showman knows nothing about any harness, processes, files or
 # the API. A subclass owns where records come from and what happens around
 # the view.
 #
@@ -630,7 +630,7 @@ oo::class create ::showman::Showman {
         }
     }
 
-    # A notice Claude Code wrote: its one line, then its raw text as the turn's
+    # A notice a harness wrote: its one line, then its raw text as the turn's
     # detail. A notice with no line is detail in its entirety, label row and
     # all, as a tool-only record is.
     method insert_notice {rec line raw} {

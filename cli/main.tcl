@@ -37,7 +37,7 @@ proc ::questlog::cli::main::format_window {turns} {
 
 # Helper to format match records into JSON array elements: where the hit sits
 # (line, and the ts and cwd of its record), what it is, and its snippet. A hit an
-# --asked clause found carries "asked", the answer to Claude Code's question; a
+# --asked clause found carries "asked", the answer to the harness's question; a
 # match carries a "window" only under a context flag.
 proc ::questlog::cli::main::format_matches {matches} {
     set parts [list]

@@ -133,7 +133,7 @@ namespace eval ::questlog::config {
     # is O(running sessions), independent of the on-disk corpus.
     dict set Config running_poll_ms 2000
     # Re-stat interval for the open session's file, so an external writer's
-    # appends (a claude process running outside questlog, or a syncthing
+    # appends (an agent process running outside questlog, or a syncthing
     # replace) reach the view. One stat per tick while quiescent; a tail read
     # only on growth. Distinct from the 300 ms resume-stream cadence, which
     # serves an interactive turn summoned from inside questlog.
@@ -161,7 +161,7 @@ namespace eval ::questlog::config {
     dict set Config min_turns_default 1
 
     # ---- display caps ------------------------------------------------------
-    # Tail bytes read for the most-recent agentName/aiTitle rename records.
+    # Tail bytes read for the most-recent rename records (harness_claude's agentName/aiTitle).
     dict set Config tail_window_bytes 65536
     # A search-hit snippet leads with the matched term: snippet_lead characters
     # of context (with a leading "…") sit before the hit, snippet_trail after.

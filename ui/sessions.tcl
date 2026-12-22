@@ -628,7 +628,7 @@ oo::class create ::questlog::ui::SessionList {
         # the line reads in the proportional QLList without a fixed-width crutch.
         $Text tag configure sessionhead -foreground [::questlog::ui::theme::c ink] \
             -font QLList
-        # The slug (Claude's agentName / aiTitle) renders bold inline before
+        # The slug (a harness's session name) renders bold inline before
         # the prompt body, so the slug acts as the headline and the prompt
         # as the deck below it. Bold weight is the only marker; brackets
         # would compete with the kebab-case hyphens.
