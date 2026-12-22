@@ -5,7 +5,7 @@ package require streamdoc 1.4
 package require tkdown 2.1
 package provide showman 0.5
 
-# showman - a Claude Code session transcript as a foldable, searchable
+# showman - a session transcript as a foldable, searchable
 # conversation view: the display base class questlog's own viewer and a live
 # chat both subclass.
 #

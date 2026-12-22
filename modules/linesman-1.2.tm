@@ -1,6 +1,5 @@
 package require Tcl 9
 package require json
-package require logman 2
 package require harness_claude
 package provide linesman 1.2
 
@@ -71,8 +70,8 @@ package provide linesman 1.2
 # coachman drives sessions, tallyman meters them, deadman supervises them
 # live; ruling on the finished record is linesman's seat.
 #
-# DEPENDENCY. Tcl 9, Tcllib json, logman (is_hidden_record) and
-# harness_claude (where the store keeps a session's transcripts).
+# DEPENDENCY. Tcl 9, Tcllib json and harness_claude (where the store keeps a
+# session's transcripts).
 
 namespace eval linesman {}
 
@@ -139,7 +138,8 @@ proc linesman::sweep {sid} {
                 lappend gaps [dict create kind $kind file $f line $n]
                 continue
             }
-            if {[::logman::is_hidden_record $d]} continue
+            if {[dict getdef $d isCompactSummary 0]
+                    || [dict getdef $d isVisibleInTranscriptOnly 0]} continue
             set t [dict getdef $d type ""]
             if {$t eq "assistant"} {
                 if {[dict getdef $d isApiErrorMessage 0]} {

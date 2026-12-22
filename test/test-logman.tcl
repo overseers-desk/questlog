@@ -57,9 +57,9 @@ check extract_user_image           "\[image\]"                  [::logman::extra
 check extract_tool_result_error    "ERROR: oops"               [::logman::extract_text $tool_result_error]
 check extract_tool_result_image    "\[image\]"                  [::logman::extract_text $tool_result_image]
 
-check is_compact_yes              1     [::logman::is_compact_boundary $comp]
-check is_compact_no_other_system  0     [::logman::is_compact_boundary $sys_other]
-check is_compact_no_user          0     [::logman::is_compact_boundary $user_str]
+check is_compact_yes              1     [::logman::is_compaction $comp]
+check is_compact_no_other_system  0     [::logman::is_compaction $sys_other]
+check is_compact_no_user          0     [::logman::is_compaction $user_str]
 
 # extract_blocks: walks a record into typed {btype content} pairs.
 set user_tool_result [::harness::claude::_parse_line {{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"README.md\nquestlog\nlib"}]}}}]

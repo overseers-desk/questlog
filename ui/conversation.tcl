@@ -253,8 +253,8 @@ oo::class create ::questlog::ui::Conversation {
     }
 
     # Append one finished record into the open exchange, once per key:
-    # the synthesized dict is shaped exactly as logman parses the
-    # session JSONL, so the viewer's record path (detail elide, stub
+    # the synthesized dict is in logman's record form, as a harness's
+    # records returns it, so the viewer's record path (detail elide, stub
     # tallies, search) treats a live conversation and a read transcript
     # identically.
     method detail_record {key rec} {
@@ -268,7 +268,7 @@ oo::class create ::questlog::ui::Conversation {
     # A SYSTEM line, outside any driver record: the host's own notices.
     method note {text {ts ""}} {
         $V append_records [list [dict create type system \
-            timestamp $ts content $text]]
+            timestamp $ts message [dict create role system content $text]]]
     }
 
     method closed {} {

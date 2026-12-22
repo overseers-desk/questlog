@@ -7,7 +7,7 @@ package provide tallyman 3.0
 # A session transcript is a stream of lines, and what each line adds to the
 # cost facts is its harness's to say: tallyman asks the harness's cost_line of
 # every line (a harness is the agent CLI that wrote the session, a namespace
-# ::harness::<name>; harness_claude's header states what cost_line returns). From those
+# ::harness::<name>; what cost_line returns is below). From those
 # answers it folds the requests, deduping the several records that report one
 # request by taking the max usage across them, prices each request against a
 # time-versioned rate table, and sums per model. It also splits the wall clock
@@ -31,6 +31,27 @@ package provide tallyman 3.0
 #     ;# $threshold and $credit, in seconds, are the human-gap rule (see
 #     ;# split_secs): a pause up to $threshold is composing time in full, a
 #     ;# longer one is the user away and back, worth $credit.
+#
+# What cost_line {line statevar} returns, the contract a harness meets: a dict
+#   off        1 for a line outside the conversation's timeline, whose time
+#              must not end a gap, and then no other key
+#   assistant  1 on an assistant record, turn 1 on a prompt the user wrote
+#   lineage    {id parent sidechain} for a record in the session's tree
+#   ts class   the record's ISO timestamp and whose time the gap it ends is:
+#              machine, human or neutral (see split_secs)
+#   asks       the reasons, one per call, of the calls the line records the
+#              harness asking the user about
+# and for a record reporting a model request:
+#   request    the request's id, "" when none is recorded; several records
+#              may report one request, each with its usage so far
+#   model      the model that served it, "unknown" when none is recorded
+#   own_model  1 when that model speaks for the session itself, neither a
+#              subagent's nor a filler the harness wrote
+#   tokens     {input output cache_write cache_read cache_write_1h}, only
+#              where the record carries usage, with
+#   day        its UTC date, and
+#   context    the tokens the request sent, where it sent any, with
+#   context_side  1 when the request was a subagent's
 #
 # For spend inside a date window rather than the whole transcript, use
 #   accrue_chan $harness $chan $state $lo $hi $rates $threshold $credit

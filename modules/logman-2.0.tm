@@ -1,27 +1,67 @@
-# logman - the record model of a session transcript and what it means: a
-# record is the Anthropic message shape (type, message.role, message.content as
-# text or blocks, message.model, uuid, parentUuid, timestamp, cwd,
-# isSidechain), and logman reads off a record or a list of them what the
-# readers show: turn starts and the turns a rewind abandoned, drafts, replies,
-# notices, speaker labels, text, dialogue, tool uses and the transcript's
-# dividers. A harness turns its own lines into these records; logman never
-# reads a line, and calls only the entries every harness defines (open,
-# row_line, records) when a helper here reads a file for its caller. The turn
-# run and rewind rules are stated here once and applied both to parsed records
-# and to the per-line facts a harness's line entries return (count_turn,
-# note_turn, kept_turns). Record-at-a-time and streamable, except the turn
-# reading (mark_turns and its parts), which needs the whole list.
+# logman - the record model of a session transcript and what it means. A
+# harness (the agent CLI that wrote a session, a namespace ::harness::<name>)
+# turns its own lines into records, and logman reads off a record or a list of
+# them what the readers show: turn starts and the turns a rewind abandoned,
+# drafts, replies, notices, speaker labels, text, dialogue, tool uses and the
+# transcript's dividers. logman never reads a line. A helper here that reads a
+# file for its caller calls the harness's open {path}, which returns {chan
+# state}, then a line entry {line statevar} per line, statevar naming the
+# variable that holds that state: records, which returns the line's records in
+# the form below, or row_line, of whose answer it reads cwd, the first working
+# directory recorded. The turn run and rewind rules are stated here once and
+# applied both to records and to the per-line facts a harness's line entries
+# return (count_turn, note_turn, kept_turns). Record-at-a-time and streamable,
+# except the turn reading (mark_turns and its parts), which needs the whole
+# list.
+#
+# The record form, which a harness's records meets. A record is a dict in the
+# Anthropic message shape:
+#   type         user, assistant or system; a record of any other type is
+#                carried and shows nothing
+#   message      role; content, a string or a list of blocks (text, thinking,
+#                redacted_thinking, tool_use, tool_result, image) as the
+#                Anthropic API writes them, a system record's text being a
+#                string here too; model, the model that wrote an assistant
+#                record, absent where none did
+#   uuid, parentUuid  the record's place in the conversation's tree:
+#                parentUuid the record it continues from, "" or null at a root
+#   timestamp    ISO 8601 in UTC, ending Z
+#   cwd          the working directory
+#   isSidechain  true on a subagent's record held in its parent's file
+# A tool_use block also carries paths, the files the use touches (possibly
+# none), and its input's keys come in the order a reader is shown them.
+# On top of the shape, the stamps logman reads, each absent where it does not
+# hold:
+#   _turn 1      it opens a turn: a prompt the user wrote, as against one
+#                injected into a running turn
+#   _prompt T    something the user said, opening a turn or not; T is the text
+#                it is shown as, "" where that is the record's own text
+#   _notice L    a notice the harness wrote, L its one-line form; L "" folds
+#                the whole record into its turn's detail
+#   _hidden 1    prose shown to the reader that is no part of the conversation
+#                (a summary written at compaction), never a prompt or an act
+#   _error 1     an error, shown as the system's
+#   _final B     1 where an assistant record ends a reply, 0 where it is work
+#                or holds none; absent where the harness cannot tell, and a
+#                turn with no record that says is judged by its shape
+#   _compact 1   a compaction boundary
+#   _cmd C       a local command's echo, C the command and its arguments
+#   _cmd_out O   a local command's output, O its text, which mark_commands
+#                pairs with the echo it hangs from
+# Any other key starting with an underscore is a reader's stamp (_line, and
+# those the marks below add); a key of the harness's own is carried and never
+# read.
 package require Tcl 9
 
 namespace eval ::logman {
     namespace export extract_text extract_blocks record_tool_uses \
-        is_compact_boundary record_timestamp parse_iso fmt_gap first_cwd \
-        is_hidden_record format_tool_use_full order_tool_keys \
+        is_compaction record_timestamp parse_iso fmt_gap first_cwd \
+        is_hidden_record format_tool_use_full excerpt \
         is_turn_start opens_turn mark_turn_runs count_turn note_turn \
         kept_turns rolled_back last_assistant_text \
         record_parent mark_branches mark_turns mark_replies branch_phrase \
         record_role_label record_model notice mark_commands \
-        context_window transcript_step is_dialogue_prompt command_text dialogue_body
+        context_window transcript_step is_dialogue_prompt dialogue_body
 }
 
 # The speaker label a record shows in the reading view and the markdown
@@ -30,54 +70,28 @@ namespace eval ::logman {
 # (the Anthropic API rides tool_result blocks in a user-role message), so it
 # reads TOOL RESULT. The one home for the label, so the viewer and the export
 # never disagree; the parsed-record twin of the tool_result carve-out a
-# harness makes when it flags a line as a turn. A notice Claude Code wrote
-# (notice) reads SYSTEM.
+# harness makes when it flags a line as a turn. A notice reads SYSTEM.
 proc ::logman::record_role_label {rec} {
     if {[llength [notice $rec]]} { return SYSTEM }
     switch -- [dict getdef $rec type ""] {
         user      { return [expr {[is_tool_result_record $rec] ? "TOOL RESULT" : "USER"}] }
-        assistant { return [expr {[dict getdef $rec isApiErrorMessage 0] ? "SYSTEM" : "ASSISTANT"}] }
+        assistant { return [expr {[dict exists $rec _error] ? "SYSTEM" : "ASSISTANT"}] }
         default   { return "SYSTEM" }
     }
 }
 
-# A notice Claude Code wrote into the transcript, in its one-line form: {} when
-# rec is none, else {line}, where an empty line leaves the whole record to its
-# turn's detail. A record that opens a turn is the user's, never a notice. A
-# command's output reads as the command with its output's first line, through
-# the stamps mark_commands leaves on the pair.
+# A notice the harness wrote into the transcript, in its one-line form: {}
+# when rec is none, else {line}, where an empty line leaves the whole record to
+# its turn's detail. A record that opens a turn is the user's, never a notice.
+# A command's output reads as the command with its output's first line,
+# through the stamps mark_commands leaves on the pair.
 proc ::logman::notice {rec} {
-    if {[dict getdef $rec type ""] ni {user system} || [opens_turn $rec]} { return {} }
+    if {[opens_turn $rec]} { return {} }
     if {[dict exists $rec _echo]} { return [list ""] }
     if {[dict exists $rec _command]} {
-        regexp {<local-command-stdout>(.*?)(</local-command-stdout>|$)} \
-            [extract_text $rec] -> out
-        return [list "[dict get $rec _command] · [excerpt $out]"]
+        return [list "[dict get $rec _command] · [excerpt [dict get $rec _cmd_out]]"]
     }
-    if {[dict exists $rec refusedMessageId]} { return [list "stopped by safeguards"] }
-    set text [extract_text $rec]
-    set n "[string length $text] chars"
-    if {[dict getdef $rec isCompactSummary 0]} { return [list "compact summary · $n"] }
-    if {[dict exists $rec scheduledTaskId]} { return [list "scheduled task · [excerpt $text]"] }
-    if {[string match <task-notification>* $text]} {
-        set line "task notification"
-        regexp {<summary>(.*?)</summary>} $text -> line
-        return [list "[expr {[string match *<status>completed</status>* $text] ? "✓" : "✗"}] [excerpt $line]"]
-    }
-    if {[regexp {<cross-session-message[^>]*from-name="([^"]*)"[^>]*>(.*)} $text -> who body]} {
-        return [list "message from $who · [excerpt $body]"]
-    }
-    if {![dict getdef $rec isMeta 0]} { return {} }
-    if {[string match <local-command-caveat>* $text]} { return [list ""] }
-    if {[regexp {^([A-Za-z]+) hook feedback:} $text -> event]
-            || ([string match <system-reminder>* $text]
-                && [regexp {([A-Za-z]+) hook additional context} $text -> event])} {
-        return [list "hook $event · $n"]
-    }
-    if {[string match <system-reminder>* $text]} { return [list "reminder · $n"] }
-    if {[regexp {^Base directory for this skill: (\S+)} $text -> dir]} {
-        return [list "skill [file tail $dir] · $n"]
-    }
+    if {[dict exists $rec _notice]} { return [list [dict get $rec _notice]] }
     return {}
 }
 
@@ -96,20 +110,18 @@ proc ::logman::excerpt {text {max 100}} {
     return ""
 }
 
-# Stamp each local command's echo _echo and the output record hanging from it
-# _command, the command and its arguments, for notice to read as one line. A
-# command echo with no output after it (a skill or prompt the user ran) keeps
-# no stamp.
+# Stamp each local command's echo (_cmd) _echo and the output record (_cmd_out)
+# hanging from it _command, the command and its arguments, for notice to read
+# as one line. A command echo with no output after it (a skill or prompt the
+# user ran) keeps no stamp.
 proc ::logman::mark_commands {recs} {
     set echoes [dict create]
     set i -1
     foreach rec $recs {
         incr i
-        if {[dict getdef $rec type ""] ni {user system}} continue
-        set text [extract_text $rec]
-        if {[string match <command-* $text] && [set cmd [command_text $text]] ne ""} {
-            dict set echoes [dict getdef $rec uuid ""] [list $i $cmd]
-        } elseif {[string match <local-command-stdout>* $text]
+        if {[dict exists $rec _cmd]} {
+            dict set echoes [dict getdef $rec uuid ""] [list $i [dict get $rec _cmd]]
+        } elseif {[dict exists $rec _cmd_out]
                   && [dict exists $echoes [record_parent $rec]]} {
             lassign [dict get $echoes [record_parent $rec]] e cmd
             lset recs $e [dict replace [lindex $recs $e] _echo 1]
@@ -134,60 +146,22 @@ proc ::logman::is_tool_result_record {rec} {
     return [expr {[dict getdef [lindex $c 0] type ""] eq "tool_result"}]
 }
 
-# 1 iff a parsed record is hidden from the transcript reading: a compact
-# summary, or display prose the harness marks isVisibleInTranscriptOnly.
 proc ::logman::is_hidden_record {rec} {
-    return [expr {[dict getdef $rec isCompactSummary 0] ||
-                  [dict getdef $rec isVisibleInTranscriptOnly 0]}]
+    return [dict exists $rec _hidden]
 }
 
-# 1 iff a parsed record starts a turn in the double-ESC-rollback sense: one
-# genuine typed prompt and everything until the next one. The turn predicate
-# for the viewer's turn model, the parsed-record twin of the turn flag a
-# harness's row_line returns. It reads lower than that flag on purpose. The
-# flag comes of a line test the scanner and cost pass run over every line to
-# count nturns and hold the min-turns floor, so it counts every role:user
-# prompt shape - a
+# 1 iff a record starts a turn in the double-ESC-rollback sense: one genuine
+# typed prompt and everything until the next one. The turn predicate for the
+# viewer's turn model, the record twin of the turn flag a harness's row_line
+# returns. It reads lower than that flag on purpose. The flag comes of a line
+# test the scanner and cost pass run over every line to count nturns and hold
+# the min-turns floor, so it counts every prompt the user's role carries, a
 # queued or sdk prompt among them. This one folds the viewer's turns to what
-# the rollback list shows, so a queued/sdk/system prompt injected into a running turn stays inside it and
-# does not open one: the Turns tab can read a smaller count than the list row's
-# Turns column, by design. When the harness stamps promptSource that field is
-# the authority; origin is not consulted, because claude >=2.1.177 writes
-# promptSource with no origin key on some genuine typed prompts. Absent
-# promptSource (old jsonl) falls back to record shape.
+# the rollback list shows, so a prompt injected into a running turn stays
+# inside it and does not open one: the Turns tab can read a smaller count than
+# the list row's Turns column, by design.
 proc ::logman::is_turn_start {rec} {
-    if {[dict getdef $rec type ""] ne "user"} { return 0 }
-    if {![dict exists $rec message]}          { return 0 }
-    set msg [dict get $rec message]
-    if {![dict exists $msg content]}          { return 0 }
-    if {[dict exists $rec promptSource]} {
-        set ps [dict get $rec promptSource]
-        return [expr {$ps eq "typed" || $ps eq "suggestion_accepted"}]
-    }
-    # Old-format fallback: exclude the tool_result carrier and the meta/
-    # summary/sidechain records before reading content shape.
-    if {[is_tool_result_record $rec]}            { return 0 }
-    if {[dict getdef $rec isMeta 0]}             { return 0 }
-    if {[dict getdef $rec isCompactSummary 0]}   { return 0 }
-    if {[dict getdef $rec isSidechain 0]}        { return 0 }
-    if {[dict exists $rec interruptedMessageId]} { return 0 }
-    set c [dict get $msg content]
-    # The harness interruption marker. interruptedMessageId marks most of them
-    # and is checked above, but the harness omits it on a stable minority right
-    # across 2.1.x, and the marker then reaches here shaped like a typed prompt
-    # (one text block). Its body is a fixed literal, so match that too.
-    set head [expr {[is_string_content $c]
-                    ? $c : [dict getdef [lindex $c 0] text ""]}]
-    if {[string first {[Request interrupted by user} $head] == 0} { return 0 }
-    if {[is_string_content $c]} {
-        foreach pre {<command-name> <local-command-stdout> <local-command-caveat>
-                     <task-notification> <bash-stdout> <bash-stderr>} {
-            if {[string match "$pre*" $c]} { return 0 }
-        }
-        return 1
-    }
-    set bt [dict getdef [lindex $c 0] type ""]
-    return [expr {$bt eq "text" || $bt eq "image"}]
+    return [dict exists $rec _turn]
 }
 
 # 1 iff a line counts as a turn, by the run rule mark_turn_runs holds: a
@@ -324,20 +298,15 @@ proc ::logman::mark_turn_runs {recs} {
 }
 
 # The record a record hangs from in the transcript's uuid tree, "" at a root.
-# A compaction boundary has a null parentUuid and names the record it continues
-# in logicalParentUuid; reading through it keeps the history before a /compact
-# on one path with the history after.
 proc ::logman::record_parent {rec} {
     set p [dict getdef $rec parentUuid ""]
-    if {$p in {"" null}} { set p [dict getdef $rec logicalParentUuid ""] }
     if {$p eq "null"} { return "" }
     return $p
 }
 
 # Stamp the branches a rewind left behind.
 #
-# A rewind (Esc Esc in Claude Code) abandons the turns after the chosen point,
-# and the model never sees them again. The file keeps them: the next record
+# A rewind abandons the turns after the chosen point, and the model never sees them again. The file keeps them: the next record
 # continues from the record before them, so they stand as a side branch of the
 # uuid tree, written before the path that replaced them. The surviving path is
 # the chain from the file's last record back to the root. A child of a record
@@ -522,8 +491,8 @@ proc ::logman::mark_turns {recs} {
 # Stamp _reply 1 on each assistant record whose text is its turn's reply:
 # what the user is meant to read, as against the work before it (tool calls,
 # thinking, the progress lines between them). A turn runs from one
-# is_turn_start record to the next, so an injected isMeta record
-# stays inside it. Whole list in, whole list out, like mark_turns.
+# is_turn_start record to the next, so a record injected into it stays
+# inside it. Whole list in, whole list out, like mark_turns.
 proc ::logman::mark_replies {recs} {
     set stamp {}
     set turn {}
@@ -542,15 +511,13 @@ proc ::logman::mark_replies {recs} {
 }
 
 # The indices (into recs) among a turn's record indices (turn) of the records
-# holding its reply. Claude Code writes the API's stop_reason on every record of a
-# message: end_turn or stop_sequence ends a reply, tool_use is work, refusal
-# holds no reply. Every end_turn message counts, so a turn a stop hook
-# reopened has two replies: a missed reply hides an answer, a spare column
-# costs a glance. A file written before Claude Code recorded the field
-# leaves it null on every record, and such a turn falls back to shape: the
-# run of text records ending it, after its last tool result and with no tool
-# call among them. The judgment is over the records given, so a batch
-# appended to a growing file is judged on its own records.
+# holding its reply: each record whose _final says it ends one and that holds
+# text. Every such record counts, so a turn a stop hook reopened has two
+# replies: a missed reply hides an answer, a spare column costs a glance. A
+# turn where no record says falls back to shape: the run of text records
+# ending it, after its last tool result and with no tool call among them. The
+# judgment is over the records given, so a batch appended to a growing file is
+# judged on its own records.
 proc ::logman::turn_replies {recs turn} {
     set out {}
     set stopped 0
@@ -561,10 +528,10 @@ proc ::logman::turn_replies {recs turn} {
         set k
     }]
     foreach k $mine {
-        set sr [dict getdef [lindex $recs $k] message stop_reason ""]
-        if {$sr ni {"" null}} { set stopped 1 }
-        if {$sr in {end_turn stop_sequence}
-                && "text" in [record_btypes [lindex $recs $k]]} {
+        set r [lindex $recs $k]
+        if {![dict exists $r _final]} continue
+        set stopped 1
+        if {[dict get $r _final] && "text" in [record_btypes $r]} {
             lappend out $k
         }
     }
@@ -589,29 +556,16 @@ proc ::logman::record_btypes {rec} {
     return [lmap blk $c { dict getdef $blk type "" }]
 }
 
-# Extract the canonical text body of a record.
-#   user/assistant: .message.content if string,
-#                   else for each array element: .text if .type=="text",
-#                   .content if .type=="tool_result" and .content is string.
-#   system:         .content (catches "Conversation compacted")
-#   anything else:  "" (queue-operation and last-prompt records among them: the
-#                   prompt they echo has its own record)
+# The text body of a record: its message.content if a string, else its
+# blocks' text, a tool_use rendered and thinking and images marked
+# (extract_array_text); "" for a record of any other type than user, assistant
+# or system.
 proc ::logman::extract_text {rec} {
     set t [dict getdef $rec type ""]
-    switch -- $t {
-        user - assistant {
-            if {![dict exists $rec message]} { return "" }
-            set msg [dict get $rec message]
-            if {![dict exists $msg content]} { return "" }
-            set c [dict get $msg content]
-            # Heuristic: a JSON array always parses to a list whose first
-            # element is itself a dict-shaped value.
-            if {[is_string_content $c]} { return $c }
-            return [extract_array_text $c]
-        }
-        system  { return [dict getdef $rec content ""] }
-        default { return "" }
-    }
+    if {$t ni {user assistant system} || ![dict exists $rec message content]} { return "" }
+    set c [dict get $rec message content]
+    if {$t eq "system" || [is_string_content $c]} { return $c }
+    return [extract_array_text $c]
 }
 
 # .message.content as parsed by tcllib's json package: a JSON string is a
@@ -672,8 +626,8 @@ proc ::logman::extract_array_text {blocks} {
 #   user (array of text blocks):          {user <text>}*
 #   assistant (array of text blocks):     {assistant <text>}*
 #   assistant (array of tool_use blocks): {tool_use <NAME(args)>}*
-#   system (.content):                    {system $content}
-#   anything else (attachment, file-history-snapshot, etc.): empty list.
+#   system:                               {system $content}
+#   anything else:                        empty list.
 #
 # tool_use blocks pass through format_tool_use_full, the uncapped renderer;
 # the search snippet and the viewer body agree character-for-character.
@@ -732,7 +686,7 @@ proc ::logman::extract_blocks {rec} {
             }
         }
         system {
-            set c [dict getdef $rec content ""]
+            set c [dict getdef $rec message content ""]
             if {$c ne ""} { lappend out system $c }
         }
     }
@@ -774,59 +728,18 @@ proc ::logman::tool_result_text {blk} {
 # and the query emitters share a single definition of what "dialogue" is rather
 # than each re-deriving it.
 
-# 1 iff rec is a prompt the human typed, kept in the dialogue view. A user
-# record carrying real typed content: the tool_result carrier, the meta /
-# summary / sidechain records and the interrupted marker are out, as in
-# is_turn_start, but a queued prompt IS kept here (the dialogue wants every
-# human line, not only the ones that open a rollback turn). A slash-command
-# invocation the user ran is kept and dialogue_body unwraps it; only the harness
-# echoes that are command OUTPUT, not input - its captured stdout, its caveat, a
-# background-task notification - are dropped.
+# 1 iff rec is something the user said, kept in the dialogue view: a queued
+# prompt as well as one that opens a turn, and a slash command the user ran,
+# which dialogue_body shows as the text its _prompt names.
 proc ::logman::is_dialogue_prompt {rec} {
-    if {[dict getdef $rec type ""] ne "user"} { return 0 }
-    if {![dict exists $rec message]}          { return 0 }
-    set msg [dict get $rec message]
-    if {![dict exists $msg content]}          { return 0 }
-    if {[is_tool_result_record $rec]}            { return 0 }
-    if {[dict getdef $rec isMeta 0]}             { return 0 }
-    if {[is_hidden_record $rec]}                 { return 0 }
-    if {[dict getdef $rec isSidechain 0]}        { return 0 }
-    if {[dict exists $rec interruptedMessageId]} { return 0 }
-    set c [dict get $msg content]
-    if {[is_string_content $c]} {
-        foreach pre {<local-command-stdout> <local-command-caveat> <task-notification>} {
-            if {[string match "$pre*" $c]} { return 0 }
-        }
-        return 1
-    }
-    set bt [dict getdef [lindex $c 0] type ""]
-    return [expr {$bt eq "text" || $bt eq "image"}]
-}
-
-# The clean text a slash-command invocation stands for: the command name and its
-# arguments, with the <command-message>/<command-name>/<command-args> wrapper the
-# harness writes stripped off. The command-name carries the leading slash
-# (/compact, /magazines:otter-ai); the short <command-message> label is a
-# fallback for a record that somehow lacks the name. "" when the content holds no
-# command tags, so a plain prompt falls through untouched.
-proc ::logman::command_text {content} {
-    if {![regexp {<command-name>(.*?)</command-name>} $content -> name]} {
-        if {![regexp {<command-message>(.*?)</command-message>} $content -> name]} {
-            return ""
-        }
-    }
-    set args ""
-    regexp {<command-args>(.*?)</command-args>} $content -> args
-    return [string trim "[string trim $name] [string trim $args]"]
+    return [dict exists $rec _prompt]
 }
 
 # The dialogue body of a record, or "" to drop it from the human<->AI view:
-#   a human prompt -> the typed text, a slash command unwrapped to its "/name
-#                     args" form (command_text)
+#   a human prompt -> what the user said (_prompt's text, else the record's)
 #   an assistant   -> its spoken text blocks joined; thinking, tool_use and any
 #                     sidechain (subagent) reply are dropped
-#   anything else  -> "" (tool results, system notes, last-prompt snapshots,
-#                     other attachments, meta and summary records)
+#   anything else  -> "" (tool results, notices, other records)
 # The label a consumer pairs with this body is record_role_label's, the same
 # USER / ASSISTANT the full reading view uses.
 #
@@ -847,11 +760,10 @@ proc ::logman::dialogue_body {rec {roles {}}} {
     }
     if {[llength $roles] && "user" ni $roles} { return "" }
     if {![is_dialogue_prompt $rec]} { return "" }
-    set c [dict get [dict get $rec message] content]
-    if {[is_string_content $c]} {
-        set cmd [command_text $c]
-        return [expr {$cmd ne "" ? $cmd : $c}]
-    }
+    set said [dict get $rec _prompt]
+    if {$said ne ""} { return $said }
+    set c [dict get $rec message content]
+    if {[is_string_content $c]} { return $c }
     set parts [list]
     foreach {btype content} [extract_blocks $rec] {
         if {$btype eq "user" || $btype eq "image"} { lappend parts $content }
@@ -860,97 +772,55 @@ proc ::logman::dialogue_body {rec {roles {}}} {
 }
 
 # Walk an assistant record's tool_use blocks. Returns one dict per block:
-#   {id <tool_use id>  name <tool>  path <file_path|notebook_path|"">
+#   {id <tool_use id>  name <tool>  path <the first of its paths, or "">
 #    rendered <NAME(args)>  text <uncapped argument values, whitespace-collapsed>}
-# The id is the key the call's tool_result, and a harness's line_asks, answer to. Path is the
-# file the built-in tool acted on, read off the parsed input rather than the
-# rendered string, so it carries the full untruncated path
-# and the NotebookEdit notebook_path; the `file` criterion matches it by
-# suffix. `text` is the uncapped join of the input values, which the `tool`
-# criterion matches a key against by substring - so a key past tool_render_cap
-# is still found, and a path inside a Bash redirect (`gen.py > out.json`) is
+# The id is the key the call's tool_result, and a harness's line_asks, answer
+# to. The `file` criterion matches path by suffix. `text` is the uncapped join
+# of the input values, which the `tool` criterion matches a key against by
+# substring, so a path inside a shell redirect (`gen.py > out.json`) is
 # caught. `rendered` is the format_tool_use_full display form. Empty for
 # non-assistant records.
 proc ::logman::record_tool_uses {rec} {
     set out [list]
     if {[dict getdef $rec type ""] ne "assistant"} { return $out }
-    if {![dict exists $rec message]} { return $out }
-    set msg [dict get $rec message]
-    if {![dict exists $msg content]} { return $out }
-    set c [dict get $msg content]
+    if {![dict exists $rec message content]} { return $out }
+    set c [dict get $rec message content]
     if {[is_string_content $c]} { return $out }
     foreach blk $c {
         if {[dict getdef $blk type ""] ne "tool_use"} continue
         set name  [dict getdef $blk name ""]
         set input [dict getdef $blk input [dict create]]
-        set path ""
         set vals [list]
         if {![catch {dict size $input}]} {
-            if {[dict exists $input file_path]} {
-                set path [dict get $input file_path]
-            } elseif {[dict exists $input notebook_path]} {
-                set path [dict get $input notebook_path]
-            }
             # Uncapped searchable text: the values only (not the keys, which
             # would match every use of a tool). Tcl's value duck-typing renders
-            # a nested object as a string, same as format_tool_use treats it.
+            # a nested object as a string.
             foreach k [dict keys $input] {
                 lappend vals [regsub -all {[\s]+} [dict get $input $k] " "]
             }
         }
-        lappend out [dict create id [dict getdef $blk id ""] name $name path $path \
+        lappend out [dict create id [dict getdef $blk id ""] name $name \
+                         path [lindex [dict getdef $blk paths {}] 0] \
                          rendered [format_tool_use_full $name $input] \
                          text [string trim [join $vals " "]]]
     }
     return $out
 }
 
-# The uncapped NAME(key=value, ...) rendering of a tool_use block, whitespace-
-# collapsed: the one renderer every surface shares. A capped display variant
-# belongs to the consumer, ordering keys through order_tool_keys.
+# The uncapped NAME(key=value, ...) rendering of a tool_use block, its keys in
+# the input's order, whitespace-collapsed: the one renderer every surface
+# shares.
 proc ::logman::format_tool_use_full {name input} {
-    if {[catch {dict size $input}]} { return "${name}()" }
-    set keys [dict keys $input]
-    if {[llength $keys] == 0} { return "${name}()" }
-    set ordered [order_tool_keys $name $keys]
+    if {[catch {dict size $input}] || [dict size $input] == 0} { return "${name}()" }
     set parts [list]
-    foreach k $ordered {
-        set v [dict get $input $k]
-        set v [regsub -all {[\s]+} $v " "]
-        lappend parts "${k}=${v}"
+    dict for {k v} $input {
+        lappend parts "${k}=[regsub -all {[\s]+} $v " "]"
     }
     return "${name}([join $parts {, }])"
 }
 
-# Key display order: the identifying argument first, the rest in stream order.
-proc ::logman::order_tool_keys {name keys} {
-    set preferred [dict create \
-        Bash       {command} \
-        Read       {file_path} \
-        Edit       {file_path old_string new_string} \
-        Write      {file_path content} \
-        Grep       {pattern path} \
-        Glob       {pattern path} \
-        Task       {subagent_type prompt} \
-        Agent      {subagent_type prompt} \
-        TaskCreate {subject description} \
-        TaskUpdate {taskId status}]
-    if {![dict exists $preferred $name]} { return $keys }
-    set out [list]
-    foreach k [dict get $preferred $name] {
-        if {$k in $keys} { lappend out $k }
-    }
-    foreach k $keys {
-        if {$k ni $out} { lappend out $k }
-    }
-    return $out
-}
-
-# 1 iff this is a compaction boundary: type=system AND subtype=compact_boundary.
-proc ::logman::is_compact_boundary {rec} {
-    if {[dict getdef $rec type ""] ne "system"} { return 0 }
-    if {[dict getdef $rec subtype ""] ne "compact_boundary"} { return 0 }
-    return 1
+proc ::logman::is_compaction {rec} {
+    return [dict exists $rec _compact]
 }
 
 # ISO timestamp string from a record (.timestamp). Empty if absent.
@@ -959,24 +829,19 @@ proc ::logman::record_timestamp {rec} {
 }
 
 # The model id an assistant record was produced by, or "" when there is none to
-# chip. Only an assistant record carries a model; a sidechain (subagent) record
-# and a harness-written <synthetic> filler are excluded, mirroring the cost
-# pass's last_model guard, so neither ever chips in the viewer.
+# chip. A sidechain (subagent) record is excluded, mirroring the cost pass's
+# last_model guard, so it never chips in the viewer.
 proc ::logman::record_model {rec} {
     if {[dict getdef $rec type ""] ne "assistant"} { return "" }
     if {[dict getdef $rec isSidechain 0]}          { return "" }
-    if {![dict exists $rec message]}               { return "" }
-    set m [dict getdef [dict get $rec message] model ""]
-    if {$m eq "" || $m eq "<synthetic>"}           { return "" }
-    return $m
+    return [dict getdef $rec message model ""]
 }
 
-# Epoch seconds from a Claude ISO timestamp, 0 on an empty or unparseable
+# Epoch seconds from a record's ISO timestamp, 0 on an empty or unparseable
 # stamp. The session viewer's section dividers and the markdown export both
-# segment on the same clock, so this is their one parser.
-# Claude stamps millisecond precision (2026-05-24T22:29:21.279Z); clock scan
-# has no fractional-second specifier, so the fraction is dropped before the Z
-# and the second-resolution remainder is parsed as UTC.
+# segment on the same clock, so this is their one parser. clock scan has no
+# fractional-second specifier, so a fraction (2026-05-24T22:29:21.279Z) is
+# dropped before the Z and the second-resolution remainder is parsed as UTC.
 proc ::logman::parse_iso {ts_iso} {
     if {$ts_iso eq ""} { return 0 }
     regsub {\.[0-9]+Z$} $ts_iso {Z} ts_iso
@@ -1064,13 +929,13 @@ proc ::logman::transcript_step {rec last_ts idle_gap} {
     # Compaction boundary: the primary cue. It is tested before the body so a
     # boundary whose own content is empty still resets the clock rather than
     # slipping through the empty-body path.
-    if {[is_compact_boundary $rec]} {
+    if {[is_compaction $rec]} {
         return [list [list [list compact]] 0]
     }
 
-    # A record extract_text draws no text from (a file-history snapshot, an
-    # attachment, a permission-mode note) is not a turn: no event, but its stamp
-    # still moves the clock so an idle gap spans it.
+    # A record extract_text draws no text from (bookkeeping of the harness's
+    # own) is not a turn: no event, but its stamp still moves the clock so an
+    # idle gap spans it.
     set body [extract_text $rec]
     if {$body eq ""} {
         if {$ts_epoch > 0} { set last_ts $ts_epoch }
@@ -1132,9 +997,8 @@ proc ::logman::first_cwd {harness path} {
 }
 
 # One {line role text match} turn dict for a record, or "" when it renders to
-# an empty body. An empty body is a record extract_text draws no text from (a
-# file-history snapshot, an empty-content record), which the reading-view
-# export skips too, so it is not a context "message". match is 0 for a
+# an empty body. An empty body is a record extract_text draws no text from,
+# which the reading-view export skips too, so it is not a context "message". match is 0 for a
 # neighbour; the hit's own record is built inline in context_window with
 # match 1.
 proc ::logman::turn_at {rec lineno match {dialogue 0} {roles {}}} {

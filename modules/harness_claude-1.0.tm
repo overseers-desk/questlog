@@ -15,17 +15,15 @@
 # Reading. A transcript is one JSON record per line, and a line is understood
 # with what came before it in the file, so a read starts with `open`, which
 # returns the channel and the state of one read, and each line entry takes the
-# line and the name of the caller's variable holding that state. There is one
-# line entry per kind of pass, each returning what the line adds and an empty
-# value for a line that adds nothing:
-#   row_line   what a session's list row takes from the line
-#   tail_line  where the session ended up: its name, title, last exchange
-#   cost_line  what the line adds to the session's cost and time facts
-#   records    the line as parsed records in logman's model
-# A fact wanted once (how the session was started, its directory, its first
-# timestamp, its first prompt) is sought only until found. Text these entries
-# return is one line: the quote, backslash, newline and tab escapes undone, a
-# newline or tab read as a space and each run of written whitespace as one.
+# line and the name of the caller's variable holding that state. Each line
+# entry returns what its reader's contract asks: records the record form in
+# logman's header, cost_line what tallyman's header states, row_line and
+# tail_line what questlog's harness interface (lib/harness.tcl) does. A fact
+# wanted once (how the session was started, its directory, its first
+# timestamp, its first prompt) is sought only until found. Text row_line and
+# tail_line return is one line: the quote, backslash, newline and tab escapes
+# undone, a newline or tab read as a space and each run of written whitespace
+# as one.
 #
 # A plan is a list of steps for the caller to carry out, in order: {append
 # path text} (text in one write), {mkdir dir}, {rename from to}.
@@ -229,19 +227,11 @@ proc ::harness::claude::open {path} {
         need_origin 1 need_cwd 1 need_ts 1 need_prompt 1 replied 0 ask_ids {}]]
 }
 
-# What the line gives a session's row, as a dict with any of
-#   origin     how the session was started, from its opening line: sdk for
-#              a spawned run (a skill's or the Agent SDK's), which opens
-#              with a queue-operation record, cli for any other
-#   cwd        the first working directory recorded
-#   ts         the first timestamp, a file-history snapshot's (nested, and
-#              able to predate the session) not counting
-#   assistant  1 on an assistant record
-#   turn       1 on a prompt the user wrote (_is_user_turn), with
-#   prompt     its text on the session's first such line
-#   name       a name given to the session (agentName; customTitle feeds
-#              Claude Code's own picker and is not read)
-#   title      a title Claude Code generated for it (aiTitle)
+# origin is sdk for a spawned run (a skill's or the Agent SDK's), which opens
+# with a queue-operation record. A file-history snapshot's timestamp (nested,
+# and able to predate the session) is not the first. A turn is _is_user_turn's.
+# name is agentName (customTitle feeds Claude Code's own picker and is not
+# read), title aiTitle.
 proc ::harness::claude::row_line {line statevar} {
     upvar 1 $statevar st
     set out {}
@@ -275,11 +265,8 @@ proc ::harness::claude::row_line {line statevar} {
     return $out
 }
 
-# Where the session ended up, as a dict with any of name and title (as
-# row_line reads them), prompt (the text of a prompt the user wrote) and reply
-# (the first text the assistant wrote after it). A prompt line also carries
-# reply "", its reply not yet written, so a reader keeping the last value of
-# each key holds the exchange the session ended on.
+# name and title as row_line reads them; reply is the first text the
+# assistant wrote after the prompt.
 proc ::harness::claude::tail_line {line statevar} {
     upvar 1 $statevar st
     set out {}
@@ -307,26 +294,10 @@ proc ::harness::claude::tail_line {line statevar} {
     return $out
 }
 
-# What the line adds to the session's cost and time facts, as a dict:
-#   off        1 for a line outside the conversation's timeline
-#              (_off_timeline), and then no other key
-#   assistant  1 on an assistant record, turn 1 on a prompt the user wrote
-#   lineage    {id parent sidechain} for a record in the session's tree
-#              (_line_tree)
-#   ts class   the record's timestamp and whose time the gap it ends is:
-#              machine, human or neutral (_classify_stamp)
-#   asks       the reasons of the permission asks it records (line_asks)
-# and for an assistant record, which reports a model request:
-#   request    the request's id, "" when none is recorded; several records
-#              may report one request, each with its usage so far
-#   model      the model that served it, "unknown" when none is recorded
-#   own_model  1 when that model speaks for the session itself, neither a
-#              subagent's record nor a filler Claude Code wrote
-#   tokens     {input output cache_write cache_read cache_write_1h}, only
-#              where the record carries usage, with
-#   day        its UTC date, and
-#   context    the tokens the request sent, where it sent any, with
-#   context_side  1 when the request was a subagent's
+# off is _off_timeline's, a turn _is_user_turn's, lineage _line_tree's, class
+# _classify_stamp's and asks the reasons (_ask_reason) of line_asks' asks.
+# Every assistant record reports a model request; a <synthetic> filler is not
+# the session's own model.
 proc ::harness::claude::cost_line {line statevar} {
     upvar 1 $statevar st
     if {[_off_timeline $line]} { return {off 1} }
@@ -399,8 +370,7 @@ proc ::harness::claude::cost_line {line statevar} {
     return $out
 }
 
-# The line as a list of records in logman's model: one parsed record, or none
-# for a line that does not parse.
+# One record (_parse_line), or none for a line that does not parse.
 proc ::harness::claude::records {line statevar} {
     upvar 1 $statevar st
     set d [_parse_line $line [dict get $st subagent]]
@@ -461,26 +431,217 @@ proc ::harness::claude::_is_subagent_path {path} {
     return [expr {[file tail [file dirname $path]] eq "subagents"}]
 }
 
-# Parse one JSONL line into a Tcl dict. Returns "" on parse failure. A
-# queued_command attachment, a prompt the model received mid-turn, parses as
-# the queued user record it stands for, so every reader draws it as one.
+# One JSONL line as a record in logman's form, "" when it does not parse. A
+# queued_command attachment, a prompt the model received mid-turn, becomes the
+# queued user record it stands for, so every reader draws it as one.
 #
 # isSidechain marks a subagent's records where a parent file holds them
 # among its own, and the turn-start, dialogue and branch gates skip marked
 # records. A subagent's own file has every record marked, the whole file being
 # that subagent's conversation; with subagent true its records come back
 # unmarked, so they read as the file's own turns.
+#
+# The stamps come of Claude Code's own fields: _hidden of isCompactSummary and
+# isVisibleInTranscriptOnly, _error of isApiErrorMessage, _final of the API's
+# stop_reason, _compact of a compact_boundary system record; the turn, prompt,
+# command and notice stamps are _stamp_user's and _stamp_said's. A compaction
+# boundary's null parentUuid takes the logicalParentUuid it continues from.
 proc ::harness::claude::_parse_line {line {subagent 0}} {
     if {[catch {::json::json2dict $line} d]} { return "" }
     if {$subagent} {
         dict unset d isSidechain
     }
-    if {[dict getdef $d type ""] eq "attachment"
-            && [dict getdef $d attachment type ""] eq "queued_command"} {
+    dict unset d toolUseResult
+    set type [dict getdef $d type ""]
+    if {$type eq "attachment" && [dict getdef $d attachment type ""] eq "queued_command"} {
         set d [dict replace $d type user promptSource queued message \
             [dict create role user content [dict getdef $d attachment prompt ""]]]
+        set type user
+    }
+    if {[dict getdef $d parentUuid ""] in {"" null} && [dict exists $d logicalParentUuid]} {
+        dict set d parentUuid [dict get $d logicalParentUuid]
+    }
+    if {[dict getdef $d isCompactSummary 0] || [dict getdef $d isVisibleInTranscriptOnly 0]} {
+        dict set d _hidden 1
+    }
+    if {[dict getdef $d isApiErrorMessage 0]} { dict set d _error 1 }
+    switch -- $type {
+        user {
+            set d [_stamp_user $d]
+            set d [_stamp_said $d $line]
+        }
+        system {
+            dict set d message [dict create role system content [dict getdef $d content ""]]
+            dict unset d content
+            if {[dict getdef $d subtype ""] eq "compact_boundary"} { dict set d _compact 1 }
+            set d [_stamp_said $d $line]
+        }
+        assistant {
+            if {![dict exists $d message]} { return $d }
+            set msg [dict get $d message]
+            set sr [dict getdef $msg stop_reason ""]
+            if {$sr ni {"" null}} {
+                dict set d _final [expr {$sr in {end_turn stop_sequence}}]
+            }
+            if {[dict getdef $msg model ""] eq "<synthetic>"} { dict unset msg model }
+            set c [dict getdef $msg content ""]
+            if {[string first {"tool_use"} $line] >= 0 && ![::logman::is_string_content $c]} {
+                dict set msg content [lmap blk $c {
+                    expr {[dict getdef $blk type ""] eq "tool_use" ? [_tool_use $blk] : $blk}
+                }]
+            }
+            dict set d message $msg
+        }
     }
     return $d
+}
+
+# A user record's _turn and _prompt. A turn opens on a prompt the user wrote;
+# promptSource, where Claude Code writes it, says so, and an older file is read
+# by shape, everything Claude Code wrote in a prompt's shape ruled out. _prompt
+# is every prompt of the user's, a queued one too, and holds the text a slash
+# command's wrapper stands for ("" where the record's own text is the prompt).
+proc ::harness::claude::_stamp_user {d} {
+    if {![dict exists $d message content]} { return $d }
+    set c [dict get $d message content]
+    set str [::logman::is_string_content $c]
+    set result [expr {!$str && [dict getdef [lindex $c 0] type ""] eq "tool_result"}]
+    set meta [dict getdef $d isMeta 0]
+    set side [dict getdef $d isSidechain 0]
+    set cut [dict exists $d interruptedMessageId]
+    set first [expr {$str ? "" : [dict getdef [lindex $c 0] type ""]}]
+    if {[dict exists $d promptSource]} {
+        set turn [expr {[dict get $d promptSource] in {typed suggestion_accepted}}]
+    } elseif {$result || $meta || [dict getdef $d isCompactSummary 0] || $side || $cut} {
+        set turn 0
+    } else {
+        # interruptedMessageId marks most interruptions, but Claude Code omits
+        # it on a stable minority right across 2.1.x, and the marker then wears
+        # a typed prompt's shape (one text block). Its body is a fixed literal.
+        set head [expr {$str ? $c : [dict getdef [lindex $c 0] text ""]}]
+        if {[string first {[Request interrupted by user} $head] == 0} {
+            set turn 0
+        } elseif {$str} {
+            set turn [expr {![regexp {^<(?:command-name|local-command-stdout|local-command-caveat|task-notification|bash-stdout|bash-stderr)>} $c]}]
+        } else {
+            set turn [expr {$first in {text image}}]
+        }
+    }
+    if {$turn} { dict set d _turn 1 }
+    if {$result || $meta || [dict exists $d _hidden] || $side || $cut} { return $d }
+    if {$str} {
+        if {![regexp {^<(?:local-command-stdout|local-command-caveat|task-notification)>} $c]} {
+            dict set d _prompt [_command_text $c]
+        }
+    } elseif {$first in {text image}} {
+        dict set d _prompt ""
+    }
+    return $d
+}
+
+# A user or system record's _cmd, _cmd_out and _notice, the readings of what
+# Claude Code wrote into the conversation. Its text is read only where the
+# line holds a tag or flag that one of them needs.
+proc ::harness::claude::_stamp_said {d line} {
+    if {[dict exists $d refusedMessageId]} {
+        dict set d _notice "stopped by safeguards"
+    }
+    set summary [dict getdef $d isCompactSummary 0]
+    set scheduled [dict exists $d scheduledTaskId]
+    set meta [dict getdef $d isMeta 0]
+    if {!($summary || $scheduled || $meta
+            || [string first <command- $line] >= 0
+            || [string first <local-command-stdout> $line] >= 0
+            || [string first <task-notification> $line] >= 0
+            || [string first <cross-session-message $line] >= 0)} {
+        return $d
+    }
+    set text [::logman::extract_text $d]
+    if {[string match <command-* $text] && [set cmd [_command_text $text]] ne ""} {
+        dict set d _cmd $cmd
+    } elseif {[regexp {^<local-command-stdout>(.*?)(</local-command-stdout>|$)} $text -> out]} {
+        dict set d _cmd_out $out
+    }
+    if {[dict exists $d _notice]} { return $d }
+    set n "[string length $text] chars"
+    if {$summary} {
+        set note "compact summary · $n"
+    } elseif {$scheduled} {
+        set note "scheduled task · [::logman::excerpt $text]"
+    } elseif {[string match <task-notification>* $text]} {
+        set what "task notification"
+        regexp {<summary>(.*?)</summary>} $text -> what
+        set note "[expr {[string match *<status>completed</status>* $text] ? "✓" : "✗"}] [::logman::excerpt $what]"
+    } elseif {[regexp {<cross-session-message[^>]*from-name="([^"]*)"[^>]*>(.*)} $text -> who body]} {
+        set note "message from $who · [::logman::excerpt $body]"
+    } elseif {!$meta} {
+        return $d
+    } elseif {[string match <local-command-caveat>* $text]} {
+        set note ""
+    } elseif {[regexp {^([A-Za-z]+) hook feedback:} $text -> event]
+            || ([string match <system-reminder>* $text]
+                && [regexp {([A-Za-z]+) hook additional context} $text -> event])} {
+        set note "hook $event · $n"
+    } elseif {[string match <system-reminder>* $text]} {
+        set note "reminder · $n"
+    } elseif {[regexp {^Base directory for this skill: (\S+)} $text -> dir]} {
+        set note "skill [file tail $dir] · $n"
+    } else {
+        return $d
+    }
+    dict set d _notice $note
+    return $d
+}
+
+# The text a slash-command invocation stands for: the command name and its
+# arguments, with the <command-message>/<command-name>/<command-args> wrapper
+# Claude Code writes stripped off. The command-name carries the leading slash
+# (/compact, /magazines:otter-ai); the short <command-message> label is a
+# fallback for a record that lacks the name. "" when the content holds no
+# command tags.
+proc ::harness::claude::_command_text {content} {
+    if {![regexp {<command-name>(.*?)</command-name>} $content -> name]} {
+        if {![regexp {<command-message>(.*?)</command-message>} $content -> name]} {
+            return ""
+        }
+    }
+    set args ""
+    regexp {<command-args>(.*?)</command-args>} $content -> args
+    return [string trim "[string trim $name] [string trim $args]"]
+}
+
+# A tool_use block with the paths it touches and its input keys in display
+# order: the identifying argument first, the rest as written.
+proc ::harness::claude::_tool_use {blk} {
+    set input [dict getdef $blk input {}]
+    if {[catch {dict size $input}]} {
+        dict set blk paths {}
+        return $blk
+    }
+    set paths {}
+    if {[dict exists $input file_path]} {
+        lappend paths [dict get $input file_path]
+    } elseif {[dict exists $input notebook_path]} {
+        lappend paths [dict get $input notebook_path]
+    }
+    dict set blk paths $paths
+    switch -- [dict getdef $blk name ""] {
+        Bash        { set lead {command} }
+        Read        { set lead {file_path} }
+        Edit        { set lead {file_path old_string new_string} }
+        Write       { set lead {file_path content} }
+        Grep - Glob { set lead {pattern path} }
+        Task - Agent { set lead {subagent_type prompt} }
+        TaskCreate  { set lead {subject description} }
+        TaskUpdate  { set lead {taskId status} }
+        default     { return $blk }
+    }
+    set ordered [dict create]
+    foreach k $lead {
+        if {[dict exists $input $k]} { dict set ordered $k [dict get $input $k] }
+    }
+    dict set blk input [dict merge $ordered $input]
+    return $blk
 }
 
 # A prompt line's text, string content captured with escaped pairs kept

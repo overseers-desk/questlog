@@ -51,15 +51,14 @@ namespace eval ::questlog::harness {
     #                   the session's first, name (one given to the session)
     #                   and title (one the harness generated)
     #   tail_line       what the line says of where the session ended up: any
-    #                   of name, title, prompt and reply, the last of each
-    #                   being the session's
-    #   cost_line       what the line adds to the cost and time facts: off 1
-    #                   for a line outside the timeline, else any of
-    #                   assistant, turn, lineage {id parent sidechain}, ts and
-    #                   class (machine, human or neutral), asks {reason ...},
-    #                   and for a model request request, model, own_model,
-    #                   tokens {in out cw cr cw_1h}, day, context, context_side
-    #   records         the line as a list of records in logman's model
+    #                   of name, title, prompt (one the user wrote) and reply
+    #                   (the assistant's answer to it), the last of each being
+    #                   the session's; a prompt line also carries reply "", its
+    #                   reply not yet written
+    #   cost_line       what the line adds to the cost and time facts, as
+    #                   tallyman's header states them
+    #   records         the line as a list of records in the form logman's
+    #                   header states
     #   line_asks       the permission asks the line records, one dict per
     #                   call: {id answer by scope reason detail}
     #   resume          {argv dir}: the command that resumes session id in a

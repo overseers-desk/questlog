@@ -27,7 +27,7 @@ package require logman
 
 namespace eval ::questlog::match {
     variable Caps [dict create]
-    namespace export clean_text snippet_window format_tool_use \
+    namespace export clean_text snippet_window \
         clean_preview scan_file leaf_record_hit \
         leaf_name_hit eval_tree btype_in_regions
 }
@@ -133,33 +133,6 @@ proc ::questlog::match::window_at {s a b lead trail} {
     if {$start > 0}        { set win "…$win" }
     if {$end < $len - 1}   { set win "$win…" }
     return $win
-}
-
-# Render a tool_use block as "Name(key=value, ...)", capped for the timeline:
-# logman::format_tool_use_full's capped twin, differing only in truncation.
-proc ::questlog::match::format_tool_use {name input} {
-    if {[catch {dict size $input}]} { return "${name}()" }
-    set keys [dict keys $input]
-    if {[llength $keys] == 0} { return "${name}()" }
-    set ordered [::logman::order_tool_keys $name $keys]
-    set parts [list]
-    foreach k $ordered {
-        set v [dict get $input $k]
-        # Tcl's value duck-typing means a parsed JSON string and a
-        # parsed JSON object are indistinguishable here; treat every
-        # value as a display string. Whitespace-collapse and cap.
-        set v [regsub -all {[\s]+} $v " "]
-        # Paths render whole; only bulky fields are capped.
-        set pcap [::questlog::match::cap tool_param_cap]
-        if {$k ni {file_path notebook_path} && [string length $v] > $pcap} {
-            set v "[string range $v 0 [expr {$pcap - 1}]]…"
-        }
-        lappend parts "${k}=${v}"
-    }
-    set s "${name}([join $parts {, }])"
-    set rcap [::questlog::match::cap tool_render_cap]
-    if {[string length $s] > $rcap} { set s "[string range $s 0 [expr {$rcap - 1}]]…" }
-    return $s
 }
 
 # op_toolset op - the tool names a file `op` matches. `wrote` is the created-

@@ -37,7 +37,7 @@ proc ::questlog::ui::rarity_round_robin {term_positions} {
 # Rendering the whole file before scrolling is what keeps the view still, so
 # it never grows or jumps under the reader. Renders one jsonl as a flat
 # sequence of turns broken into sections by:
-#   primary:   compact_boundary records.
+#   primary:   compaction boundaries.
 #   secondary: idle gaps over the -idle_gap threshold (minutes).
 # Within a turn, the reply (the answer after the work) is set as a column:
 # a serif on a cream ground, so the eye lands there.
@@ -51,7 +51,7 @@ oo::class create ::questlog::ui::Viewer {
     variable Empty            ;# centered empty-state frame, shown until first load
     variable Shown            ;# 0 until the first session replaces the empty state
     variable Path
-    variable Records          ;# decoded records awaiting the Tools index, which lets them go (index_tool_calls); toolUseResult, which nothing reads, is dropped at decode
+    variable Records          ;# decoded records awaiting the Tools index, which lets them go (index_tool_calls)
     variable Sections        ;# list of dicts: {kind label start_idx end_idx}
     variable Text             ;# the text widget
     variable Sb               ;# the transcript's scrollbar (alias, like Text)
@@ -1048,7 +1048,6 @@ oo::class create ::questlog::ui::Viewer {
                 continue
             }
             foreach rec $recs {
-                dict unset rec toolUseResult
                 dict set rec _line $lineno
                 lappend Records $rec
             }
@@ -1164,7 +1163,6 @@ oo::class create ::questlog::ui::Viewer {
             if {$lineno <= $LoadedLines} continue
             if {$line eq ""} continue
             foreach rec [$records $line st] {
-                dict unset rec toolUseResult
                 dict set rec _line $lineno
                 lappend recs $rec
             }
