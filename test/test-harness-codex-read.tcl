@@ -3,12 +3,6 @@
 # reader, over a store this test writes under a sandbox $HOME with invented
 # content: one thread holding each kind of record Codex writes, the thread of
 # its review subagent, and a thread in a format the module does not know.
-# Checked: the records each line becomes and the session viewer's record list;
-# `show` in both modes and the markdown export; a search by keyword in a
-# prompt, a reply and a tool's output, by regex and by tool, in the gated
-# pass and the combined one; a hit on the second record of a line, which
-# jumps there in the viewer and centres its context window; the viewer
-# following new lines; and the note a file whose lines yield nothing gets.
 #
 # Runs under wish (it builds a Viewer); run-audit routes it to wish9.0 on the
 # private Xvfb. Standalone: DISPLAY=:95 wish9.0 test/test-harness-codex-read.tcl

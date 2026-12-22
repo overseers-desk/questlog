@@ -13,7 +13,9 @@
 # files, each with a rollout id of its own: the first's is the thread's id,
 # and undoing turns begins a new file, rollout-<time>-<thread>_<rollout>.jsonl,
 # which copies nothing of the old one and never changes it. Both ids are
-# UUIDv7, so of two ids the later-made sorts last.
+# UUIDv7, so of two ids the later-made sorts last. The thread's head is its
+# file with the newest rollout id, the one file of it Codex still writes to;
+# the head stands for the thread.
 #
 # Lineage. A file's opening record may name, under history_base, a rollout id
 # (in a field called thread_id), end_ordinal_exclusive and end_byte_offset: the
@@ -22,8 +24,9 @@
 # records continue from the last of them. A rewind's base is in its own thread
 # and a fork's in the thread it was forked from; a rewind to before the first
 # turn writes a file with no base, which replaces the whole history before it.
-# So a file hangs from its base, or from the thread's beginning if it has none,
-# and a part of an older file that no later file continues from is abandoned.
+# So a file continues from its base, or starts the thread afresh if it has
+# none, and a part of an older file that no later file continues from is
+# abandoned.
 # A rollout id is resolved to its file by name alone, in any date directory.
 #
 # Thread names live outside the files, in $CODEX_HOME/session_index.jsonl, one
@@ -67,22 +70,33 @@
 # line entry takes the line and the name of the caller's variable holding
 # that state; `open` reads the opening records into the state, so a reader
 # that passes over lines still knows the thread's directory and who started
-# it. `open` of a thread's later file reads the whole thread as one channel:
-# its files oldest first, each whole, and before them the part of another
-# thread's file that a fork's lineage names, no more; a later rewind only adds
-# lines at the end. Given a thread's first file, it reads that file and what
-# it inherits, since a later file is found only by searching the whole store.
+# it. `open` of a thread's head, or of any file after its first, reads the
+# whole thread as one channel: its files oldest first, each whole, and before
+# them the part of another thread's file that a fork's lineage names, no
+# more; a later rewind only adds lines at the end. Given a thread's first
+# file, it reads that file and what it inherits, since a later file is found
+# only by searching the whole store.
 # A compressed file is read through `zstd -dc`; without zstd it reads as no
 # lines. A channel over several files, or over a compressed one, cannot seek.
 #
-# Every record, and every line for cost_line, carries an id, <rollout>:<ordinal>
-# and .<k> for a line's k-th record after its first, and the id of the one it
-# follows in its file. A file's first follows the last record before its
-# base's end, or the thread's id, which no record has, when it has no base, so
-# logman's branch rule folds an abandoned part as it folds any rewind; records
-# chains its own records, cost_line every line. Lines a fork inherited are
-# read and shown but count for nothing: row_line and cost_line give them no
-# turn, time or prompt, and the row's directory and origin are the thread's own.
+# Ids. A line's id is <rollout>:<ordinal>, its file's rollout id and the
+# line's ordinal; a line's first record has the line's id, and its k-th after
+# that one <rollout>:<ordinal>.<k>. records gives each record its id (uuid) and
+# the id of the record it follows (parentUuid); cost_line gives each line its
+# id and the id of the line it follows (lineage). Records and lines are
+# numbered apart, and within a file each follows the one before it of its own
+# kind. A file's first record or line follows:
+#   - with a base in its own thread (a rewind), the last record or line of
+#     the base's file before the base's end_ordinal_exclusive;
+#   - with a base in another thread (a fork), the same, in the part of that
+#     thread's file the stream reads;
+#   - with no base, the thread's id, which no record or line has, so every
+#     file that starts the thread afresh follows the same id.
+# So the two kinds agree on where each file joins the thread, and logman's
+# branch rule folds an abandoned part as it folds any rewind. Lines a fork
+# inherited are read and shown but count for nothing: row_line and cost_line
+# give them no turn, time or prompt, and the row's directory and origin are
+# the thread's own.
 #
 # row_line and tail_line answer what questlog's harness
 # interface (lib/harness.tcl) asks, cost_line what tallyman's header states,
@@ -208,21 +222,42 @@ proc ::harness::codex::titles {} {
 
 # {chan state}: the thread at path open for one read, at its start (see
 # Reading in the header), and the state its line entries carry through that
-# read. The state holds, from the opening record of the thread's own first
-# file, its directory (cwd), whether Codex started it (own) and its origin;
-# and the stream's files in order, each as {rollout inherited base first}:
-# base {rollout end} or {}, first its opening line, by which a line entry
-# knows a file has begun.
+# read. Every key of the state:
+#   cwd own origin   from the opening record of the thread's own first file:
+#                    its directory, 1 iff Codex started the thread, and
+#                    interactive or headless
+#   files            the stream's files in order, each {rollout inherited
+#                    base first}: inherited 1 for a file of another thread
+#                    that a fork reads part of, base {rollout ordinal} as its
+#                    history_base names them or {}, first its opening line
+#   fileno           the index in files of the file the read is in
+#   rollout inherited  that file's, from files
+#   next             the opening line of the next file holding a line, ""
+#                    at the last; a line equal to it begins that file
+#   thread           the thread's id, which a file with no base follows
+#   joins            rollout -> the ordinals at which a later file continues
+#                    from that rollout's file (its base's end_ordinal_exclusive)
+#   joined           {kind rollout ordinal} -> the id a file continuing from
+#                    there follows, kind being last_line or last_record; set
+#                    when the read reaches that ordinal, or the end of that
+#                    rollout's file
+#   last_line        the id of the last line cost_line numbered
+#   last_record      the id of the last record records numbered
+#   trigger opened   the trigger of the turn running, and 1 once a prompt
+#                    opened it
+#   model            the model of the last turn_context
+#   replied          1 once tail_line saw the prompt's final answer
+#   need_*           1 until row_line has given origin, cwd, ts or prompt
 proc ::harness::codex::open {path} {
     set files [_lineage $path]
     set st [dict create need_origin 1 need_cwd 1 need_ts 1 need_prompt 1 \
         trigger "" replied 0 cwd "" own 0 origin interactive opened 0 model "" \
-        root [session_id $path] hung {} cuts {}]
+        thread [session_id $path] joined {} joins {}]
     set mine ""
     foreach f $files {
         lassign $f - - inherited - base first
         if {$mine eq "" && !$inherited} { set mine $first }
-        if {[llength $base]} { dict lappend st cuts {*}$base }
+        if {[llength $base]} { dict lappend st joins {*}$base }
     }
     if {[regexp {"type":\s*"session_meta"} [string range $mine 0 199]]} {
         set cwd ""
@@ -245,9 +280,10 @@ proc ::harness::codex::open {path} {
 }
 
 # The files a read of path takes, in stream order, each {path rollout
-# inherited cut base first}: cut the bytes read of an inherited file, -1 for
-# all of it, base as the state holds it, first the opening line. A file
-# named otherwise, or outside the store, is read alone.
+# inherited length base first}: length the bytes read of an inherited file,
+# its base's end_byte_offset, -1 for the whole file; base as the state holds
+# it; first the opening line. A file named otherwise, or outside the store, is
+# read alone.
 proc ::harness::codex::_lineage {path} {
     set n [_name $path]
     set root [root]
@@ -284,8 +320,8 @@ proc ::harness::codex::_lineage {path} {
         lappend todo $br
     }
     return [lmap r [lsort [dict keys $got]] {
-        lassign [dict get $got $r] p inh cut base first
-        list $p $r $inh $cut [lrange $base 0 1] $first
+        lassign [dict get $got $r] p inh length base first
+        list $p $r $inh $length [lrange $base 0 1] $first
     }]
 }
 
@@ -351,12 +387,13 @@ proc ::harness::codex::_chan {path {raw 0}} {
 
 # The handler of a channel reading several files in turn, a newline put
 # between two where the first does not end in one. Each file is opened when
-# the read reaches it; cuts gives, per file, the bytes read of it, -1 for all.
+# the read reaches it; lengths gives, per file, the bytes read of it, -1 for
+# all.
 oo::class create ::harness::codex::Stream {
-    variable Paths Cuts Fh Left Last
-    constructor {paths cuts} {
+    variable Paths Lengths Fh Left Last
+    constructor {paths lengths} {
         set Paths $paths
-        set Cuts $cuts
+        set Lengths $lengths
         set Fh ""
         set Last "\n"
     }
@@ -371,7 +408,7 @@ oo::class create ::harness::codex::Stream {
             if {$Fh eq ""} {
                 if {![llength $Paths]} { return "" }
                 set Paths [lassign $Paths p]
-                set Cuts [lassign $Cuts Left]
+                set Lengths [lassign $Lengths Left]
                 if {[catch {::harness::codex::_chan $p 1} Fh]} {
                     set Fh ""
                     continue
@@ -394,23 +431,23 @@ oo::class create ::harness::codex::Stream {
     }
 }
 
-# Note a line passing in the read in statevar: where it is the opening line of
-# a later file of the stream, that file begins, and the cuts of the file that
-# ended, past the last line it held, are placed at its last id. Several
-# entries may be handed the same line; the first moves.
+# Note a line passing in the read in statevar: where it is next (see open),
+# the file it opens begins, and each join ordinal of the file just ended that
+# the read never reached is recorded with that file's last ids. Several
+# entries may be handed the same line; only the first call acts.
 proc ::harness::codex::_at {line statevar} {
     upvar 1 $statevar st
     if {$line eq "" || $line ne [dict get $st next]} return
-    foreach key {prev prec} { _cross "" $key st }
+    foreach kind {last_line last_record} { _note_joins "" $kind st }
     set files [dict get $st files]
     set i [dict get $st fileno]
     while {[lindex $files [incr i] 3] ne $line} {}
     _begin $i st
 }
 
-# Begin the stream's i-th file in the read in statevar: its first id follows
-# the last id before its base's end, or the thread's root. A file that holds
-# no line is passed over.
+# Begin the stream's i-th file in the read in statevar, setting the ids its
+# first line and first record follow (see Ids in the header). A file that
+# holds no line is passed over.
 proc ::harness::codex::_begin {i statevar} {
     upvar 1 $statevar st
     set files [dict get $st files]
@@ -424,34 +461,34 @@ proc ::harness::codex::_begin {i statevar} {
     }
     set st [dict replace $st fileno $i rollout $rollout inherited $inherited \
         next $next trigger "" opened 0]
-    foreach key {prev prec} {
-        dict set st $key [dict getdef [dict get $st hung] [list $key {*}$base] \
-            [dict get $st root]]
+    foreach kind {last_line last_record} {
+        dict set st $kind [dict getdef [dict get $st joined] [list $kind {*}$base] \
+            [dict get $st thread]]
     }
 }
 
-# The id of the line of ordinal ord in the read in statevar, or its k-th
-# record's, and the id it follows, {id parent}; key names the chain (prev for
-# lines, prec for records). A cut of the current file that ord reaches is
-# placed at the chain's last id first.
-proc ::harness::codex::_id {ord k key statevar} {
+# {id follows} for the line of ordinal ord in the read in statevar (kind
+# last_line), or for its k-th record (kind last_record), the line or record
+# before it of that kind being the one it follows.
+proc ::harness::codex::_id {ord k kind statevar} {
     upvar 1 $statevar st
-    _cross $ord $key st
+    _note_joins $ord $kind st
     set id [dict get $st rollout]:$ord[expr {$k ? ".$k" : ""}]
-    set out [list $id [dict get $st $key]]
-    dict set st $key $id
+    set out [list $id [dict get $st $kind]]
+    dict set st $kind $id
     return $out
 }
 
-# Place, at the chain's last id, each cut of the current file that ord ("" for
-# the file's end) has reached and that is not placed yet.
-proc ::harness::codex::_cross {ord key statevar} {
+# Record in joined, for each join ordinal of the current file that ord has
+# reached (any, for ord "", the file's end) and that is not yet recorded, the
+# id of kind that came last before it.
+proc ::harness::codex::_note_joins {ord kind statevar} {
     upvar 1 $statevar st
     set r [dict get $st rollout]
-    foreach e [dict getdef [dict get $st cuts] $r {}] {
-        set at [list $key $r $e]
-        if {($ord eq "" || $ord >= $e) && ![dict exists $st hung $at]} {
-            dict set st hung $at [dict get $st $key]
+    foreach e [dict getdef [dict get $st joins] $r {}] {
+        set at [list $kind $r $e]
+        if {($ord eq "" || $ord >= $e) && ![dict exists $st joined $at]} {
+            dict set st joined $at [dict get $st $kind]
         }
     }
 }
@@ -573,7 +610,7 @@ proc ::harness::codex::cost_line {line statevar} {
     set out {}
     _track $line st
     if {[regexp {"ordinal":\s*(\d+)} [string range $line 0 99] -> ord]} {
-        dict set out lineage [list {*}[_id $ord 0 prev st] 0]
+        dict set out lineage [list {*}[_id $ord 0 last_line st] 0]
     }
     if {[dict get $st inherited]} { return $out }
     set item [_item $line]
@@ -599,7 +636,7 @@ proc ::harness::codex::cost_line {line statevar} {
 }
 
 # The line's records (see Records in the header), each with its uuid and
-# parentUuid (see Reading).
+# parentUuid (see Ids).
 proc ::harness::codex::records {line statevar} {
     upvar 1 $statevar st
     _at $line st
@@ -609,7 +646,7 @@ proc ::harness::codex::records {line statevar} {
     }
     set k -1
     return [lmap r $recs {
-        lassign [_id $ord [incr k] prec st] id parent
+        lassign [_id $ord [incr k] last_record st] id parent
         dict replace $r uuid $id parentUuid $parent
     }]
 }

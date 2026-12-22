@@ -1021,11 +1021,11 @@ proc ::logman::turn_at {rec at match {dialogue 0} {roles {}}} {
 # The reading-view turns immediately around a search hit, for grep-style context
 # (-A/-B/-C), in a session the harness reads at path. Returns an ordered list of
 # {line role text match} dicts, earliest first: up to `before` renderable
-# records above `hitline`, the hit's own record (match 1, shown in full), then
+# records above `hitaddr`, the hit's own record (match 1, shown in full), then
 # up to `after` renderable records below it. Blank, unparseable and empty-body
 # records are counted in the physical line number but not toward the
 # before/after tallies, so "3 before" is three visible messages, not three raw
-# lines. `hitline` is the hit record's address as scan_file gave it, and each
+# lines. `hitaddr` is the hit record's address as scan_file gave it, and each
 # turn's line is its record's address. Built from the same
 # record_role_label/extract_text primitives as the whole-session export, so a
 # windowed turn reads as it does in `questlog show`. Empty list if the file
@@ -1036,11 +1036,11 @@ proc ::logman::turn_at {rec at match {dialogue 0} {roles {}}} {
 # roles rides on to dialogue_body: one side of the conversation alone, or both
 # for the empty list. The hit's own record is the window's centre and is emitted
 # whatever roles says, so a window never comes back headless.
-proc ::logman::context_window {harness path hitline before after {dialogue 0} {roles {}}} {
+proc ::logman::context_window {harness path hitaddr before after {dialogue 0} {roles {}}} {
     if {[catch {::harness::${harness}::open $path} opened]} { return [list] }
     lassign $opened fh st
     set records ::harness::${harness}::records
-    lassign [split $hitline .] hitline hitk
+    lassign [split $hitaddr .] hitline hitk
     if {$hitk eq ""} { set hitk 0 }
     set lineno 0
     set pre [list]

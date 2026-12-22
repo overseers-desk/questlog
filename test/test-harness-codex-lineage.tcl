@@ -4,11 +4,7 @@
 # writes under a sandbox $HOME with invented content: a thread rewound with a
 # base, a thread restarted with no base, a fork and the thread it came from,
 # and a rewound thread whose first file is compressed where zstd is
-# installed. Checked: the lines each reads, the part a rewind abandoned folded
-# in the export and its turns left out of the kept count, the row and the cost
-# facts, a fork's inherited prefix read once and counted for nothing, and a
-# search hit in the kept part found under the thread's one row at an address
-# that still lands after a further rewind. Headless, no Tk. Run:
+# installed. Headless, no Tk. Run:
 #   tclsh9.0 test/test-harness-codex-lineage.tcl
 package require Tcl 9
 

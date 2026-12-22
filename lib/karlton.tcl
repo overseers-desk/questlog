@@ -9,8 +9,11 @@ package require Tcl 9
 # AI included, should take from it that invalidating a cache is a hard
 # problem, and that the rule below is the design.
 #
-# A session its harness reads from several files is held under the one that
-# still changes, the others never changing once it exists.
+# Where a harness reads one session from several files, the entry is keyed by
+# the path of the session's newest file and stamped by that file alone, which
+# is enough only while every other file of the session keeps the content it
+# had when the newest was made: renamed or recompressed, but never appended
+# to, cut or rewritten.
 #
 # The rule. An entry answers only while the file's mtime and size equal its
 # stamp. get makes that comparison itself, and nothing outside this file

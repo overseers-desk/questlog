@@ -75,8 +75,8 @@ namespace eval ::questlog::harness {
     #                   tallyman's header states them
     #   records         the line as a list of records in the form logman's
     #                   header states
-    #   cli_version     the version of the harness that wrote the session file
-    #                   opening with line, "" where the line names none
+    #   cli_version     the version of the agent CLI that wrote the session
+    #                   file opening with line, "" where the line names none
     #   line_asks       the permission asks the line records, one dict per
     #                   call: {id answer by scope reason detail}
     #   resume          {argv dir}: the command that resumes session id in a
