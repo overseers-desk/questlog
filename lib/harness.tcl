@@ -75,6 +75,8 @@ namespace eval ::questlog::harness {
     #                   tallyman's header states them
     #   records         the line as a list of records in the form logman's
     #                   header states
+    #   cli_version     the version of the harness that wrote the session file
+    #                   opening with line, "" where the line names none
     #   line_asks       the permission asks the line records, one dict per
     #                   call: {id answer by scope reason detail}
     #   resume          {argv dir}: the command that resumes session id in a
@@ -120,6 +122,7 @@ namespace eval ::questlog::harness {
         tail_line      {{line statevar}  1 {}}
         cost_line      {{line statevar}  1 {}}
         records        {{line statevar}  1 {}}
+        cli_version    {{line}           0 {return {}}}
         line_asks      {{line}           0 {return {}}}
         resume         {{id cwd fork}        0 {return {}}}
         oneshot        {{id cwd prompt mode} 0 {return {}}}

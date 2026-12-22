@@ -62,7 +62,7 @@ oo::class create ::showman::Showman {
     variable Records          ;# parsed records rendered, in document order
     variable Pending          ;# a trailing turn start held back from the last append batch
     variable LineMap          ;# dict: record _line -> text index of its label line
-    variable NextLine         ;# highest _line seen; numbers records that carry none
+    variable NextLine         ;# highest line a _line names; numbers records that carry none
     variable RenderTs         ;# trailing render state: epoch of the last content record
     variable RenderInSection  ;# trailing render state: 1 while a section header is open
     variable StreamSp         ;# savepoint of the live streamed message ("" between messages)
@@ -241,10 +241,12 @@ oo::class create ::showman::Showman {
 
     # Give a record its _line (the per-record key LineMap and the detail
     # tagging read): keep one it carries, else number it past the highest
-    # seen, so file-fed and synthesized records mix without colliding.
+    # line seen, so file-fed and synthesized records mix without colliding.
+    # A carried _line is an address (::logman::address), line.k for a later
+    # record of a line.
     method number_record {rec} {
         if {[dict exists $rec _line]} {
-            set l [dict get $rec _line]
+            set l [expr {int([dict get $rec _line])}]
             if {$l > $NextLine} { set NextLine $l }
             return $rec
         }

@@ -335,7 +335,8 @@ proc ::questlog::match::leaf_name_hit {leaf names nocase} {
 #           session, across files), so it is not set here.
 #   matches list of matchcore dicts {harness path lineoff ts cwd asked btype
 #           content folder is_child parent_path parent_uuid agent_id} in line order,
-#           non-empty only when the clause tree is satisfied. ts and cwd are the
+#           non-empty only when the clause tree is satisfied. lineoff is the
+#           hit record's address (::logman::address), ts and cwd are the
 #           hit's own record's; asked is the harness's line_asks answer for
 #           a hit an asked leaf found, empty otherwise.
 #
@@ -691,7 +692,9 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                     }
                 }
                 set retire 0
+                set k -1
                 foreach rec [expr {$candidate ? [$records $line st] : {}}] {
+                    set at [::logman::address $lineno [incr k]]
                     # Each leaf is session-satisfied once any record matches it in
                     # its regions; buffer the snippets only of positively-used
                     # leaves, so a negated leaf's incidental matches never pollute
@@ -704,7 +707,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                         set lr [::questlog::match::leaf_record_hit $leaf $rec $nocase]
                         foreach p [dict get $lr pending] {
                             lassign $p id content
-                            dict lappend pending $id [list $lid $lineno $content $rts $rcwd]
+                            dict lappend pending $id [list $lid $at $content $rts $rcwd]
                         }
                         if {![dict get $lr sat]} continue
                         if {![dict exists $settled $lid]} {
@@ -716,10 +719,10 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                         if {[dict get $leaf neg]} continue
                         foreach hit [dict get $lr hits] {
                             lassign $hit btype content
-                            set key "$lineno $btype $content"
+                            set key "$at $btype $content"
                             if {[dict exists $seen $key]} continue
                             dict set seen $key 1
-                            lappend buffer [list $lineno $btype $content $rts $rcwd {}]
+                            lappend buffer [list $at $btype $content $rts $rcwd {}]
                             set changed 1
                         }
                     }
@@ -881,9 +884,9 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
         }
     }
     # Body hits buffer in line order; a name hit anchors on an early title line, so
-    # order the buffer by physical line before it becomes the match list. lsort is
-    # stable, so equal-line body hits keep their block order.
-    set buffer [lsort -integer -index 0 $buffer]
+    # order the buffer by address before it becomes the match list. lsort is
+    # stable, so equal-address body hits keep their block order.
+    set buffer [lsort -real -index 0 $buffer]
 
     # The session qualifies when the boolean tree holds over the per-leaf
     # satisfaction, each leaf's raw sat XORed with its neg. A satisfied tree with

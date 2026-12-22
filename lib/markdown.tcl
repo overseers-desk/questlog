@@ -30,10 +30,10 @@ namespace eval ::questlog::markdown {
 # record by type, and emits a role heading plus the text body. Returns "" for a
 # file that cannot be opened.
 #
-# With anchors true, each turn's heading carries its 1-based jsonl record number
-# (the physical line, the same index the viewer's LineMap and the search --json
-# "line" field use), so the headless `questlog show` output can be cited and a
-# reader can jump back to a record. The GUI copy/export-markdown actions leave
+# With anchors true, each turn's heading carries its record's address
+# (::logman::address, the physical line or line.k, the same key the viewer's
+# LineMap and the search --json "line" field use), so the headless `questlog
+# show` output can be cited and a reader can jump back to a record. The GUI copy/export-markdown actions leave
 # anchors off, so their output stays clean.
 #
 # With dialogue true the export drops to the human<->AI conversation
@@ -62,8 +62,9 @@ proc ::questlog::markdown::export_session {harness path {anchors 0} {dialogue 0}
     while {[chan gets $fh line] >= 0} {
         incr lineno
         if {$line eq ""} continue
+        set k -1
         foreach rec [$records $line st] {
-            dict set rec _line $lineno
+            dict set rec _line [::logman::address $lineno [incr k]]
             lappend recs $rec
         }
     }

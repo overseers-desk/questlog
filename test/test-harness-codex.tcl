@@ -6,8 +6,8 @@
 # left it two files, and a compressed thread where zstd is installed. Each is
 # one row with its id, name, directory, origin, turn count and previews; a
 # Claude Code session run in the same directory shares the thread's folder
-# object in --json; `show` finds a thread by id and says it cannot be read; and
-# without zstd a compressed thread is still listed. Headless, no Tk. Run:
+# object in --json; `show` finds a thread by id and prints its newest file;
+# and without zstd a compressed thread is still listed. Headless, no Tk. Run:
 #   tclsh9.0 test/test-harness-codex.tcl
 package require Tcl 9
 
@@ -238,8 +238,8 @@ foreach f $doc { foreach s [dict get $f sessions] { if {[dict get $s harness] eq
 check "five threads in all" $n 5
 
 set code [catch {exec [info nameofexecutable] $QL show $REWOUND} msg]
-check "show finds a thread by id and says it cannot be read" \
-    [list $code [string match "*cannot read this Codex session*$second*" $msg]] {1 1}
+check "show finds a thread by id and prints its newest file" \
+    [list $code [string match "*second try*second answer*" $msg] [string match "*first try*" $msg]] {0 1 0}
 
 ::questlog::path::_real_file delete -force $SAND
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]

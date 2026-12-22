@@ -26,7 +26,7 @@ proc ::questlog::cli::main::escape_json {str} {
 proc ::questlog::cli::main::format_window {turns} {
     set parts [list]
     foreach t $turns {
-        lappend parts [format {{"line":%d,"role":"%s","text":"%s","match":%s}} \
+        lappend parts [format {{"line":%s,"role":"%s","text":"%s","match":%s}} \
             [dict get $t line] \
             [escape_json [dict get $t role]] \
             [escape_json [dict get $t text]] \
@@ -42,7 +42,7 @@ proc ::questlog::cli::main::format_window {turns} {
 proc ::questlog::cli::main::format_matches {matches} {
     set parts [list]
     foreach m $matches {
-        set fields [format {"line":%d,"type":"%s","ts":"%s","cwd":"%s","content":"%s"} \
+        set fields [format {"line":%s,"type":"%s","ts":"%s","cwd":"%s","content":"%s"} \
             [dict get $m line] \
             [escape_json [dict get $m type]] \
             [escape_json [dict get $m ts]] \
@@ -553,13 +553,16 @@ proc ::questlog::cli::main::show {argv} {
     if {$md eq "" && ![catch {::harness::${harness}::open $path} opened]} {
         lassign $opened fh st
         set readable 0
+        set first ""
         while {!$readable && [chan gets $fh line] >= 0} {
+            if {$first eq ""} { set first $line }
             if {$line ne "" && [llength [::harness::${harness}::records $line st]]} { set readable 1 }
         }
         close $fh
         if {!$readable} {
+            set v [::harness::${harness}::cli_version $first]
             puts stderr "questlog: cannot read this [::harness::${harness}::label] session:\
-                no line of it is a record questlog can read: $path"
+                no line of it is a record questlog can read[expr {$v eq "" ? "" : ", written by version $v"}]: $path"
             exit 1
         }
     }

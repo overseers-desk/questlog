@@ -48,9 +48,9 @@
 #   _cmd C       a local command's echo, C the command and its arguments
 #   _cmd_out O   a local command's output, O its text, which mark_commands
 #                pairs with the echo it hangs from
-# Any other key starting with an underscore is a reader's stamp (_line, and
-# those the marks below add); a key of the harness's own is carried and never
-# read.
+# Any other key starting with an underscore is a reader's stamp (_line, the
+# record's address, and those the marks below add); a key of the harness's own
+# is carried and never read.
 package require Tcl 9
 
 namespace eval ::logman {
@@ -61,7 +61,16 @@ namespace eval ::logman {
         kept_turns rolled_back last_assistant_text \
         record_parent mark_branches mark_turns mark_replies branch_phrase \
         record_role_label record_model notice mark_commands \
-        context_window transcript_step is_dialogue_prompt dialogue_body
+        context_window transcript_step is_dialogue_prompt dialogue_body \
+        address
+}
+
+# A record's address, which a reader keys it by and a search hit names: the
+# 1-based physical line of the file holding it for the first record the line
+# yields, and line.k for the k-th after that one, so a line of one record is
+# addressed by its line alone.
+proc ::logman::address {lineno k} {
+    return [expr {$k ? "$lineno.$k" : $lineno}]
 }
 
 # The speaker label a record shows in the reading view and the markdown
@@ -997,15 +1006,15 @@ proc ::logman::first_cwd {harness path} {
     return $cwd
 }
 
-# One {line role text match} turn dict for a record, or "" when it renders to
-# an empty body. An empty body is a record extract_text draws no text from,
+# One {line role text match} turn dict for the record at address at, or ""
+# when it renders to an empty body. An empty body is a record extract_text draws no text from,
 # which the reading-view export skips too, so it is not a context "message".
 # match is 0 for a neighbour; the hit's own record is built inline in
 # context_window with match 1.
-proc ::logman::turn_at {rec lineno match {dialogue 0} {roles {}}} {
+proc ::logman::turn_at {rec at match {dialogue 0} {roles {}}} {
     set body [expr {$dialogue ? [dialogue_body $rec $roles] : [extract_text $rec]}]
     if {$body eq ""} { return "" }
-    return [dict create line $lineno role [record_role_label $rec] \
+    return [dict create line $at role [record_role_label $rec] \
         text $body match $match]
 }
 
@@ -1016,8 +1025,8 @@ proc ::logman::turn_at {rec lineno match {dialogue 0} {roles {}}} {
 # up to `after` renderable records below it. Blank, unparseable and empty-body
 # records are counted in the physical line number but not toward the
 # before/after tallies, so "3 before" is three visible messages, not three raw
-# lines. `hitline` is the physical line (blanks counted) that scan_file
-# numbered, so it addresses the same record. Built from the same
+# lines. `hitline` is the hit record's address as scan_file gave it, and each
+# turn's line is its record's address. Built from the same
 # record_role_label/extract_text primitives as the whole-session export, so a
 # windowed turn reads as it does in `questlog show`. Empty list if the file
 # cannot be opened. With dialogue true each turn's body comes from
@@ -1031,39 +1040,38 @@ proc ::logman::context_window {harness path hitline before after {dialogue 0} {r
     if {[catch {::harness::${harness}::open $path} opened]} { return [list] }
     lassign $opened fh st
     set records ::harness::${harness}::records
+    lassign [split $hitline .] hitline hitk
+    if {$hitk eq ""} { set hitk 0 }
     set lineno 0
     set pre [list]
     set anchor ""
     set post [list]
     while {[chan gets $fh line] >= 0} {
         incr lineno
-        if {$lineno < $hitline} {
-            if {$before <= 0} continue
-            foreach rec [$records $line st] {
-                set turn [turn_at $rec $lineno 0 $dialogue $roles]
-                if {$turn eq ""} continue
+        if {$lineno < $hitline && $before <= 0} continue
+        set k -1
+        foreach rec [$records $line st] {
+            incr k
+            set at [address $lineno $k]
+            if {$lineno == $hitline && $k == $hitk} {
+                # The hit's own record is always emitted, in full, even if its
+                # body is unusual - it is the centre of the window. (In
+                # practice it has a body: it carried the matched block.)
+                set body [expr {$dialogue ? [dialogue_body $rec] : [extract_text $rec]}]
+                set anchor [dict create line $at \
+                    role [record_role_label $rec] text $body match 1]
+                continue
+            }
+            set turn [turn_at $rec $at 0 $dialogue $roles]
+            if {$turn eq ""} continue
+            if {$lineno < $hitline || ($lineno == $hitline && $k < $hitk)} {
                 lappend pre $turn
                 if {[llength $pre] > $before} { set pre [lrange $pre 1 end] }
-            }
-        } elseif {$lineno == $hitline} {
-            # The hit's own record is always emitted, in full, even if its body
-            # is unusual - it is the centre of the window. (In practice it has a
-            # body: it carried the matched block.)
-            set rec [lindex [$records $line st] 0]
-            if {$rec ne ""} {
-                set body [expr {$dialogue ? [dialogue_body $rec] : [extract_text $rec]}]
-                set anchor [dict create line $lineno \
-                    role [record_role_label $rec] text $body match 1]
-            }
-            if {$after <= 0} break
-        } else {
-            foreach rec [$records $line st] {
-                set turn [turn_at $rec $lineno 0 $dialogue $roles]
-                if {$turn eq ""} continue
+            } else {
                 lappend post $turn
             }
-            if {[llength $post] >= $after} break
         }
+        if {$lineno >= $hitline && [llength $post] >= $after} break
     }
     close $fh
     set out [list]

@@ -71,10 +71,10 @@ oo::class create ::questlog::ui::Viewer {
     variable FindCur          ;# 0-based hit last shown (-1 = none shown yet); the
                               ;# readout and the band highlight both read it, and
                               ;# find_next steps it (the sole find/step cursor)
-    variable LineMap          ;# dict: jsonl line offset (1-based) -> text index
+    variable LineMap          ;# dict: record address (::logman::address) -> text index
     variable Menu             ;# right-click context menu
     variable MenuTarget       ;# dict capturing the clicked target
-    variable Bodies           ;# dict: jsonl line -> raw body (for Copy message)
+    variable Bodies           ;# dict: record address -> raw body (for Copy message)
     variable TurnList         ;# listbox of per-turn rows (alias of BandDesc turns list)
     variable Kept             ;# turns the conversation kept: the head strip's Turns count
     variable MatchList        ;# listbox of per-match rows (alias of BandDesc matches list)
@@ -88,7 +88,7 @@ oo::class create ::questlog::ui::Viewer {
     variable QuoteIdx         ;# text index of each quote block, parallel to QuoteList rows
     variable QuoteBodies      ;# raw de-quoted text of each quote, parallel to QuoteIdx (for copy)
     variable CurTs            ;# ISO stamp of the record being rendered, read for a quote row
-    variable Roles            ;# dict: jsonl line -> uppercased role, for row colour
+    variable Roles            ;# dict: record address -> uppercased role, for row colour
     # Turns/CurTurn: a read-computed compatibility surface over the streamdoc
     # base class's region store (one region per turn). A read trace (constructor)
     # regenerates both from region_info on every read - the base class's marks
@@ -149,6 +149,8 @@ oo::class create ::questlog::ui::Viewer {
     variable IconClosed       ;# toggle photo, list hidden (dim left pane)
     variable Query            ;# the active search ({terms .. nocase ..} or {}), re-applied after a streamed turn
     variable LoadedLines      ;# count of physical jsonl lines consumed, so a streamed turn tails only the new ones
+    variable ReadState        ;# the harness's read state after those lines, which a tail read carries on
+    variable Unread           ;# "" while the session reads, else the note that its lines yield no record
     variable RenderModel      ;# trailing render state: model id of the last chipped assistant record, reset per turn; drives the per-turn model chip
     # Resume prompt bar: one headless turn of the loaded session (its harness's
     # oneshot), summoned like Find, its turn streamed back into the transcript.
@@ -206,6 +208,8 @@ oo::class create ::questlog::ui::Viewer {
         set CwdFull ""
         set Query ""
         set LoadedLines 0
+        set ReadState ""
+        set Unread ""
         set Kept 0
         set RenderModel ""
         set PromptVar ""
@@ -1035,9 +1039,12 @@ oo::class create ::questlog::ui::Viewer {
         lassign [::harness::${Harness}::open $Path] fh st
         set records ::harness::${Harness}::records
         set lineno 0
+        set first ""
+        set n 0
         while {[chan gets $fh line] >= 0} {
             incr lineno
             if {$line eq ""} continue
+            if {$first eq ""} { set first $line }
             set recs [$records $line st]
             if {![llength $recs]} {
                 # A newline-less final line that does not parse is the tail
@@ -1049,13 +1056,23 @@ oo::class create ::questlog::ui::Viewer {
                 if {[chan eof $fh]} { incr lineno -1 }
                 continue
             }
+            set k -1
             foreach rec $recs {
-                dict set rec _line $lineno
+                dict set rec _line [::logman::address $lineno [incr k]]
                 lappend Records $rec
+                incr n
             }
         }
         close $fh
         set LoadedLines $lineno
+        set ReadState $st
+        set Unread ""
+        if {$first ne "" && !$n} {
+            set v [::harness::${Harness}::cli_version $first]
+            set Unread "No line of this transcript is a record questlog can read:\
+                its format is not one the [::harness::${Harness}::label] module knows[expr {
+                $v eq "" ? "" : ", and it was written by version $v"}]."
+        }
     }
 
     method render {} {
@@ -1155,6 +1172,7 @@ oo::class create ::questlog::ui::Viewer {
         ::questlog::watchdog::crumb "viewer tail $Path"
         if {[catch {::harness::${Harness}::open $Path} opened]} { return 0 }
         lassign $opened fh st
+        if {$ReadState ne ""} { set st $ReadState }
         set records ::harness::${Harness}::records
         set lineno 0
         set recs [list]
@@ -1164,13 +1182,16 @@ oo::class create ::questlog::ui::Viewer {
             incr lineno
             if {$lineno <= $LoadedLines} continue
             if {$line eq ""} continue
+            set k -1
             foreach rec [$records $line st] {
-                dict set rec _line $lineno
+                dict set rec _line [::logman::address $lineno [incr k]]
                 lappend recs $rec
             }
         }
         close $fh
         set LoadedLines $lineno
+        set ReadState $st
+        if {[llength $recs]} { set Unread "" }
         # Records are read before the widget is touched, so the common empty
         # tick (the 300 ms cadence outruns claude's writes) mutates nothing -
         # in particular it does not churn the open turn's stub line. A tick
@@ -1204,7 +1225,8 @@ oo::class create ::questlog::ui::Viewer {
         return [my append_records $recs]
     }
 
-    # Add the centred end-of-session hint at the very bottom, once. Kept out of
+    # Add the centred end-of-session hint at the very bottom, once, or in its
+    # place the note that no line of the session yields a record. Kept out of
     # the match index by being added after indexing, and out of later searches
     # by content_end. Cleared before a turn streams in (clear_endhint) so new
     # content appends below the last turn, not below the hint.
@@ -1212,8 +1234,12 @@ oo::class create ::questlog::ui::Viewer {
         if {!$Shown} return
         if {[llength [$Text tag ranges endhint]]} return
         $Text configure -state normal
-        $Text insert end "\nContinue with one more prompt\n" endhint
-        $Text insert end "Ctrl-Enter, or the ⋯ menu\n" endhint
+        if {$Unread ne ""} {
+            $Text insert end "\n$Unread\n" endhint
+        } else {
+            $Text insert end "\nContinue with one more prompt\n" endhint
+            $Text insert end "Ctrl-Enter, or the ⋯ menu\n" endhint
+        }
         $Text configure -state disabled
     }
 
