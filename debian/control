@@ -18,6 +18,8 @@ Depends:
  hicolor-icon-theme,
 Recommends:
  tcllib-critcl,
+Suggests:
+ zstd,
 Description: GUI for finding, reading, and reopening past Claude Code and Codex sessions
  questlog is a Tk desktop tool that browses the session logs Claude Code
  writes under ~/.claude/projects/ and OpenAI Codex writes under

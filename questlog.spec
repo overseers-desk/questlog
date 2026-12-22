@@ -12,6 +12,7 @@ Requires:       tk >= 9
 Requires:       tcllib
 Requires:       tcl-thread
 Requires:       hicolor-icon-theme
+Suggests:       zstd
 
 %description
 questlog is a Tk desktop tool that browses the session logs Claude Code

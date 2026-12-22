@@ -2,7 +2,7 @@
 
 In a role-playing game, the quest log is the screen you open when you cannot remember what you were doing: every quest listed with its objective, its cost, and a way to pick it back up. questlog is that screen for your sessions with a coding agent: Claude Code sessions and OpenAI Codex threads.
 
-A native GUI for finding, reading, and resuming past sessions, on Linux and macOS: Claude Code's, stored under `~/.claude/projects/`, and Codex's, stored under `~/.codex/sessions/`. It offers one session list across the agents, grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session in its original working directory, with `claude` or `codex` as the session requires.
+A native GUI for finding, reading, and resuming past sessions, on Linux, macOS and Windows: Claude Code's, stored under `~/.claude/projects/`, and Codex's, stored under `~/.codex/sessions/`. It offers one session list across the agents, grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session in its original working directory, with `claude` or `codex` as the session requires.
 
 questlog reads `~/.claude/projects` and `~/.codex/sessions` on this machine; nothing leaves it.
 
@@ -25,7 +25,7 @@ The tool exists for the moments you go back to a session after it is finished, a
 
 A single-user desktop tool that reads the session files Claude Code and Codex already write on the local machine, and nothing more. Claude Code's are found under `$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects` when that is unset; Codex's under `$CODEX_HOME/sessions`, or `~/.codex/sessions`. A Codex thread is filed under the directory it recorded, beside the Claude Code sessions run there, and is searched, read, exported, priced, resumed and forked as they are. When more than one agent's store exists, an Agent column and an agent filter tell their sessions apart. Sessions of any other agent are not read.
 
-It runs natively on Linux and macOS, with no Electron and no embedded web view, which on Linux is the gap the official Desktop app leaves.
+It runs natively on Linux, macOS and Windows, with no Electron and no embedded web view, which on Linux is the gap the official Desktop app leaves.
 
 Deliberately out of scope, because separate tools already serve them: exposing session history to the running agent over MCP, orchestrating parallel sessions, and unifying history across devices or across the CLI, Desktop, and web clients. questlog is a way back into a finished session, not an orchestrator.
 
@@ -57,7 +57,7 @@ The **session list** is one widget doing two jobs. With no search active it brow
 
 The **reading view** on the right is filled by the first click. A single click on a session header or a snippet renders the whole jsonl, then anchors it to the relevant line, so the view never grows or jumps as it loads. It splits a long jsonl at compaction-boundary records and at idle gaps over ten minutes, presenting each segment as a section. Within a section the transcript reads in **turns** - one typed prompt and the work that answered it. Each turn folds to its first line, and folding them all (the ⋯ menu, or the band header) leaves a table of contents; a Turns tab above the transcript jumps anywhere. Its count follows what a double-`Esc` rollback in Claude Code would list, so it can read lower than the list's Turns column, which also counts queued and harness-injected prompts. Tool calls, tool results and thinking hide behind a faint per-turn count, yet search still reaches inside them, and jumping to a hit reveals exactly the block it sits in. A hover ⧉ copies any message whole; each quoted block carries its own. `Ctrl-F` opens an inline find within the session.
 
-Right-clicking a session offers "Open in viewer", "Copy resume command", "Copy fork resume command", "Copy session id", "Copy session path", "Copy last assistant output", "Copy session as Markdown", "Export to .md...", "Resume in new terminal tab", "Resume forked", "Move to...", "Reveal folder", and "Add/Remove bookmark"; right-clicking a search hit's snippet adds "Open at this match" and "Copy this snippet". A session can also be moved by dragging it onto another folder heading. The terminal launcher detects `gnome-terminal` / `konsole` / `ptyxis` / `xterm` and uses the right `--tab`-style invocation.
+Right-clicking a session offers "Open in viewer", "Copy resume command", "Copy fork resume command", "Copy session id", "Copy session path", "Copy last assistant output", "Copy session as Markdown", "Export to .md...", "Resume in new terminal tab", "Resume forked", "Move to...", "Reveal folder", and "Add/Remove bookmark"; right-clicking a search hit's snippet adds "Open at this match" and "Copy this snippet". A session can also be moved by dragging it onto another folder heading. The terminal launcher finds the terminal the desktop uses and opens the resume in a new tab where that terminal has tabs, or in a new window where it does not.
 
 ## Design principles
 
@@ -65,7 +65,7 @@ Right-clicking a session offers "Open in viewer", "Copy resume command", "Copy f
 
 **Read what is needed at the moment it is needed.** The toolbar's default seven-day window covers a few thousand files. Reading each one with a line-streaming regex, stopping at the second user record, takes under a second in serial. The full corpus of ten thousand files takes two seconds. There is no work budget here that demands amortisation across launches.
 
-**Memoise within a process, not across launches.** Once a file's row has been computed in this run it is reused for subsequent toolbar window changes. Shrinking the window filters in memory; growing it scans only the new files. The accumulated state lives for the lifetime of the GUI process and is discarded on quit. A user resuming a session in another terminal sees the change on the next launch, not via a watcher or a sync protocol. This covers the session model; the only state kept across launches is a single first-run flag under `$XDG_STATE_HOME/questlog`, recording that the welcome banner was dismissed, which holds no session data.
+**Memoise within a process, not across launches.** Once a file's row has been computed in this run it is reused for subsequent toolbar window changes. Shrinking the window filters in memory; growing it scans only the new files. The accumulated state lives for the lifetime of the GUI process and is discarded on quit. A user resuming a session in another terminal sees the change on the next launch, not via a watcher or a sync protocol. This covers the session model. What questlog keeps across launches lives under `$XDG_STATE_HOME/questlog`: a flag recording that the welcome banner was dismissed, the task labels made for bookmarked sessions, and the watchdog's log.
 
 ## Installing
 
