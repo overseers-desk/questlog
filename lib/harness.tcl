@@ -58,8 +58,10 @@ namespace eval ::questlog::harness {
     #                   of it; a second pass opens it again. Each takes {line
     #                   statevar}, statevar naming the caller's variable that
     #                   holds the state, and the text it returns is plain, not
-    #                   JSON-escaped. A reader may pass over lines, so what an
-    #                   entry needs of an earlier line open puts in the state.
+    #                   JSON-escaped. A reader may pass over lines (a search
+    #                   past those its gate rules out, a tail read past those
+    #                   before its window), so open puts in the state whatever
+    #                   an entry needs of an earlier one.
     #                   A channel that can seek is the file at path, byte for
     #                   byte: a reader seeks to the file's last bytes for where
     #                   the session ended up.

@@ -165,6 +165,10 @@ proc ::harness::codex::owns_line {line} {
     return [regexp {"type":\s*"session_meta"} [string range $line 0 199]]
 }
 
+# All but two kinds of run: a file:// address records give decoded (a
+# command's cwd, an image's path) and a command whose argument list records
+# join with spaces. A search for such a run where the line spells it otherwise
+# passes the line over.
 proc ::harness::codex::verbatim {} { return 1 }
 
 # {thread rollout zst} from a session file's name, {} for another name.

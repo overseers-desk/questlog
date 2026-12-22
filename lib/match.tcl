@@ -412,9 +412,9 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
 
     # Per-line pre-gate (search only): a record is parsed only when its raw text
     # could satisfy at least one leaf. Only a harness that says its lines are
-    # verbatim is gated; for any other every line is a candidate. Such a line
-    # holds unaltered what a JSON encoder never alters - printable ASCII minus
-    # `"` and `\` - so only a needle of that class can be soundly tested
+    # verbatim is gated; for any other every line is a candidate. A verbatim
+    # line holds unaltered what a JSON encoder never alters - printable ASCII
+    # minus `"` and `\` - so only a needle of that class can be soundly tested
     # against it. A needle outside that class (a quote,
     # a backslash, anything non-ASCII, which the writer may store as \uXXXX)
     # makes every line a candidate. A regex leaf is gated by its required
