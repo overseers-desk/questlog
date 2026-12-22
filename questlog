@@ -220,30 +220,19 @@ proc ::questlog::config::get {key} {
     return [dict get $Config $key]
 }
 
-# Claude Code's configuration directory, the root under which it keeps
-# `projects/` (the session store questlog reads), `sessions/` (the live-session
-# registry) and `commands/`. CLAUDE_CONFIG_DIR moves that root wherever the user
-# points it; without it the harness's own default, ~/.claude, holds. "" when
-# neither is available, which the callers read as "Claude Code is not here".
-#
-# It sits with the config for the same reason the config does: every surface
-# needs it before its own module loads - the command install runs before
-# lib/path.tcl is sourced, and a config-only source stops just below this line.
-# One home, so a machine that moves the root moves every reader of it at once.
-proc ::questlog::config::claude_dir {} {
-    if {[info exists ::env(CLAUDE_CONFIG_DIR)] && $::env(CLAUDE_CONFIG_DIR) ne ""} {
-        return $::env(CLAUDE_CONFIG_DIR)
-    }
-    if {[catch {file home} home] || $home eq ""} { return "" }
-    return [file join $home .claude]
-}
+# The harnesses load with the config: the command install needs Claude Code's
+# config directory, which harness_claude holds, before any library loads; and
+# the suite and the CLI workers, which stop at the config-only return below,
+# read sessions through them.
+source [file join $ROOT lib harness.tcl]
+::questlog::harness::load
 
 # The local locale Tcl should use to render a date, resolved POSIX-style from the
 # LC_TIME category rather than Tcl's -locale current (which reads LANG and would
 # show, say, Spanish on a machine whose LANG is es_ES but LC_TIME en_AU). The
 # .ENCODING suffix is stripped because -locale en_AU.UTF-8 falls back to C while
 # -locale en_AU resolves. The one home for the date locale; it sits
-# with claude_dir because readers in both lib/ and ui/ need it.
+# with the config because readers in both lib/ and ui/ need it.
 proc ::questlog::config::time_locale {} {
     foreach var {LC_ALL LC_TIME LANG} {
         if {[info exists ::env($var)] && $::env($var) ne ""} {
@@ -284,7 +273,7 @@ proc questlog_forbid_ui {} {
 }
 
 # Registering questlog with Claude Code keeps commands/questlog.md current under
-# the config directory claude_dir names, so a Claude Code session reaches for
+# Claude Code's config directory, so a Claude Code session reaches for
 # questlog when the user asks to search a past session. It is a system-level
 # install, unrelated to the `projects/` store that lib/path.tcl guards, so it
 # runs before any library loads, using the native `file` command. The explicit
@@ -303,8 +292,6 @@ if {$SUBCOMMAND eq "install-claude-command"} {
 if {[::questlog::cli::commandline::asks $argv] eq ""} { ::questlog::claude::refresh }
 
 source [file join $ROOT lib debug.tcl]
-source [file join $ROOT lib harness.tcl]
-::questlog::harness::load
 source [file join $ROOT lib path.tcl]
 source [file join $ROOT lib listfilter.tcl]
 package require logman

@@ -71,7 +71,7 @@ close $fh
 # ---- build a real Viewer and show the session --------------------------------
 set V [::questlog::ui::Viewer new .v]
 pack .v -fill both -expand 1
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 
@@ -98,7 +98,7 @@ check "only the two real turns chipped" \
 
 # 4. The chip's words are chrome, not transcript: a search for the family word
 #    finds nothing (the body carries no "Opus"; the chip is excluded).
-$V show $JP 0 {terms Opus nocase 1}
+$V show claude $JP 0 {terms Opus nocase 1}
 update idletasks
 update
 check "chip label excluded from search" [llength [set ${NS}::FindMatches]] 0

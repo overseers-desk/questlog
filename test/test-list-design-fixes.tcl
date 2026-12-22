@@ -82,9 +82,9 @@ write_session [file join $PCSUB agent-1.jsonl] {subwork} "2026-05-24T14:00"
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set ::opened "(never)"
 proc record_open {path {lineno ""} args} { set ::opened [list $path $lineno] }
@@ -132,7 +132,7 @@ proc menu_labels {m} {
 }
 menu .c8 -tearoff 0
 set c8base [dict create \
-    target [dict create path /tmp/x.jsonl uuid u cwd /tmp/proj folder $FA] \
+    target [dict create harness claude path /tmp/x.jsonl uuid u cwd /tmp/proj folder $FA] \
     parent .s clipboard {noop} on_open {noop} on_move {noop} \
     on_bookmark {noop} on_rename {noop} \
     state [dict create is_bookmarked 0 has_cwd 1 has_folder 1]]
@@ -203,7 +203,7 @@ $SL apply_filter [dict create since all search work]
 # ---- B6: parent overflow past the snippet cap (3) -------------------------
 set matches {}
 foreach lo {2 4 6 8 10} {
-    lappend matches [dict create path $S1 folder $FA btype tool_use \
+    lappend matches [dict create harness claude path $S1 folder $FA btype tool_use \
         content "hit at line $lo work" lineoff $lo]
 }
 $SL add_session_matches $matches
@@ -214,8 +214,8 @@ check "overflow row names the rest (5 matches, cap 3 -> +2)" \
 
 # A session within the cap emits no overflow row.
 $SL add_session_matches [list \
-    [dict create path $S2 folder $FA btype user content "gamma work one" lineoff 3] \
-    [dict create path $S2 folder $FA btype user content "gamma work two" lineoff 5]]
+    [dict create harness claude path $S2 folder $FA btype user content "gamma work one" lineoff 3] \
+    [dict create harness claude path $S2 folder $FA btype user content "gamma work two" lineoff 5]]
 update
 check "session within the cap has no overflow row" \
     [expr {[llength [regexp -all -inline "more match" [widget_text]]]}] 1
@@ -242,10 +242,10 @@ check "plain click opens at the session start (line 0)" $::opened [list $S1 0]
 # ---- C9 + C10a + B6(subagent): case B (only subagents matched) ------------
 # Two matches inside one subagent of parent PB; the parent has no direct hit.
 $SL add_session_matches [list \
-    [dict create is_child 1 path [file join $PBSUB agent-1.jsonl] \
+    [dict create harness claude is_child 1 path [file join $PBSUB agent-1.jsonl] \
         parent_path $PB folder $FA agent_id agent-1 \
         btype tool_use content "sub hit one work" lineoff 4] \
-    [dict create is_child 1 path [file join $PBSUB agent-1.jsonl] \
+    [dict create harness claude is_child 1 path [file join $PBSUB agent-1.jsonl] \
         parent_path $PB folder $FA agent_id agent-1 \
         btype tool_use content "sub hit two work" lineoff 8]]
 update
@@ -269,9 +269,9 @@ check "subagent overflow names the rest (2 matches, cap 1 -> +1)" \
 # PC has one direct match AND one subagent match: the row shows no count, and
 # its hover reads "more in 1 subagent".
 $SL add_session_matches [list \
-    [dict create path $PC folder $FA btype user content "parent-c work" lineoff 1]]
+    [dict create harness claude path $PC folder $FA btype user content "parent-c work" lineoff 1]]
 $SL add_session_matches [list \
-    [dict create is_child 1 path [file join $PCSUB agent-1.jsonl] \
+    [dict create harness claude is_child 1 path [file join $PCSUB agent-1.jsonl] \
         parent_path $PC folder $FA agent_id agent-1 \
         btype tool_use content "sub c work" lineoff 3]]
 update
@@ -291,14 +291,14 @@ set PDSUB [file join $DIRA parentd subagents]
 ::questlog::path::_real_file mkdir $PDSUB
 write_session [file join $PDSUB agent-1.jsonl] {subwork} "2026-05-24T13:00"
 $SL add_session_matches [list \
-    [dict create is_child 1 path [file join $PDSUB agent-1.jsonl] \
+    [dict create harness claude is_child 1 path [file join $PDSUB agent-1.jsonl] \
         parent_path $PD folder $FA agent_id agent-1 \
         btype tool_use content "pd sub hit work" lineoff 4]]
 update
 check "reversed order: case-B note stands while only the subagent matched" \
     [has_line "*no match in this session - 1 match below in a subagent*"] 1
 $SL add_session_matches [list \
-    [dict create path $PD folder $FA btype user content "pd own hit work" lineoff 1]]
+    [dict create harness claude path $PD folder $FA btype user content "pd own hit work" lineoff 1]]
 update
 check "reversed order: the note lifts once a direct match arrives" \
     [has_line "*no match in this session - 1 match below in a subagent*"] 0

@@ -61,7 +61,7 @@ oo::class create ::questlog::ui::LabelsWindow {
         pack $Top.f.btns.relabel $Top.f.btns.resume -side right -padx {6 0}
     }
 
-    # members: uuid -> {path cwd}. Replaces the rows, raises the window, and
+    # members: uuid -> {path cwd harness}. Replaces the rows, raises the window, and
     # labels whatever is stale.
     method show {members} {
         $Tv delete [$Tv children {}]
@@ -69,7 +69,8 @@ oo::class create ::questlog::ui::LabelsWindow {
         dict for {uuid m} $members {
             set path [dict get $m path]
             set rec [::questlog::labels::read $uuid]
-            dict set Rows $uuid [dict create path $path cwd [dict get $m cwd] rec $rec \
+            dict set Rows $uuid [dict create path $path cwd [dict get $m cwd] \
+                harness [dict get $m harness] rec $rec \
                 mtime [expr {[file isfile $path] ? [file mtime $path] : ""}]]
             $Tv insert {} end -id $uuid
             if {[::questlog::labels::stale $rec $path]} {
@@ -174,9 +175,10 @@ oo::class create ::questlog::ui::LabelsWindow {
         $Tv selection set $uuid
         set path [dict get $Rows $uuid path]
         set cwd [dict get $Rows $uuid cwd]
+        set harness [dict get $Rows $uuid harness]
         set ctx [dict merge $Actions [dict create \
-            target [dict create path $path uuid $uuid cwd $cwd \
-                folder [file tail [file dirname $path]]] \
+            target [dict create harness $harness path $path uuid $uuid cwd $cwd \
+                folder [::harness::${harness}::folder_of $path]] \
             parent $Top \
             clipboard {apply {{s} {clipboard clear; clipboard append $s}}}]]
         set state [dict create is_bookmarked [file executable $path] \

@@ -204,7 +204,7 @@ proc ::questlog::ui::session_actions::act_resume {ctx fork} {
     ::questlog::ui::terminal::launch_tab [tget $ctx cwd] [tget $ctx uuid] $fork
 }
 proc ::questlog::ui::session_actions::act_reveal {ctx} {
-    reveal_dir [file join [::questlog::path::projects_root] [tget $ctx folder]]
+    reveal_dir [file join [::harness::[tget $ctx harness]::root] [tget $ctx folder]]
 }
 
 # Hand a folder or a web address to the desktop's own opener, which shows a

@@ -54,8 +54,8 @@ set CWDA [file join $SAND work proj-a]
 set CWDB [file join $SAND work proj-b]
 ::questlog::path::_real_file mkdir $CWDA
 ::questlog::path::_real_file mkdir $CWDB
-set FA [::questlog::path::encode_cwd $CWDA]
-set FB [::questlog::path::encode_cwd $CWDB]
+set FA [::harness::claude::folder_for_dir $CWDA]
+set FB [::harness::claude::folder_for_dir $CWDB]
 set PROOT [file join $SAND .claude projects]
 set a1 [file join $PROOT $FA aaaa.jsonl]
 # The rows date from an hour ago: the list models only rows inside its since
@@ -73,9 +73,9 @@ write_session $a1child {sub-one} $CWDA [moment [expr {$BASE + 120}]]
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
@@ -102,9 +102,9 @@ proc check {name got want} {
     }
 }
 
-$SL on_scan_row [scanpath $a1]
+$SL on_scan_row [scanpath claude $a1]
 update
-$VW show $a1
+$VW show claude $a1
 update
 check "viewer shows the session" [$VW current_path] $a1
 check "the open session is a modelled row (Move would act)" \
@@ -134,7 +134,7 @@ check "store clean after the viewer move" [$SL audit] {}
 #     the child there and move a1 back to A.
 set child_b [file join $PROOT $FB aaaa subagents agent-1.jsonl]
 check "the child transcript is on disk under B" [file isfile $child_b] 1
-$VW show $child_b
+$VW show claude $child_b
 update
 check "viewer shows the child transcript" [$VW current_path] $child_b
 ::questlog::ui::app::move_one $a1_new $CWDA

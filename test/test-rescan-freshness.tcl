@@ -56,10 +56,10 @@ set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop \
     {} {} [list apply {{p} { $::SL stored_mtime $p }}]]
 set ::SCANS 0
-oo::objdefine $::Scan method scan_one {path} { incr ::SCANS; next $path }
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+oo::objdefine $::Scan method scan_one {harness path} { incr ::SCANS; next $harness $path }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]

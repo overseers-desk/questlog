@@ -69,9 +69,9 @@ file mtime $THICK $NOW
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
@@ -92,14 +92,14 @@ $SL apply_filter $snap
 update
 
 proc match_for {path} {
-    return [list [dict create path $path folder $::FOLDER line 1 \
+    return [list [dict create harness claude path $path folder $::FOLDER line 1 \
         btype user content "a needle here" lineoff 0 is_child 0]]
 }
 
 # The thin session matches first. It is hidden, so the flush schedules the view
 # rebuild, and the rebuild finds the folder with nothing visible under it.
 $SL begin_batch
-$SL render_session_matches [match_for $THIN] [$::Scan scan_path $THIN]
+$SL render_session_matches [match_for $THIN] [$::Scan scan_path claude $THIN]
 $SL end_batch
 update
 check "the hidden session is in the model" [$SL has_session $THIN] 1
@@ -117,7 +117,7 @@ check "the folder with nothing visible is detached" [$SL folder_attached $FOLDER
 set ::bgerr ""
 check "the detached folder is still expanded" [$SL folder_expanded $FOLDER] 1
 $SL begin_batch
-if {[catch {$SL render_session_matches [match_for $THICK] [$::Scan scan_path $THICK]} err]} {
+if {[catch {$SL render_session_matches [match_for $THICK] [$::Scan scan_path claude $THICK]} err]} {
     set ::bgerr $err
 }
 $SL end_batch
@@ -161,7 +161,7 @@ set CHILD [file join $P1 cccc-child.jsonl]
 set ::bgerr ""
 if {[catch {
     $SL begin_batch
-    $SL add_subagent_matches [list [dict create path $CHILD parent_path $PARENT \
+    $SL add_subagent_matches [list [dict create harness claude path $CHILD parent_path $PARENT \
         folder $FOLDER agent_id ag1 line 1 btype user \
         content "a needle here" lineoff 0 is_child 1]]
     $SL end_batch
@@ -180,8 +180,8 @@ write_session $FRESH {one two three four five six seven eight} $NOW
 $SL set_query [list] 1
 $SL apply_filter [dict create since all turns_view 1]
 update
-$SL add_scan_row [$::Scan scan_path $THIN]
-$SL add_scan_row [$::Scan scan_path $PARENT]
+$SL add_scan_row [$::Scan scan_path claude $THIN]
+$SL add_scan_row [$::Scan scan_path claude $PARENT]
 update
 update
 check "the browsed folder is expanded and drawn" \
@@ -191,7 +191,7 @@ settle d2
 check "the browsed folder detaches when the floor empties it" \
     [$SL folder_attached $FOLDER] 0
 set ::bgerr ""
-if {[catch {$SL add_scan_row [$::Scan scan_path $FRESH]} err]} { set ::bgerr $err }
+if {[catch {$SL add_scan_row [$::Scan scan_path claude $FRESH]} err]} { set ::bgerr $err }
 update
 check "the arriving scan row clears the floor" [$SL sflag $FRESH hidden] 0
 check "a scan row into a detached folder raises nothing" $::bgerr ""

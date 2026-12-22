@@ -2,6 +2,8 @@
 package require Tcl 9
 set ROOT [file dirname [file dirname [file normalize [info script]]]]
 source [file join $ROOT lib path.tcl]
+::tcl::tm::path add [file join $ROOT modules]
+package require harness_claude
 
 set fails 0
 proc check {name expected actual} {
@@ -15,10 +17,10 @@ proc check {name expected actual} {
     }
 }
 
-# encode_cwd: simple inverse of slashes-to-dashes. A fictional home: the
+# folder_for_dir: simple inverse of slashes-to-dashes. A fictional home: the
 # input must not exist on the running machine, or file normalize inside
-# encode_cwd resolves any symlinked component and the encoding shifts.
-check encode_simple   "-home-alice-code-foo"        [::questlog::path::encode_cwd "/home/alice/code/foo"]
+# folder_for_dir resolves any symlinked component and the encoding shifts.
+check encode_simple   "-home-alice-code-foo"        [::harness::claude::folder_for_dir "/home/alice/code/foo"]
 
 # pretty_home: abbreviate $HOME, leave non-home paths alone.
 set ::env(HOME) /home/alice

@@ -9,6 +9,7 @@ package require Tk
 set ROOT [file dirname [file dirname [file normalize [info script]]]]
 ::tcl::tm::path add [file join $ROOT modules]
 ::tcl::tm::path add [file join $ROOT vendor]
+package require harness_claude
 foreach f {lib/path.tcl lib/match.tcl lib/labels.tcl ui/theme.tcl \
            ui/terminal.tcl ui/session_actions.tcl ui/labels_window.tcl} {
     source [file join $ROOT $f]
@@ -53,7 +54,7 @@ set members [dict create]
 foreach {uuid cwd} {aaaaaaaa-fresh /work/alpha bbbbbbbb-stale /work/beta cccccccc-ready /work/gamma dddddddd-ready /work/delta} {
     set p [file join $tmp $uuid.jsonl]
     write_file $p $body
-    dict set members $uuid [dict create path $p cwd $cwd]
+    dict set members $uuid [dict create harness claude path $p cwd $cwd]
 }
 set fp [dict get $members aaaaaaaa-fresh path]
 ::questlog::labels::write aaaaaaaa-fresh [dict create status ok state needs_answer \

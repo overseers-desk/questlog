@@ -87,10 +87,10 @@ file mtime $SP 1746090000
 
 # ---- Part A: browse row == search row, no drift ---------------------------
 set scan [::questlog::Scan new {} {}]
-set browse_row [$scan scan_one $SP]
+set browse_row [$scan scan_one claude $SP]
 
 set clauses [::questlog::search::build_clauses [dict create search findme]]
-lassign [::questlog::match::scan_file $SP $clauses] search_row matches
+lassign [::questlog::match::scan_file claude $SP $clauses] search_row matches
 
 check "search actually matched (row has a match)" 1 [expr {[llength $matches] > 0}]
 
@@ -121,9 +121,9 @@ $scan destroy
 # The seam is on_scan_path: hydrate_session's fallback read. Count its calls.
 set ::scan_reads 0
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path}    { incr ::scan_reads; return [$::Scan scan_path $path] }
-proc resolvef {f}       { return "/home/test/code/foo" }
-proc subagentsf {path}  { return [$::Scan subagents_for $path] }
+proc scanpath {harness path}    { incr ::scan_reads; return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}       { return "/home/test/code/foo" }
+proc subagentsf {harness path}  { return [$::Scan subagents_for $harness $path] }
 
 set SL ""
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
@@ -147,7 +147,7 @@ check "no seam read when the row is carried" 0 $::scan_reads
 set SP2 [file join $DIRA s02.jsonl]
 write_session $SP2
 file mtime $SP2 1746090000
-set m2 [list [dict create path $SP2 folder $FA btype user content "findme" lineoff 1 \
+set m2 [list [dict create harness claude path $SP2 folder $FA btype user content "findme" lineoff 1 \
     is_child 0 parent_path "" parent_uuid "" agent_id s02]]
 $SL render_session_matches $m2 ""
 check "one seam read when no row is carried" 1 $::scan_reads

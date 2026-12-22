@@ -14,7 +14,7 @@ source [file join $ROOT lib scan.tcl]
 source [file join $ROOT lib cost.tcl]
 
 # Synthetic projects tree under /tmp/questlog-test-projects.
-proc ::questlog::path::projects_root {} { return /tmp/questlog-test-projects }
+proc ::harness::claude::root {} { return /tmp/questlog-test-projects }
 
 set fails 0
 proc check {name expected actual} {
@@ -95,14 +95,14 @@ check subagent_excluded 0 $in_stream
 # elsewhere in this fixture deliberately resolve to "").
 set realcwd /tmp/questlog-test-realcwd
 ::questlog::path::_real_file mkdir $realcwd
-set rf [::questlog::path::encode_cwd $realcwd]
+set rf [::harness::claude::folder_for_dir $realcwd]
 ::questlog::path::_real_file mkdir [file join /tmp/questlog-test-projects $rf]
 set fh [open [file join /tmp/questlog-test-projects $rf real-1.jsonl] w]
 puts $fh "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"a\"},\"cwd\":\"$realcwd\"}"
 puts $fh "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"b\"}}"
 close $fh
-check resolve_real_dir $realcwd [$s resolve_folder $rf]
-check resolve_absent_dir "" [$s resolve_folder "-no-such-folder-xyz"]
+check resolve_real_dir $realcwd [$s resolve_folder claude $rf]
+check resolve_absent_dir "" [$s resolve_folder claude "-no-such-folder-xyz"]
 ::questlog::path::_real_file delete -force $realcwd
 ::questlog::path::_real_file delete -force [file join /tmp/questlog-test-projects $rf]
 
@@ -112,14 +112,14 @@ check resolve_absent_dir "" [$s resolve_folder "-no-such-folder-xyz"]
 # existed here, so only the transcript can name it; the peeking resolver reads
 # it, and the walk-only one (folder_cwd, cold) has nothing to say.
 set gonecwd /tmp/questlog-test-realcwd/pruned/spring
-set gf [::questlog::path::encode_cwd $gonecwd]
+set gf [::harness::claude::folder_for_dir $gonecwd]
 ::questlog::path::_real_file mkdir [file join /tmp/questlog-test-projects $gf]
 set fh [open [file join /tmp/questlog-test-projects $gf gone-1.jsonl] w]
 puts $fh "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"a\"},\"cwd\":\"$gonecwd\"}"
 close $fh
 set sg [::questlog::Scan new "" ""]
-check walk_cannot_name_a_gone_dir "" [$sg folder_cwd $gf]
-check resolve_gone_dir_to_its_recorded_path $gonecwd [$s resolve_folder $gf]
+check walk_cannot_name_a_gone_dir "" [$sg folder_cwd claude $gf]
+check resolve_gone_dir_to_its_recorded_path $gonecwd [$s resolve_folder claude $gf]
 $sg destroy
 ::questlog::path::_real_file delete -force [file join /tmp/questlog-test-projects $gf]
 
@@ -148,7 +148,7 @@ proc open {args} {
 
 set walkcwd /tmp/questlog-test-walkcwd
 ::questlog::path::_real_file mkdir $walkcwd
-set wf [::questlog::path::encode_cwd $walkcwd]
+set wf [::harness::claude::folder_for_dir $walkcwd]
 ::questlog::path::_real_file mkdir [file join /tmp/questlog-test-projects $wf]
 set fh [real_open [file join /tmp/questlog-test-projects $wf walk-1.jsonl] w]
 puts $fh "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"a\"},\"cwd\":\"$walkcwd\"}"
@@ -165,18 +165,18 @@ foreach n {1 2 3} {
 set sr [::questlog::Scan new "" ""]
 
 set ::opens 0
-check folder_cwd_walks_to_real_dir $walkcwd [$sr folder_cwd $wf]
+check folder_cwd_walks_to_real_dir $walkcwd [$sr folder_cwd claude $wf]
 check folder_cwd_read_nothing 0 $::opens
 
 set ::opens 0
-check folder_cwd_gives_up_on_moved "" [$sr folder_cwd $movedf]
+check folder_cwd_gives_up_on_moved "" [$sr folder_cwd claude $movedf]
 check folder_cwd_read_nothing_when_it_gives_up 0 $::opens
 
 # The same question through the full resolver: it reads once, memoises the
 # failure for the pass, and answers from the memo until the next run_scan.
 # Still one read more than the filter path, which never reads at all.
 set ::opens 0
-check resolve_folder_gives_up_on_moved "" [$sr resolve_folder $movedf]
+check resolve_folder_gives_up_on_moved "" [$sr resolve_folder claude $movedf]
 check resolve_folder_read_the_folder 3 $::opens
 
 rename open {}
@@ -224,7 +224,7 @@ check mtime_invalidation_path /tmp/questlog-test-projects/-home-test-code-foo/aa
 # Ordering: the path list (and so the stream) is mtime-DESC. The just-touched
 # aaa-1 should lead it. Replay across snapshot changes is the session list
 # store's duty and is proven in test-retention / test-rescan-freshness.
-set first_path [lindex [$s list_paths_for [dict create since all]] 0]
+set first_path [lindex [lmap p [$s list_pairs_for [dict create since all]] {lindex $p 0}] 0]
 check ordering_first_is_touched /tmp/questlog-test-projects/-home-test-code-foo/aaa-1.jsonl $first_path
 
 $s destroy
@@ -262,7 +262,7 @@ check row_matches_bookmark_obeys_window 0 \
 check row_matches_old_plain_dropped 0 \
     [::questlog::scan::row_in_bounds [dict create since 7d] $ccc_row]
 
-set lp [$s2 list_paths_for [dict create since 7d]]
+set lp [lmap p [$s2 list_pairs_for [dict create since 7d]] {lindex $p 0}]
 check enum_bookmark_obeys_window 0 [expr {$bbb in $lp}]
 check enum_old_plain_dropped 0 [expr {$ccc in $lp}]
 
@@ -303,7 +303,7 @@ while {$written < $win + 4096} {
     incr written [expr {[string length $line] + 1}]
 }
 close $fh
-check slug_far_title_fallback far-back-title [dict get [$s3 scan_one $far] slug]
+check slug_far_title_fallback far-back-title [dict get [$s3 scan_one claude $far] slug]
 
 set early /tmp/questlog-test-projects/-home-test-code-foo/early-title.jsonl
 set fh [open $early w]
@@ -313,7 +313,7 @@ puts $fh {{"type":"agent-name","agentName":"early-named","sessionId":"early"}}
 puts $fh {{"type":"user","message":{"role":"user","content":"q2"},"timestamp":"2026-05-02T10:01:00.000Z"}}
 puts $fh {{"type":"assistant","message":{"content":"done"}}}
 close $fh
-check slug_early_title_fallback early-named [dict get [$s3 scan_one $early] slug]
+check slug_early_title_fallback early-named [dict get [$s3 scan_one claude $early] slug]
 
 set near /tmp/questlog-test-projects/-home-test-code-foo/near-title.jsonl
 set fh [open $near w]
@@ -322,7 +322,7 @@ puts $fh {{"type":"user","message":{"role":"user","content":"q1"},"cwd":"/home/t
 puts $fh {{"type":"user","message":{"role":"user","content":"q2"},"timestamp":"2026-05-03T10:01:00.000Z"}}
 puts $fh {{"type":"agent-name","agentName":"near-named","sessionId":"near"}}
 close $fh
-check slug_near_title near-named [dict get [$s3 scan_one $near] slug]
+check slug_near_title near-named [dict get [$s3 scan_one claude $near] slug]
 
 # ---- the exchange the session ended on ------------------------------
 # The row carries the last user prompt and the head of the reply to it, read in
@@ -338,7 +338,7 @@ puts $fh {{"type":"assistant","message":{"role":"assistant","content":[{"type":"
 puts $fh {{"type":"user","message":{"role":"user","content":"closing question"},"timestamp":"2026-05-04T10:01:00.000Z"}}
 puts $fh {{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"last answer"}]},"timestamp":"2026-05-04T10:01:05.000Z"}}
 close $fh
-set exch_row [$s3 scan_one $exch]
+set exch_row [$s3 scan_one claude $exch]
 check exchange_first_user {opening question} [dict get $exch_row first_user]
 check exchange_last_user  {closing question} [dict get $exch_row last_user]
 check exchange_last_reply {last answer}      [dict get $exch_row last_reply]
@@ -350,7 +350,7 @@ puts $fh {{"type":"user","message":{"role":"user","content":"opening question"},
 puts $fh {{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"first answer"}]},"timestamp":"2026-05-05T10:00:05.000Z"}}
 puts $fh {{"type":"user","message":{"role":"user","content":"just asked"},"timestamp":"2026-05-05T10:01:00.000Z"}}
 close $fh
-set inflight_row [$s3 scan_one $inflight]
+set inflight_row [$s3 scan_one claude $inflight]
 check inflight_last_user  {just asked} [dict get $inflight_row last_user]
 check inflight_last_reply {}           [dict get $inflight_row last_reply]
 
@@ -365,7 +365,7 @@ puts $fh {{"type":"user","message":{"role":"user","content":"first try"},"cwd":"
 puts $fh {{"type":"user","message":{"role":"user","content":"no wait, this instead"},"timestamp":"2026-05-06T10:00:30.000Z"}}
 puts $fh {{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"},"timestamp":"2026-05-06T10:00:40.000Z"}}
 close $fh
-check resend_last_user {no wait, this instead} [dict get [$s3 scan_one $resend] last_user]
+check resend_last_user {no wait, this instead} [dict get [$s3 scan_one claude $resend] last_user]
 
 $s3 destroy
 
@@ -395,12 +395,12 @@ puts $fh {{"type":"user","message":{"role":"user","content":"real prompt three"}
 close $fh
 
 set s4 [::questlog::Scan new "" ""]
-set row3 [$s4 scan_one $turns_fix]
+set row3 [$s4 scan_one claude $turns_fix]
 set scan_one_turns [dict get $row3 nturns]
 # scan_file returns {row matches}; an empty clause set leaves the row's nturns
 # intact while matching nothing.
 set empty_clauses [dict create leaves {} tree {t and nodes {}} nocase 1]
-lassign [::questlog::match::scan_file $turns_fix $empty_clauses] sf_row _
+lassign [::questlog::match::scan_file claude $turns_fix $empty_clauses] sf_row _
 set scan_file_turns [dict get $sf_row nturns]
 set cost_turns [dict get [::questlog::cost::parse_file $turns_fix] turns]
 
@@ -437,8 +437,8 @@ puts $fh {{"parentUuid":"r2","isSidechain":false,"type":"assistant","message":{"
 puts $fh {{"parentUuid":"a1","isSidechain":false,"promptSource":"typed","type":"user","message":{"role":"user","content":"replacement"},"uuid":"p3","timestamp":"2026-05-10T10:02:00.000Z"}}
 puts $fh {{"parentUuid":"p3","isSidechain":false,"type":"assistant","message":{"role":"assistant","model":"claude-opus-4-8","content":"kept answer"},"uuid":"a4","timestamp":"2026-05-10T10:02:05.000Z"}}
 close $fh
-set rw_row [$s4 scan_one $rw_fix]
-lassign [::questlog::match::scan_file $rw_fix $empty_clauses] rw_sf _
+set rw_row [$s4 scan_one claude $rw_fix]
+lassign [::questlog::match::scan_file claude $rw_fix $empty_clauses] rw_sf _
 check turns_rewound_scan_one_running 3 [dict get $rw_row nturns]
 check turns_rewound_scan_file_running 3 [dict get $rw_sf nturns]
 check turns_rewound_cost_kept 2 [dict get [::questlog::cost::parse_file $rw_fix] turns]
@@ -452,7 +452,7 @@ chan configure $fh -encoding utf-8 -translation lf
 puts $fh {{"type":"file-history-snapshot","messageId":"m1","snapshot":{"timestamp":"2026-05-01T09:00:00.000Z","files":{}}}}
 puts $fh {{"parentUuid":null,"isSidechain":false,"promptSource":"typed","type":"user","message":{"role":"user","content":"hello"},"uuid":"p1","timestamp":"2026-05-10T10:00:00.000Z"}}
 close $fh
-check first_ts_skips_snapshot 2026-05-10T10:00:00.000Z [dict get [$s4 scan_one $snap_fix] first_ts]
+check first_ts_skips_snapshot 2026-05-10T10:00:00.000Z [dict get [$s4 scan_one claude $snap_fix] first_ts]
 ::questlog::path::_real_file delete $snap_fix
 
 $s4 destroy
@@ -474,8 +474,8 @@ puts $fh {{"type":"user","message":{"role":"user","content":"real prompt three"}
 close $fh
 
 set s5 [::questlog::Scan new "" ""]
-set row4 [$s5 scan_one $drafts_fix]
-lassign [::questlog::match::scan_file $drafts_fix $empty_clauses] df_row _
+set row4 [$s5 scan_one claude $drafts_fix]
+lassign [::questlog::match::scan_file claude $drafts_fix $empty_clauses] df_row _
 set draft_cost_turns [dict get [::questlog::cost::parse_file $drafts_fix] turns]
 
 check drafts_scan_one_is_three  3 [dict get $row4 nturns]

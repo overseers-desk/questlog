@@ -105,18 +105,18 @@ To reopen a found session, give the user the resume command `cd <project_path> &
 }
 
 proc ::questlog::claude::command_file {} {
-    return [file join [::questlog::config::claude_dir] commands questlog.md]
+    return [file join [::harness::claude::config_dir] commands questlog.md]
 }
 
 # A same-named skill, if the user keeps one, supersedes the command.
 proc ::questlog::claude::skill_dir {} {
-    return [file join [::questlog::config::claude_dir] skills questlog]
+    return [file join [::harness::claude::config_dir] skills questlog]
 }
 
 # True when Claude Code is absent (no config directory on disk), or a same-named
 # skill supersedes the command.
 proc ::questlog::claude::superseded {} {
-    set base [::questlog::config::claude_dir]
+    set base [::harness::claude::config_dir]
     return [expr {$base eq "" || ![file isdirectory $base]
         || [file isdirectory [skill_dir]]}]
 }

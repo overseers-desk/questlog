@@ -44,7 +44,7 @@ proc noop {args} {}
 
 proc write_session {cwd name ago {mkdir 1}} {
     if {$mkdir} { ::questlog::path::_real_file mkdir $cwd }
-    set folder [::questlog::path::encode_cwd $cwd]
+    set folder [::harness::claude::folder_for_dir $cwd]
     set dir [file join $::SAND .claude projects $folder]
     ::questlog::path::_real_file mkdir $dir
     set path [file join $dir $name.jsonl]
@@ -70,13 +70,13 @@ write_session $SLAG    slag-1    3 0
 write_session $ANVIL   anvil-1   4
 write_session $QUENCH  quench-1  60
 write_session $CINDER  cinder-1  60 0
-foreach v {FORGE BELLOWS SLAG ANVIL QUENCH CINDER} { set F_$v [::questlog::path::encode_cwd [set $v]] }
+foreach v {FORGE BELLOWS SLAG ANVIL QUENCH CINDER} { set F_$v [::harness::claude::folder_for_dir [set $v]] }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc resolvef {f}      { return [$::Scan folder_cwd $f] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}      { return [$::Scan folder_cwd $harness $f] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
 pack .s -fill both -expand 1

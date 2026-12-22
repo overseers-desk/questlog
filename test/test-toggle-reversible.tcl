@@ -64,9 +64,9 @@ file mtime $Bp [clock scan "2026-05-23 10:01:00" -gmt 1]
 # Wire Scan <-> SessionList (same shape as test-subagent-render-order).
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 proc subagent_cost_cb {path} {}
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \

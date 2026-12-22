@@ -54,10 +54,10 @@ proc openf {path lineno} { set ::opened [list $path $lineno] }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
 # A resume needs the project directory to exist; the sandbox stands in.
-proc resolvef {f}    { return $::SAND }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc resolvef {harness f}    { return $::SAND }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef openf noop noop noop noop noop \
             scanpath noop subagentsf noop]

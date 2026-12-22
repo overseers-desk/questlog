@@ -75,7 +75,7 @@ proc and_clauses {leaves nocase} {
         tree [::questlog::match::tnode_and $nodes] nocase $nocase]
 }
 proc nmatches {clauses} {
-    lassign [::questlog::match::scan_file $::fix $clauses] row matches
+    lassign [::questlog::match::scan_file claude $::fix $clauses] row matches
     return [llength $matches]
 }
 
@@ -117,7 +117,7 @@ check compose_and_hit  2 [nmatches [and_clauses [list $L_name $L_body]     1]]
 check compose_and_miss 0 [nmatches [and_clauses [list $L_name $L_bodymiss] 1]]
 
 # ---- the buffered hit anchors the name, tagged with the `names` btype -------
-lassign [::questlog::match::scan_file $fix [kw_clauses desperate names 1]] row matches
+lassign [::questlog::match::scan_file claude $fix [kw_clauses desperate names 1]] row matches
 set m [lindex $matches 0]
 check name_hit_btype   names          [dict get $m btype]
 check name_hit_content desperate-user [dict get $m content]

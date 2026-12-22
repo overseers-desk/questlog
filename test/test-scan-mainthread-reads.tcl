@@ -25,7 +25,7 @@ if {[catch {package require Thread}]} {
 }
 
 set FIX /tmp/questlog-test-mainreads
-proc ::questlog::path::projects_root {} { return $::FIX }
+proc ::harness::claude::root {} { return $::FIX }
 
 set fails 0
 proc check {name expected actual} {

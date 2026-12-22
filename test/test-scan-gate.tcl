@@ -53,7 +53,7 @@ proc and_clauses {leaves nocase} {
         tree [::questlog::match::tnode_and $nodes] nocase $nocase]
 }
 proc nmatches {path clauses} {
-    lassign [::questlog::match::scan_file $path $clauses] row matches
+    lassign [::questlog::match::scan_file claude $path $clauses] row matches
     return [llength $matches]
 }
 
@@ -119,19 +119,19 @@ set f_C [fixture gateC [list $PLAIN $M2LINE]]
 set f_D [fixture gateD [list $PLAIN]]
 set AND2 [and_clauses [list $L_tool $L_rx] 1]
 foreach {name path want} [list A $f_A 2 B $f_B 0 C $f_C 0 D $f_D 0] {
-    lassign [::questlog::match::scan_file $path $AND2] row matches
+    lassign [::questlog::match::scan_file claude $path $AND2] row matches
     check gate_${name}_matches $want [llength $matches]
     check gate_${name}_row_kept 1 [expr {$row ne ""}]
 }
 # The ruled-out rows carry their fields, not blanks: the row pass ran whole.
-lassign [::questlog::match::scan_file $f_B $AND2] row _
+lassign [::questlog::match::scan_file claude $f_B $AND2] row _
 check gate_row_nturns 1 [dict get $row nturns]
 check gate_row_first_user {just an ordinary prompt} [dict get $row first_user]
 
 # ---- the parse pass anchors matches on true physical lines --------------------------
 # The gated-in file is read twice; a lineno not reset for the second pass
 # would shift every anchor by the file's length.
-lassign [::questlog::match::scan_file $f_A $AND2] _ matches
+lassign [::questlog::match::scan_file claude $f_A $AND2] _ matches
 check gate_lineoffs {1 2} [lmap m $matches {dict get $m lineoff}]
 
 # ---- a names-region hit survives the gate -----------------------------------
@@ -212,7 +212,7 @@ check kw_rawunsafe_candidate 1 [nmatches $f_kesc [and_clauses [list $L_kacc] 1]]
 # keeps the earliest cap of hits by line, so a capped scan's snippets are the
 # uncapped scan's first-cap prefix, byte for byte.
 proc matches_of {path clauses} {
-    lassign [::questlog::match::scan_file $path $clauses] _ matches
+    lassign [::questlog::match::scan_file claude $path $clauses] _ matches
     return $matches
 }
 # A body line carrying $needle, tagged $tag so each line's snippet differs.
@@ -263,7 +263,7 @@ close $cfh
 set C_child $C_uncapped
 dict set C_child snippet_cap 10
 dict set C_child snippet_cap_child 2
-lassign [::questlog::match::scan_file $childpath $C_child] crow cmatches
+lassign [::questlog::match::scan_file claude $childpath $C_child] crow cmatches
 check child_is_child 1 [dict get $crow is_child]
 check child_cap_honoured 2 [llength $cmatches]
 

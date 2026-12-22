@@ -13,7 +13,7 @@ source [file join $ROOT lib scan.tcl]
 
 # Synthetic projects tree under a per-process /tmp directory.
 set SINCEROOT /tmp/questlog-test-since-[pid]
-proc ::questlog::path::projects_root {} { return $::SINCEROOT }
+proc ::harness::claude::root {} { return $::SINCEROOT }
 
 set fails 0
 proc check {name expected actual} {
@@ -92,7 +92,7 @@ check label_abs \
     "since [string trim [clock format $abs_epoch -format %x -locale [::questlog::config::time_locale]]]" \
     [::questlog::scan::since_label 2026-04-01]
 
-# ---- list_paths_for: a since bound prunes the scan corpus ----------
+# ---- list_pairs_for: a since bound prunes the scan corpus ----------
 ::questlog::path::_real_file delete -force $SINCEROOT
 ::questlog::path::_real_file mkdir $SINCEROOT/-home-test-code-foo
 
@@ -108,21 +108,21 @@ close $fh
 file mtime $old [expr {[clock seconds] - 40*24*3600}]
 
 set s [::questlog::Scan new {} {}]
-set lp7 [$s list_paths_for [dict create since 7d]]
+set lp7 [lmap p [$s list_pairs_for [dict create since 7d]] {lindex $p 0}]
 check since_7d_keeps_recent 1 [expr {$recent in $lp7}]
 check since_7d_drops_old    0 [expr {$old in $lp7}]
-set lpall [$s list_paths_for [dict create since all]]
+set lpall [lmap p [$s list_pairs_for [dict create since all]] {lindex $p 0}]
 check since_all_keeps_recent 1 [expr {$recent in $lpall}]
 check since_all_keeps_old    1 [expr {$old in $lpall}]
 
-# ---- list_paths_for: an until bound prunes the recent end ----------
+# ---- list_pairs_for: an until bound prunes the recent end ----------
 # since all isolates the upper bound; without it cutoff_for would apply the
 # configured since_default floor and drop the 40-day-old fixture on its own.
-set lpu30 [$s list_paths_for [dict create since all until 30d]]
+set lpu30 [lmap p [$s list_pairs_for [dict create since all until 30d]] {lindex $p 0}]
 check until_30d_drops_recent 0 [expr {$recent in $lpu30}]
 check until_30d_keeps_old    1 [expr {$old in $lpu30}]
 # since and until together bracket a window: 60d..30d ago keeps only the 40d-old one.
-set lpwin [$s list_paths_for [dict create since 60d until 30d]]
+set lpwin [lmap p [$s list_pairs_for [dict create since 60d until 30d]] {lindex $p 0}]
 check window_keeps_old    1 [expr {$old in $lpwin}]
 check window_drops_recent 0 [expr {$recent in $lpwin}]
 $s destroy

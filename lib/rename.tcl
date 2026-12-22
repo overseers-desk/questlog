@@ -16,11 +16,11 @@ namespace eval ::questlog::rename {}
 
 # Apply a rename to the session at `path`. A non-empty `entered` becomes the
 # custom title; an empty `entered` reverts to the auto title (the file's last
-# aiTitle). The uuid is the file basename - no model or scan object needed.
-# Returns the effective title now in force, for a caller that wants to refresh a
-# display without re-reading the file.
-proc ::questlog::rename::apply {path entered} {
-    set uuid [file rootname [file tail $path]]
+# aiTitle). The uuid is the harness's id for the path - no model or scan object
+# needed. Returns the effective title now in force, for a caller that wants to
+# refresh a display without re-reading the file.
+proc ::questlog::rename::apply {harness path entered} {
+    set uuid [::harness::${harness}::session_id $path]
     if {$entered eq ""} {
         set revert_to [current_ai_title $path]
         clear_custom $path $uuid $revert_to

@@ -51,8 +51,8 @@ set CWDA [file join $SAND work proj-a]
 set CWDB [file join $SAND work proj-b]
 ::questlog::path::_real_file mkdir $CWDA
 ::questlog::path::_real_file mkdir $CWDB
-set FA [::questlog::path::encode_cwd $CWDA]
-set FB [::questlog::path::encode_cwd $CWDB]
+set FA [::harness::claude::folder_for_dir $CWDA]
+set FB [::harness::claude::folder_for_dir $CWDB]
 set PROOT [file join $SAND .claude projects]
 set a1 [file join $PROOT $FA aaaa.jsonl]
 set a2 [file join $PROOT $FA bbbb.jsonl]
@@ -66,9 +66,9 @@ file mtime $b1 [clock scan "2026-05-22 09:01:00" -gmt 1]
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
@@ -176,8 +176,8 @@ set CWDC [file join $SAND work proj-c]
 set CWDD [file join $SAND work proj-d]
 ::questlog::path::_real_file mkdir $CWDC
 ::questlog::path::_real_file mkdir $CWDD
-set FC [::questlog::path::encode_cwd $CWDC]
-set FD [::questlog::path::encode_cwd $CWDD]
+set FC [::harness::claude::folder_for_dir $CWDC]
+set FD [::harness::claude::folder_for_dir $CWDD]
 set pp [file join $PROOT $FC pppp.jsonl]
 write_session $pp {p-one p-two} "2026-05-21T08:00"
 file mtime $pp [clock scan "2026-05-21 08:01:00" -gmt 1]
@@ -185,7 +185,7 @@ set side_c [file join $PROOT $FC pppp subagents]
 ::questlog::path::_real_file mkdir $side_c
 set child_old [file join $side_c agent-1.jsonl]
 write_session $child_old {s-one} "2026-05-21T08:02"
-$SL on_scan_row [scanpath $pp]
+$SL on_scan_row [scanpath claude $pp]
 update
 check "parent has_subagents modelled"        [$SL sget $pp has_subagents] 1
 check "child modelled at its source path"     [$SL has_session $child_old] 1
@@ -215,7 +215,7 @@ check "audit clean after a subagent move" [$SL audit] {}
 set qq [file join $PROOT $FD qqqq.jsonl]
 write_session $qq {q-one} "2026-05-20T07:00"
 file mtime $qq [clock scan "2026-05-20 07:01:00" -gmt 1]
-$SL on_scan_row [scanpath $qq]
+$SL on_scan_row [scanpath claude $qq]
 update
 set NS [info object namespace $SL]
 namespace eval $NS [list dict set Pinned [$SL sid $qq] 1]
@@ -237,13 +237,13 @@ set CWDE [file join $SAND work coll-x]
 set CWDF [file join $SAND work coll x]
 ::questlog::path::_real_file mkdir $CWDE
 ::questlog::path::_real_file mkdir $CWDF
-set FE [::questlog::path::encode_cwd $CWDE]
+set FE [::harness::claude::folder_for_dir $CWDE]
 check "the two cwds collide in one encoded basename" \
-    [::questlog::path::encode_cwd $CWDF] $FE
+    [::harness::claude::folder_for_dir $CWDF] $FE
 set rr [file join $PROOT $FE rrrr.jsonl]
 write_session $rr {r-one r-two} "2026-05-19T06:00"
 file mtime $rr [clock scan "2026-05-19 06:01:00" -gmt 1]
-$SL on_scan_row [scanpath $rr]
+$SL on_scan_row [scanpath claude $rr]
 update
 # The resolver cannot pick between colliding candidates; the premise is a
 # session belonging to coll-x, so stamp its residence outright.

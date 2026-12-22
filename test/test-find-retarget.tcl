@@ -62,7 +62,7 @@ close $fh
 # ---- build a real Viewer and open the session from a search for "alpha" -------
 set V [::questlog::ui::Viewer new .v]
 pack .v -fill both -expand 1
-$V show $JP 0 {terms alpha nocase 1}
+$V show claude $JP 0 {terms alpha nocase 1}
 update idletasks
 update
 
@@ -121,7 +121,7 @@ fconfigure $fh -encoding utf-8
 puts $fh {{"type":"user","cwd":"/tmp/proj","timestamp":"2026-07-12T09:00:00Z","message":{"role":"user","content":"see the docs"}}}
 puts $fh {{"type":"assistant","timestamp":"2026-07-12T09:00:05Z","message":{"role":"assistant","model":"claude-3-5-sonnet-20241022","content":"Lead text. [QWORD docs](https://example.com/URLTOKEN) trailing words.","usage":{"input_tokens":10,"output_tokens":5}}}}
 close $fh
-$V show $JL 0 {}
+$V show claude $JL 0 {}
 update idletasks
 update
 $V find_show

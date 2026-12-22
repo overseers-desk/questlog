@@ -414,7 +414,7 @@ proc ::questlog::ui::app::run_tick {} {
             if {![$SessionList has_session $path]} continue
             if {[catch {file mtime $path} m]} continue
             if {$m eq [$SessionList stored_mtime $path]} continue
-            $Scan scan_path $path
+            $Scan scan_path [$SessionList sget $path harness] $path
         }
     }
     # The same tick refreshes the membership the active filters claim, so a session
@@ -460,19 +460,22 @@ proc ::questlog::ui::app::on_filter_change {state} {
     refresh_filter_members
 }
 
-# Every bookmarked session on disk, uuid -> {path}: one glob per project
-# folder and one stat per file, window or no window. It opens nothing and
+# Every bookmarked session on disk, uuid -> {path harness}: one glob per
+# store folder and one stat per file, window or no window. It opens nothing and
 # resolves no folder - this runs on the filter fast path and every poll tick,
 # and a filter may not read a transcript; the one or two members the banner
 # NAMES resolve later through the no-read resolver (member_name).
 proc ::questlog::ui::app::bookmarked_members {} {
     set out [dict create]
-    set root [::questlog::path::projects_root]
-    if {![file isdirectory $root]} { return $out }
-    foreach folder [glob -nocomplain -directory $root -type d -- *] {
-        foreach path [glob -nocomplain -directory $folder -- *.jsonl] {
-            if {![file executable $path]} continue
-            dict set out [file rootname [file tail $path]] [dict create path $path]
+    foreach harness [::questlog::harness::names] {
+        set root [::harness::${harness}::root]
+        if {![file isdirectory $root]} continue
+        foreach folder [glob -nocomplain -directory $root -type d -- *] {
+            foreach path [glob -nocomplain -directory $folder -- *.jsonl] {
+                if {![file executable $path]} continue
+                dict set out [::harness::${harness}::session_id $path] \
+                    [dict create path $path harness $harness]
+            }
         }
     }
     return $out
@@ -491,8 +494,9 @@ proc ::questlog::ui::app::on_labels {} {
     set members [dict create]
     dict for {uuid m} [bookmarked_members] {
         set path [dict get $m path]
-        dict set members $uuid [dict create path $path \
-            cwd [folder_cwd [file tail [file dirname $path]]]]
+        set harness [dict get $m harness]
+        dict set members $uuid [dict create path $path harness $harness \
+            cwd [folder_cwd $harness [::harness::${harness}::folder_of $path]]]
     }
     $LabelsWin show $members
 }
@@ -514,7 +518,8 @@ proc ::questlog::ui::app::on_widen {criterion} {
 # resolver cannot place resolves to "" and bounds nothing.
 proc ::questlog::ui::app::on_folder_bound {folder} {
     variable Toolbar
-    set cwd [folder_cwd $folder]
+    variable SessionList
+    set cwd [folder_cwd [$SessionList folder_harness $folder] $folder]
     if {$cwd eq ""} return
     $Toolbar add_value subtree [::questlog::path::canon_dir $cwd]
 }
@@ -801,19 +806,23 @@ proc ::questlog::ui::app::update_spinner {} {
 # browse default behind refresh_status. (No "this Mac": the design's wording is
 # from a macOS mock; questlog is the native Linux tool.)
 proc ::questlog::ui::app::bounds_status {} {
-    set pretty [::questlog::path::pretty_home [::questlog::path::projects_root]]
+    set pretty [join [lmap harness [::questlog::harness::names] {
+        ::questlog::path::pretty_home [::harness::${harness}::root]
+    }] ", "]
     return "$pretty · Claude Code CLI sessions · [corpus_count] total"
 }
 
-# Count the session files across every project folder, independent of the
-# toolbar window: a directory walk over <projects_root>/*/*.jsonl with no file
-# reads, cheap enough to recompute whenever the resting line is shown.
+# Count the session files across every store folder, independent of the
+# toolbar window: a directory walk with no file reads, cheap enough to
+# recompute whenever the resting line is shown.
 proc ::questlog::ui::app::corpus_count {} {
-    set root [::questlog::path::projects_root]
-    if {![file isdirectory $root]} { return 0 }
     set n 0
-    foreach folder [glob -nocomplain -directory $root -type d -- *] {
-        incr n [llength [glob -nocomplain -directory $folder -- *.jsonl]]
+    foreach harness [::questlog::harness::names] {
+        set root [::harness::${harness}::root]
+        if {![file isdirectory $root]} continue
+        foreach folder [glob -nocomplain -directory $root -type d -- *] {
+            incr n [llength [glob -nocomplain -directory $folder -- *.jsonl]]
+        }
     }
     return $n
 }
@@ -871,7 +880,8 @@ proc ::questlog::ui::app::restamp_subtree {} {
     $SessionList begin_batch
     foreach path [$SessionList all_session_paths] {
         if {[$SessionList sget $path folder_cwd] ne ""} continue
-        set cwd [$Scan folder_cwd [$SessionList sget $path folder]]
+        set cwd [$Scan folder_cwd [$SessionList sget $path harness] \
+                     [$SessionList sget $path folder]]
         if {$cwd eq ""} continue
         $SessionList sset $path folder_cwd [file normalize $cwd]
         if {![::questlog::scan::row_in_bounds $PrevSnapshot \
@@ -1012,7 +1022,7 @@ proc ::questlog::ui::app::on_open {path lineno} {
     } else {
         set name [::questlog::rename::current_ai_title $path]
     }
-    $Viewer show $path $lineno $CurrentQuery $name
+    $Viewer show [harness_of $path] $path $lineno $CurrentQuery $name
     if {$lineno > 0} {
         set ViewerPath "$path  (line $lineno)"
     } else {
@@ -1052,13 +1062,12 @@ proc ::questlog::ui::app::live_move_names {paths} {
     variable SessionList
     set out [list]
     foreach p $paths {
-        if {![$SessionList is_running [file rootname [file tail $p]]]} continue
-        set name ""
-        if {[$SessionList session_node $p] ne ""} {
-            set name [$SessionList sget $p slug]
-            if {$name eq ""} { set name [$SessionList sget $p first_user] }
-        }
-        if {$name eq ""} { set name [file rootname [file tail $p]] }
+        if {[$SessionList session_node $p] eq ""} continue
+        set uuid [$SessionList sget $p uuid]
+        if {![$SessionList is_running $uuid]} continue
+        set name [$SessionList sget $p slug]
+        if {$name eq ""} { set name [$SessionList sget $p first_user] }
+        if {$name eq ""} { set name $uuid }
         lappend out $name
     }
     return $out
@@ -1071,7 +1080,9 @@ proc ::questlog::ui::app::live_move_names {paths} {
 # than silently moving into an orphan, each with its own reason.
 proc ::questlog::ui::app::on_drop_move {paths target_folder_basename} {
     variable Scan
-    set dst_cwd [$Scan resolve_folder $target_folder_basename]
+    variable SessionList
+    set dst_cwd [$Scan resolve_folder [$SessionList folder_harness $target_folder_basename] \
+                     $target_folder_basename]
     if {![file isdirectory $dst_cwd]} {
         ::questlog::ui::error_box -title "Move session" -message [expr {$dst_cwd eq "" \
             ? "Cannot resolve destination folder: $target_folder_basename" \
@@ -1108,36 +1119,39 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
     # A live session must not be moved: renaming its jsonl out from under the
     # running process splits the transcript. The move dialog disables Move while
     # any are live; this guards the drag path too (and a race in either).
-    if {[$SessionList is_running [file rootname [file tail $src_path]]]} {
+    set harness [$SessionList sget $src_path harness]
+    if {[$SessionList is_running [$SessionList sget $src_path uuid]]} {
         error "session is live; close it before moving"
     }
     set src_cwd [::questlog::path::canon_dir [$SessionList sget $src_path folder_cwd]]
     if {$src_cwd ne "" && $src_cwd eq [::questlog::path::canon_dir $dst_cwd]} {
         return
     }
-    set new_folder [::questlog::path::encode_cwd $dst_cwd]
-    if {$new_folder eq [file tail [file dirname $src_path]]} {
-        # encode_cwd is lossy, so a different dst_cwd can share the session's
-        # on-disk dir: nothing to rename, relocate_card's re-stamp is the move.
+    set new_folder [::harness::${harness}::folder_for_dir $dst_cwd]
+    if {$new_folder eq [::harness::${harness}::folder_of $src_path]} {
+        # The folder encoding is lossy, so a different dst_cwd can share the
+        # session's on-disk dir: nothing to rename, relocate_card's re-stamp is
+        # the move.
         set new_path $src_path
     } else {
-        set new_path [::questlog::path::move_session $src_path $dst_cwd]
+        set new_path [::questlog::path::move_session $harness $src_path $dst_cwd]
     }
     $SessionList relocate_card $src_path $new_path $new_folder $dst_cwd
     # When the open session is the one moved, follow it in the viewer too, so its
     # ⋯ verbs act on the new location instead of the vanished old path (Move would
     # no-op, Bookmark/Rename would throw). A subagent transcript of the moved
-    # parent counts: its sidecar dir relocated with the parent, so a child open in
-    # the viewer must repoint to its new path under the parent's new residence.
-    # The bottom bar's path line tracks the same move.
+    # parent counts: it moved with the parent, keeping its place relative to the
+    # parent's folder, so a child open in the viewer must repoint to its new path
+    # under the parent's new residence. The bottom bar's path line tracks the
+    # same move.
     if {[info exists Viewer] && $Viewer ne ""} {
         set vp [$Viewer current_path]
-        set base_old [file rootname $src_path]
         set new_vp ""
         if {$vp eq $src_path} {
             set new_vp $new_path
-        } elseif {[string match "$base_old/*" $vp]} {
-            set new_vp "[file rootname $new_path][string range $vp [string length $base_old] end]"
+        } elseif {$vp ne "" && [::harness::${harness}::parent $vp] eq $src_path} {
+            set new_vp [file dirname $new_path][string range $vp \
+                [string length [file dirname $src_path]] end]
         }
         if {$new_vp ne ""} {
             $Viewer relocate $new_vp
@@ -1202,18 +1216,19 @@ proc ::questlog::ui::app::on_rename_request {path} {
     variable SessionList
     # Current title and uuid come from the file (scan_one is a pure read), the
     # source of truth, so the dialog prefill never depends on the view's model.
-    set row [$Scan scan_one $path]
+    set harness [harness_of $path]
+    set row [$Scan scan_one $harness $path]
     set current [dict getdef $row slug ""]
-    set uuid    [dict getdef $row uuid [file rootname [file tail $path]]]
+    set uuid    [dict getdef $row uuid [::harness::${harness}::session_id $path]]
     set entered [prompt_rename $current $uuid]
     if {$entered eq "<cancelled>"} return
-    set slug [::questlog::rename::apply $path $entered]
+    set slug [::questlog::rename::apply $harness $path $entered]
     # Re-scan into the model so the new title is fresh everywhere: the rename
     # appended records and moved the mtime, so the published row freshens the
     # store's copy, and a session that is renamed, quit, then run again
     # re-surfaces under its new title. refresh_row then redraws the row if it
     # is currently shown.
-    on_scan_path $path
+    on_scan_path $harness $path
     $SessionList refresh_row $path $slug
     # The viewer's strip states the name too; a rename of the session on screen
     # is news for both places, not just the row.
@@ -1296,21 +1311,21 @@ proc ::questlog::ui::app::track_rename_ok {dlg uuid} {
 # Synchronously scan one file and publish it through the row stream, for the
 # reconciler to surface a running session that the windowed scan has not
 # reached.
-proc ::questlog::ui::app::on_scan_path {path} {
+proc ::questlog::ui::app::on_scan_path {harness path} {
     variable Scan
     # scan_path publishes through the buffered stream, but this seam's callers
     # (the running reconciler, show_excluded) read the store synchronously
     # after it returns, so drain the buffer before handing the row back.
-    set row [$Scan scan_path $path]
+    set row [$Scan scan_path $harness $path]
     flush_scan 0
     return $row
 }
 
 # A session's subagents as child row dicts, for the list to render under it on
 # expand (issue #13). A pure read; children live only in the list's model.
-proc ::questlog::ui::app::on_subagents {path} {
+proc ::questlog::ui::app::on_subagents {harness path} {
     variable Scan
-    return [$Scan subagents_for $path]
+    return [$Scan subagents_for $harness $path]
 }
 
 # Queue the cost second pass for one subagent file, at the head of the
@@ -1333,9 +1348,20 @@ proc ::questlog::ui::app::on_subagent_cost {path} {
 # (the Folders cache and the filesystem walk) and not resolve_folder, which peeks
 # inside a transcript. A folder it cannot resolve shows as its basename, which is
 # all a transcript read would have yielded for it anyway.
-proc ::questlog::ui::app::folder_cwd {folder} {
+proc ::questlog::ui::app::folder_cwd {harness folder} {
     variable Scan
-    return [$Scan folder_cwd $folder]
+    return [$Scan folder_cwd $harness $folder]
+}
+
+# The harness of a session a widget names by its path alone (an open, or a
+# rename from the list, the viewer or the labels window): the list's, when it
+# holds the session, else the one that claims the file.
+proc ::questlog::ui::app::harness_of {path} {
+    variable SessionList
+    if {[$SessionList session_node $path] ne ""} {
+        return [$SessionList sget $path harness]
+    }
+    return [::questlog::harness::of_file $path]
 }
 
 # The scan's differential-skip memory: the mtime the session list's store

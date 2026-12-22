@@ -43,7 +43,7 @@ proc noop {args} {}
 # mtime `ago` days back. The directory is made unless the caller says not to.
 proc write_session {cwd name ago {mkdir 1}} {
     if {$mkdir} { ::questlog::path::_real_file mkdir $cwd }
-    set folder [::questlog::path::encode_cwd $cwd]
+    set folder [::harness::claude::folder_for_dir $cwd]
     set dir [file join $::SAND .claude projects $folder]
     ::questlog::path::_real_file mkdir $dir
     set path [file join $dir $name.jsonl]
@@ -66,13 +66,13 @@ set glaze1 [write_session $GLAZE glaze-1 2]
 set ash1   [write_session $ASH   ash-1   3 0]
 set wheel1 [write_session $WHEEL wheel-1 4]
 set kiln2  [write_session $KILN  kiln-2  5]
-foreach v {KILN GLAZE ASH WHEEL} { set F_$v [::questlog::path::encode_cwd [set $v]] }
+foreach v {KILN GLAZE ASH WHEEL} { set F_$v [::harness::claude::folder_for_dir [set $v]] }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc resolvef {f}      { return [$::Scan folder_cwd $f] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}      { return [$::Scan folder_cwd $harness $f] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop \
             ::questlog::ui::app::on_drop_move noop noop noop scanpath noop subagentsf noop]

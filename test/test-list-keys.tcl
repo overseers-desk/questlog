@@ -41,7 +41,7 @@ proc noop {args} {}
 # mtime `ago` days back.
 proc write_session {cwd name ago} {
     ::questlog::path::_real_file mkdir $cwd
-    set folder [::questlog::path::encode_cwd $cwd]
+    set folder [::harness::claude::folder_for_dir $cwd]
     set dir [file join $::SAND .claude projects $folder]
     ::questlog::path::_real_file mkdir $dir
     set path [file join $dir $name.jsonl]
@@ -61,14 +61,14 @@ set SHUTTLE [file join $LOOM shuttle]
 set loom1    [write_session $LOOM    loom-1    1]
 set shuttle1 [write_session $SHUTTLE shuttle-1 2]
 set shuttle2 [write_session $SHUTTLE shuttle-2 3]
-set F_LOOM    [::questlog::path::encode_cwd $LOOM]
-set F_SHUTTLE [::questlog::path::encode_cwd $SHUTTLE]
+set F_LOOM    [::harness::claude::folder_for_dir $LOOM]
+set F_SHUTTLE [::harness::claude::folder_for_dir $SHUTTLE]
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc resolvef {f}      { return [$::Scan folder_cwd $f] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}      { return [$::Scan folder_cwd $harness $f] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 # The open callback is the witness that a move never reads a session.
 set ::opened [list]

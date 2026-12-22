@@ -1,7 +1,7 @@
 package require Tcl 9
 
 namespace eval ::questlog::path {
-    namespace export encode_cwd projects_root pretty_home display_label \
+    namespace export pretty_home display_label \
         list_all_projects ensure_project_folder candidate_cwds_for \
         move_session set_bookmark clear_bookmark launch_cwd canon_dir \
         container_tree
@@ -11,7 +11,7 @@ namespace eval ::questlog::path {
 # dispatcher that rejects the mutating subcommands. Anything outside
 # this file that tries to mkdir, rename, delete or copy a path will
 # fail loudly at the call site instead of silently producing an orphan
-# folder under ~/.claude/projects/. Read-only subcommands (isdirectory,
+# folder in a session store. Read-only subcommands (isdirectory,
 # mtime, size, dirname, tail, join, normalize, exists, isfile, ...)
 # pass through untouched - the rest of the codebase uses them
 # constantly for legitimate non-mutating purposes. One that writes a
@@ -53,21 +53,13 @@ proc ::questlog::path::canon_dir {dir} {
 }
 
 # Display-only: abbreviate a leading $HOME to ~. The model keeps absolute
-# paths so encode_cwd, xdg-open and the resume command stay literal.
+# paths so folder_for_dir, xdg-open and the resume command stay literal.
 proc ::questlog::path::pretty_home {path} {
     set home [file home]
     if {$path eq $home || [string match "$home/*" $path]} {
         return "~[string range $path [string length $home] end]"
     }
     return $path
-}
-
-# Root of the on-disk Claude session store; the shared cache stands in when the user's own is absent.
-proc ::questlog::path::projects_root {} {
-    set root [file join [::questlog::config::claude_dir] projects]
-    set cache /var/local/cache/claude/projects
-    if {![file isdirectory $root] && [file isdirectory $cache]} { return $cache }
-    return $root
 }
 
 # The directory questlog was launched from. Prefer the shell's logical
@@ -83,30 +75,6 @@ proc ::questlog::path::launch_cwd {} {
     return [pwd]
 }
 
-# Encode an ABSOLUTE path into the basename form Claude uses on disk:
-# every non-alphanumeric character collapses to '-'. This matches Claude
-# Code's own encoding, so it can be compared against on-disk basenames
-# and used to create the destination folder for a move. The inverse is
-# not algorithmic - see candidate_cwds_for, which walks the filesystem.
-#
-# Normalises first so that callers that pass a trailing slash, doubled
-# slashes, '.', '..' or other un-canonical forms produce the same basename
-# Claude itself would have written for the canonical cwd. The input must
-# be an absolute path; for encoding a bare directory-entry name (single
-# component, no slashes) use _encode_segment.
-proc ::questlog::path::encode_cwd {cwd} {
-    if {$cwd eq ""} { return "" }
-    return [_encode_segment [file normalize $cwd]]
-}
-
-# Pure regsub: every non-alphanumeric character to '-'. No normalisation,
-# no filesystem touch. The right tool for encoding a bare directory name
-# obtained from glob (e.g. inside _walk), where calling file normalize
-# would (mis-)resolve the bare name against the process cwd.
-proc ::questlog::path::_encode_segment {name} {
-    return [regsub -all {[^A-Za-z0-9]} $name -]
-}
-
 # The user-facing label for a project folder: its resolved cwd relative to
 # the cwd of the folder it sits under, or abbreviated and absolute when it
 # sits under none; otherwise the raw basename, which is honest about the
@@ -119,10 +87,10 @@ proc ::questlog::path::display_label {cwd folder_basename {parent_cwd ""}} {
     return [string range $cwd [string length $pre] end]
 }
 
-# Every project folder basename on disk under ~/.claude/projects/, sorted:
-# what exists whether or not the session list has loaded a session from it.
-proc ::questlog::path::list_all_projects {} {
-    set root [projects_root]
+# Every folder basename in a harness's store, sorted: what exists whether or
+# not the session list has loaded a session from it.
+proc ::questlog::path::list_all_projects {harness} {
+    set root [::harness::${harness}::root]
     if {![file isdirectory $root]} { return [list] }
     return [lsort [lmap d [glob -nocomplain -directory $root -type d -- *] { file tail $d }]]
 }
@@ -133,14 +101,14 @@ proc ::questlog::path::list_all_projects {} {
 # name a real directory, refuse rather than silently create an orphan
 # project folder from a typo'd path. The mkdir reaches through the
 # private _real_file because the public `file` is the trap from above.
-proc ::questlog::path::ensure_project_folder {cwd} {
+proc ::questlog::path::ensure_project_folder {harness cwd} {
     if {$cwd eq ""} { error "destination cwd is empty" }
     set normalized [file normalize $cwd]
     if {![file isdirectory $normalized]} {
         error "no such directory: $normalized"
     }
-    set folder [encode_cwd $normalized]
-    set dir [file join [projects_root] $folder]
+    set folder [::harness::${harness}::folder_for_dir $normalized]
+    set dir [file join [::harness::${harness}::root] $folder]
     if {![file isdirectory $dir]} { ::questlog::path::_real_file mkdir $dir }
     return $dir
 }
@@ -151,7 +119,7 @@ proc ::questlog::path::ensure_project_folder {cwd} {
 # any future caller that skipped ensure_project_folder), and the
 # source file must exist. The actual rename goes through _real_file
 # because the public `file` is the trap.
-proc ::questlog::path::move_session {src_path dst_cwd} {
+proc ::questlog::path::move_session {harness src_path dst_cwd} {
     if {![file isfile $src_path]} {
         error "source not found: $src_path"
     }
@@ -160,7 +128,7 @@ proc ::questlog::path::move_session {src_path dst_cwd} {
     if {![file isdirectory $normalized]} {
         error "no such directory: $normalized"
     }
-    set dst_folder [ensure_project_folder $normalized]
+    set dst_folder [ensure_project_folder $harness $normalized]
     set src_folder [file dirname $src_path]
     if {[file normalize $src_folder] eq [file normalize $dst_folder]} {
         error "source and destination are the same folder"
@@ -173,7 +141,7 @@ proc ::questlog::path::move_session {src_path dst_cwd} {
     # (<folder>/<uuid>/subagents/agent-*.jsonl). Move it alongside the jsonl in the
     # same operation, or the chevron, child rows and their cost vanish on the next
     # rescan and the files are orphaned in the source folder.
-    set uuid [file rootname [file tail $src_path]]
+    set uuid [::harness::${harness}::session_id $src_path]
     set src_side [file join $src_folder $uuid]
     set dst_side [file join $dst_folder $uuid]
     set move_side [file isdirectory $src_side]
@@ -206,27 +174,31 @@ proc ::questlog::path::clear_bookmark {path} {
     return 1
 }
 
-# Find every real directory on disk whose Claude-encoded basename equals
-# $basename. Claude Code replaces every non-alphanumeric in the cwd with
-# '-', which loses the boundary between '/', '.', '-', '_' and so on.
-# Recover ambiguities by walking the filesystem level by level: at each
-# step glob the current directory and accept any child whose own encoded
-# form equals one of the next 1..k '-'-segments of the remaining basename.
+# Find every real directory on disk whose folder name in a harness's store
+# equals $basename, for a harness that names a folder by encoding the whole
+# directory path with encode_segment. Such an encoding is lossy (Claude Code's
+# makes every character but a letter or digit '-', losing the boundary between
+# '/', '.', '-', '_' and so on), so recover ambiguities by walking the
+# filesystem level by level: at each step glob the current directory and
+# accept any child whose own encoded form equals one of the next 1..k
+# separator-delimited segments of the remaining basename, the separator being
+# what the encoding writes for '/'.
 # Returns the list of recovered paths. Empty list means the original
 # directory is gone (a "black hole" that should not be offered as a
 # destination). A list of length > 1 means the basename is genuinely
 # ambiguous and the caller has to present each candidate.
-proc ::questlog::path::candidate_cwds_for {basename} {
-    if {$basename eq ""} { return [list] }
-    if {[string index $basename 0] eq "-"} {
+proc ::questlog::path::candidate_cwds_for {harness basename} {
+    set sep [::harness::${harness}::encode_segment /]
+    if {$basename eq "" || $sep eq ""} { return [list] }
+    if {[string index $basename 0] eq $sep} {
         set rest [string range $basename 1 end]
     } else {
         set rest $basename
     }
-    return [_walk "/" [split $rest -]]
+    return [_walk $harness $sep "/" [split $rest $sep]]
 }
 
-proc ::questlog::path::_walk {dir parts} {
+proc ::questlog::path::_walk {harness sep dir parts} {
     if {[llength $parts] == 0} { return [list $dir] }
     set entries [concat \
         [glob -nocomplain -directory $dir -type d -tails -- *] \
@@ -236,10 +208,10 @@ proc ::questlog::path::_walk {dir parts} {
     set out [list]
     set n [llength $parts]
     for {set k 1} {$k <= $n} {incr k} {
-        set encoded [join [lrange $parts 0 [expr {$k-1}]] -]
+        set encoded [join [lrange $parts 0 [expr {$k-1}]] $sep]
         foreach entry $entries {
-            if {[_encode_segment $entry] eq $encoded} {
-                foreach r [_walk [file join $dir $entry] \
+            if {[::harness::${harness}::encode_segment $entry] eq $encoded} {
+                foreach r [_walk $harness $sep [file join $dir $entry] \
                                  [lrange $parts $k end]] {
                     lappend out $r
                 }

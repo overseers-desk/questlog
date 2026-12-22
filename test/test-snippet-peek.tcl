@@ -58,9 +58,9 @@ file mtime $SP $when
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
@@ -98,7 +98,7 @@ check "session rendered" [$SL sflag $SP rendered] 1
 set LONG "the quick brown fox jumps over the lazy dog and then keeps running far\
  past the right edge of the narrow session-list column where a reader cannot see\
  the trailing context without this hover reveal working end to end"
-set matches [list [dict create path $SP folder $FA btype tool_use content $LONG lineoff 5]]
+set matches [list [dict create harness claude path $SP folder $FA btype tool_use content $LONG lineoff 5]]
 $SL add_session_matches $matches
 update
 
@@ -142,7 +142,7 @@ check "leave takes the panel down" [revealed] ""
 #     regression - the no-splice assertion above is the guard.)
 set PCT {printf %s lands 50% done and %% stays doubled}
 $SL add_session_matches \
-    [list [dict create path $SP folder $FA btype tool_use content $PCT lineoff 9]]
+    [list [dict create harness claude path $SP folder $FA btype tool_use content $PCT lineoff 9]]
 update
 set ptag [lindex [lsearch -all -inline -glob [$TX tag names] n#*] end]
 eval [$TX tag bind $ptag <Enter>]

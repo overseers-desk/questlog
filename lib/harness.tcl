@@ -14,13 +14,41 @@
 # harness that has no such thing, so a caller never tests for the proc.
 namespace eval ::questlog::harness {
     # entry -> {argument names, required, the answer of a harness without it}
+    #   label           the name a reader knows the harness by
+    #   root            the directory its session store lives in
+    #   owns_line       1 iff a session file opening with this line is its own
+    #   config_dir      the directory it keeps its own settings in
+    #   session_id      the id of the session whose transcript is at path
+    #   find            the transcript paths of the session with this id
+    #   children        the transcripts of the subagents the session at path ran
+    #   parent          the session transcript a subagent's transcript belongs
+    #                   to, "" for a transcript that is not a subagent's
+    #   child_info      a subagent's {agent_type <t> description <d>}
+    #   folder_of       the store folder a session (or its subagent) is filed in
+    #   folder_for_dir  the store folder for sessions run in a directory
+    #   encode_segment  one path segment as folder_for_dir writes it, for a
+    #                   store whose folder names cannot be decoded, only
+    #                   matched against an encoded walk of the filesystem
     variable Interface {
-        label     {{}     1 {}}
-        root      {{}     1 {}}
-        owns_line {{line} 1 {}}
+        label          {{}     1 {}}
+        root           {{}     1 {}}
+        owns_line      {{line} 1 {}}
+        config_dir     {{}     0 {}}
+        session_id     {{path} 1 {}}
+        find           {{id}   1 {}}
+        children       {{path} 0 {}}
+        parent         {{path} 0 {}}
+        child_info     {{path} 0 {}}
+        folder_of      {{path} 1 {}}
+        folder_for_dir {{dir}  0 {}}
+        encode_segment {{name} 0 {}}
     }
-    variable Members [dict create]   ;# name -> the entries its module defined
-    variable Filled [dict create]    ;# the procs `admit` defined, as a set
+    # A second source (a CLI worker sources the launcher, then the prelude)
+    # keeps what the first admitted.
+    if {![info exists ::questlog::harness::Members]} {
+        variable Members [dict create]   ;# name -> the entries its module defined
+        variable Filled [dict create]    ;# the procs `admit` defined, as a set
+    }
 }
 
 proc ::questlog::harness::load {} {

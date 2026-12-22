@@ -64,7 +64,7 @@ close $fh
 # ---- build a real Viewer and show the session ----------------------------------
 set V [::questlog::ui::Viewer new .v]
 pack .v -fill both -expand 1
-$V show $JP 0 [dict create terms {TBLTOKEN} nocase 0]
+$V show claude $JP 0 [dict create terms {TBLTOKEN} nocase 0]
 update idletasks
 update
 
@@ -125,7 +125,7 @@ check "message copy keeps the raw table source" \
 
 # 9. Reload: the previous document's tables go with its text, frames and
 #    all, and only the new document's tables stand.
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 foreach m [tblwins] {

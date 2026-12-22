@@ -1,5 +1,5 @@
 #!/usr/bin/env tclsh9.0
-# `subtree` is the scan's enumeration root: list_paths_for walks only the folders
+# `subtree` is the scan's enumeration root: list_pairs_for walks only the folders
 # at or below the bounded directory, so out-of-bounds sessions are never opened.
 # Because encode_cwd is lossy (every non-alphanumeric -> -), the folder-name test
 # can pull in a hyphenated sibling (.../proj-x looks like a child of .../proj);
@@ -21,7 +21,7 @@ source [file join $ROOT lib match.tcl]
 source [file join $ROOT lib scan.tcl]
 
 set SUBROOT /tmp/questlog-subtree-test-[pid]
-proc ::questlog::path::projects_root {} { return $::SUBROOT }
+proc ::harness::claude::root {} { return $::SUBROOT }
 
 set fails 0
 proc check {name expected actual} {
@@ -53,14 +53,14 @@ mkf -home-test-code-other     /home/test/code/other     dddd
 set U [list /home/test/code/proj]
 
 # ---- folder_subtree_candidate: the enumeration test (name only, no read) ----
-check cand_exact      1 [::questlog::scan::folder_subtree_candidate -home-test-code-proj $U]
-check cand_child      1 [::questlog::scan::folder_subtree_candidate -home-test-code-proj-sub $U]
-check cand_hyphen_sib 1 [::questlog::scan::folder_subtree_candidate -home-test-code-proj-x $U]
-check cand_other      0 [::questlog::scan::folder_subtree_candidate -home-test-code-other $U]
+check cand_exact      1 [::questlog::scan::folder_subtree_candidate claude -home-test-code-proj $U]
+check cand_child      1 [::questlog::scan::folder_subtree_candidate claude -home-test-code-proj-sub $U]
+check cand_hyphen_sib 1 [::questlog::scan::folder_subtree_candidate claude -home-test-code-proj-x $U]
+check cand_other      0 [::questlog::scan::folder_subtree_candidate claude -home-test-code-other $U]
 
-# ---- list_paths_for walks only candidate folders (other never enumerated) ----
+# ---- list_pairs_for walks only candidate folders (other never enumerated) ----
 set s [::questlog::Scan new {} {}]
-set lp_folders [lsort -unique [lmap p [$s list_paths_for [dict create since all subtree $U]] \
+set lp_folders [lsort -unique [lmap p [lmap p [$s list_pairs_for [dict create since all subtree $U]] {lindex $p 0}] \
                                    {file tail [file dirname $p]}]]
 check enum_excludes_other  0 [expr {"-home-test-code-other"    in $lp_folders}]
 check enum_keeps_proj      1 [expr {"-home-test-code-proj"     in $lp_folders}]
@@ -71,18 +71,18 @@ check enum_keeps_hyphen    1 [expr {"-home-test-code-proj-x"   in $lp_folders}]
 # exist on the running machine, so the resolver answers the cwd the
 # transcripts record (gone, but named), the stamp carries it, and the bound
 # reads it as the folder's place. The hyphenated sibling still drops. ----
-set rp [$s stamp_subtree [$s scan_one $SUBROOT/-home-test-code-proj/aaaa.jsonl]]
-set rc [$s stamp_subtree [$s scan_one $SUBROOT/-home-test-code-proj-sub/bbbb.jsonl]]
-set rx [$s stamp_subtree [$s scan_one $SUBROOT/-home-test-code-proj-x/cccc.jsonl]]
+set rp [$s stamp_subtree [$s scan_one claude $SUBROOT/-home-test-code-proj/aaaa.jsonl]]
+set rc [$s stamp_subtree [$s scan_one claude $SUBROOT/-home-test-code-proj-sub/bbbb.jsonl]]
+set rx [$s stamp_subtree [$s scan_one claude $SUBROOT/-home-test-code-proj-x/cccc.jsonl]]
 check gone_stamp_recorded    /home/test/code/proj [dict get $rp folder_cwd]
 check gone_exact             1 [::questlog::scan::row_subtree_match $rp $U]
 check gone_child             1 [::questlog::scan::row_subtree_match $rc $U]
 check gone_hyphen_sibling    0 [::questlog::scan::row_subtree_match $rx $U]
 # cwd_hint also empty: the encoded folder name is the last evidence.
-set rblank [dict create folder -home-test-code-proj-sub cwd_hint "" folder_cwd ""]
+set rblank [dict create harness claude folder -home-test-code-proj-sub cwd_hint "" folder_cwd ""]
 check gone_blank_by_name     1 [::questlog::scan::row_subtree_match $rblank $U]
 check gone_blank_other       0 [::questlog::scan::row_subtree_match \
-                                    [dict create folder -home-test-code-other cwd_hint ""] $U]
+                                    [dict create harness claude folder -home-test-code-other cwd_hint ""] $U]
 
 # ---- canon_dir: the entry-point canonicaliser both the toolbar's folder
 # editor and the CLI's --subtree run a typed path through. Tcl 9 expands ~
@@ -112,21 +112,21 @@ foreach d [list $BASE/proj $BASE/proj/sub $BASE/other $BASE/we\[i\]rd $BASE/weir
     ::questlog::path::_real_file mkdir $d
 }
 set P $BASE/proj
-mkf [::questlog::path::encode_cwd $P]        $P        r001    ;# resident
-mkf [::questlog::path::encode_cwd $P/sub]    $P/sub    r002    ;# subdir resident
-mkf [::questlog::path::encode_cwd $P]        $BASE/other mv01  ;# moved INTO proj's folder
-mkf [::questlog::path::encode_cwd $BASE/other] $P/sub  mv02    ;# moved OUT to other's folder
-mkf [::questlog::path::encode_cwd $BASE/we\[i\]rd] $BASE/we\[i\]rd w001
-mkf [::questlog::path::encode_cwd $BASE/weird]     $BASE/weird     w002
+mkf [::harness::claude::folder_for_dir $P]        $P        r001    ;# resident
+mkf [::harness::claude::folder_for_dir $P/sub]    $P/sub    r002    ;# subdir resident
+mkf [::harness::claude::folder_for_dir $P]        $BASE/other mv01  ;# moved INTO proj's folder
+mkf [::harness::claude::folder_for_dir $BASE/other] $P/sub  mv02    ;# moved OUT to other's folder
+mkf [::harness::claude::folder_for_dir $BASE/we\[i\]rd] $BASE/we\[i\]rd w001
+mkf [::harness::claude::folder_for_dir $BASE/weird]     $BASE/weird     w002
 
 set s2 [::questlog::Scan new {} {}]
 set root $SUBROOT
-set r_res  [$s2 stamp_subtree [$s2 scan_one $root/[::questlog::path::encode_cwd $P]/r001.jsonl]]
-set r_sub  [$s2 stamp_subtree [$s2 scan_one $root/[::questlog::path::encode_cwd $P/sub]/r002.jsonl]]
-set r_min  [$s2 stamp_subtree [$s2 scan_one $root/[::questlog::path::encode_cwd $P]/mv01.jsonl]]
-set r_mout [$s2 stamp_subtree [$s2 scan_one $root/[::questlog::path::encode_cwd $BASE/other]/mv02.jsonl]]
-set r_wb   [$s2 stamp_subtree [$s2 scan_one $root/[::questlog::path::encode_cwd $BASE/we\[i\]rd]/w001.jsonl]]
-set r_wp   [$s2 stamp_subtree [$s2 scan_one $root/[::questlog::path::encode_cwd $BASE/weird]/w002.jsonl]]
+set r_res  [$s2 stamp_subtree [$s2 scan_one claude $root/[::harness::claude::folder_for_dir $P]/r001.jsonl]]
+set r_sub  [$s2 stamp_subtree [$s2 scan_one claude $root/[::harness::claude::folder_for_dir $P/sub]/r002.jsonl]]
+set r_min  [$s2 stamp_subtree [$s2 scan_one claude $root/[::harness::claude::folder_for_dir $P]/mv01.jsonl]]
+set r_mout [$s2 stamp_subtree [$s2 scan_one claude $root/[::harness::claude::folder_for_dir $BASE/other]/mv02.jsonl]]
+set r_wb   [$s2 stamp_subtree [$s2 scan_one claude $root/[::harness::claude::folder_for_dir $BASE/we\[i\]rd]/w001.jsonl]]
+set r_wp   [$s2 stamp_subtree [$s2 scan_one claude $root/[::harness::claude::folder_for_dir $BASE/weird]/w002.jsonl]]
 
 check res_stamp             $P [dict get $r_res folder_cwd]
 check res_exact             1 [::questlog::scan::row_subtree_match $r_res [list $P]]
@@ -149,7 +149,7 @@ check metachar_no_shadow    0 [::questlog::scan::row_subtree_match $r_wp [list $
 # what a fresh walk admits, so a warm GUI and a fresh scan answer the bounds
 # alike ----
 set ::pub [list]
-foreach f [glob -directory $root -- */*.jsonl] { lappend ::pub [$s2 scan_path $f] }
+foreach f [glob -directory $root -- */*.jsonl] { lappend ::pub [$s2 scan_path claude $f] }
 set snapP [dict create since all subtree [list $P]]
 set got [lsort [lmap r $::pub {expr {
     [::questlog::scan::row_in_bounds $snapP $r]
@@ -159,7 +159,7 @@ $s2 destroy
 ::questlog::path::_real_file delete -force $BASE
 
 # ---- no subtree bound: every folder is walked (show-all) ----
-set all_folders [lsort -unique [lmap p [$s list_paths_for [dict create since all]] \
+set all_folders [lsort -unique [lmap p [lmap p [$s list_pairs_for [dict create since all]] {lindex $p 0}] \
                                     {file tail [file dirname $p]}]]
 check no_scope_walks_other 1 [expr {"-home-test-code-other" in $all_folders}]
 

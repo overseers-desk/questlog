@@ -91,7 +91,7 @@ $Text configure -height 14
 # Open the session afresh on a tab.
 proc open_on {tab} {
     write_lines $::JP $::SESSION
-    $::V show $::JP 0 $::QUERY
+    $::V show claude $::JP 0 $::QUERY
     $::V forget [peek WatchTok]
     $::V band_show $tab
     update
@@ -209,7 +209,7 @@ check "quotes: a rewind keeps the selected row" [[lb quotes] curselection] 14
 
 # ---- 4. opening a session from a search still lands on Matches ----------------
 open_on turns
-$V show $JP 0 $QUERY
+$V show claude $JP 0 $QUERY
 check "a search opens the band on its first match" \
     [list [peek BandOpen] [peek BandTab] [[lb matches] curselection]] {1 matches 0}
 

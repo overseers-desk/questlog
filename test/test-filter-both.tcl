@@ -107,9 +107,9 @@ foreach p [list $Ap $Cp $Dp] { ::questlog::path::set_bookmark $p }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 proc widen {criterion} { set ::widened $criterion }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
@@ -133,14 +133,14 @@ proc settle {} { update; after 400; update }
 # running on this machine (uuid -> {path cwd}), the bookmark sweep every +x file
 # on disk (uuid -> {path}). Neither owes anything to the search's window.
 set RUN [dict create \
-    bbbb [dict create path $Bp cwd $INSIDE] \
-    cccc [dict create path $Cp cwd $INSIDE] \
-    dddd [dict create path $Dp cwd $OUTSIDE] \
-    eeee [dict create path $Ep cwd $ELSEWHERE]]
+    bbbb [dict create harness claude path $Bp cwd $INSIDE] \
+    cccc [dict create harness claude path $Cp cwd $INSIDE] \
+    dddd [dict create harness claude path $Dp cwd $OUTSIDE] \
+    eeee [dict create harness claude path $Ep cwd $ELSEWHERE]]
 set BM [dict create \
-    aaaa [dict create path $Ap] \
-    cccc [dict create path $Cp] \
-    dddd [dict create path $Dp]]
+    aaaa [dict create harness claude path $Ap] \
+    cccc [dict create harness claude path $Cp] \
+    dddd [dict create harness claude path $Dp]]
 set LIVE [dict create bbbb $Bp cccc $Cp dddd $Dp eeee $Ep]
 
 # The poll's job, as app.tcl does it: gather a set for each filter that has one and

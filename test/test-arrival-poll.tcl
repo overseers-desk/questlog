@@ -65,9 +65,9 @@ set cwdB [file join $W projB]
 set cwdX [file normalize [file join $SAND out projX]]
 ::questlog::path::_real_file mkdir $cwdA $cwdB $cwdX
 
-proc spath {cwd uuid} { return [file join $::PROOT [::questlog::path::encode_cwd $cwd] $uuid.jsonl] }
-set folderA [::questlog::path::encode_cwd $cwdA]
-set folderB [::questlog::path::encode_cwd $cwdB]
+proc spath {cwd uuid} { return [file join $::PROOT [::harness::claude::folder_for_dir $cwd] $uuid.jsonl] }
+set folderA [::harness::claude::folder_for_dir $cwdA]
+set folderB [::harness::claude::folder_for_dir $cwdB]
 set dirA [file join $PROOT $folderA]
 set dirB [file join $PROOT $folderB]
 
@@ -83,10 +83,10 @@ set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop \
     {} {} [list apply {{p} { $::SL stored_mtime $p }}]]
 set ::SCANS 0
-oo::objdefine $::Scan method scan_one {path} { incr ::SCANS; next $path }
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
-proc resolvef {f}      { return "" }
+oo::objdefine $::Scan method scan_one {harness path} { incr ::SCANS; next $harness $path }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
+proc resolvef {harness f}      { return "" }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop noop \
             scanpath noop subagentsf noop]

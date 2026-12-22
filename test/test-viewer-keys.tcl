@@ -71,7 +71,7 @@ pack .v -fill both -expand 1
 set Text [$V textwidget]
 # A short viewport, so the transcript scrolls under it by a known amount.
 $Text configure -height 10
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 

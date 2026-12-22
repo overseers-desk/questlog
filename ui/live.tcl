@@ -18,8 +18,8 @@ namespace eval ::questlog::ui::live {
     namespace export running_uuids running_sessions
 }
 
-# Returns a dict: uuid -> {path <p> cwd <c>}. The path is where the
-# running process would write (projects_root / encode_cwd(cwd) /
+# Returns a dict: uuid -> {path <p> cwd <c> harness claude}. The path is
+# where the running process would write (the store folder for cwd, file
 # uuid.jsonl); for a session the manager has moved this no longer names
 # the on-disk file, so callers MATCH by uuid (stable across a move) and
 # use the path only to scan a freshly-started session into view. The cwd
@@ -34,7 +34,7 @@ namespace eval ::questlog::ui::live {
 # A session runs under whichever profile (config dir) launched it, and each
 # profile keeps its own registry, so every registry_dirs entry is read; a
 # registry two profiles share by symlink yields each uuid once. The path is
-# still under questlog's own projects_root, never the launching profile's:
+# still under questlog's own store root, never the launching profile's:
 # where profiles share one projects/ (by symlink) that names the file the list
 # holds, and a different spelling of it would not match the row's path.
 proc ::questlog::ui::live::running_sessions {} {
@@ -51,9 +51,9 @@ proc ::questlog::ui::live::running_sessions {} {
             set cwd ""
             regexp {"cwd":"([^"]+)"} $txt -> cwd
             if {![proc_alive_matching $pid $procstart]} continue
-            set path [file join [::questlog::path::projects_root] \
-                          [::questlog::path::encode_cwd $cwd] $uuid.jsonl]
-            dict set out $uuid [dict create path $path cwd $cwd]
+            set path [file join [::harness::claude::root] \
+                          [::harness::claude::folder_for_dir $cwd] $uuid.jsonl]
+            dict set out $uuid [dict create path $path cwd $cwd harness claude]
         }
     }
     return $out
@@ -63,7 +63,7 @@ proc ::questlog::ui::live::running_sessions {} {
 # ~/.claude* profile's. A profile whose CLAUDE_CONFIG_DIR lies outside the
 # ~/.claude* pattern is not found.
 proc ::questlog::ui::live::registry_dirs {} {
-    set profiles [list [::questlog::config::claude_dir]]
+    set profiles [list [::harness::claude::config_dir]]
     if {![catch {file home} home] && $home ne ""} {
         lappend profiles {*}[glob -nocomplain -type d -directory $home -- .claude*]
     }

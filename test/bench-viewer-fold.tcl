@@ -87,7 +87,7 @@ if {[llength $argv] >= 2 && [lindex $argv 0] eq "childmem"} {
     pack .v -fill both -expand 1
     update
     set before [rss_kb]
-    $V show $path 0 {}
+    $V show claude $path 0 {}
     update
     force_metrics [$V textwidget]
     set expanded [expr {[rss_kb] - $before}]
@@ -102,7 +102,7 @@ if {[llength $argv] >= 2 && [lindex $argv 0] eq "childmem"} {
 # ---- corpus: the largest real session, else a synthetic fallback ------------
 proc largest_session {} {
     set best ""; set bestsz 0
-    set root [::questlog::path::projects_root]
+    set root [::harness::claude::root]
     foreach d [glob -nocomplain -type d -directory $root *] {
         foreach f [glob -nocomplain -directory $d *.jsonl] {
             set sz [file size $f]
@@ -152,7 +152,7 @@ set NS [info object namespace $V]
 # ---- scenario bodies --------------------------------------------------------
 proc t_show {} {
     set t0 [clock microseconds]
-    $::V show $::SESSION 0 {}
+    $::V show claude $::SESSION 0 {}
     update
     force_metrics $::T
     return [expr {[clock microseconds] - $t0}]

@@ -111,7 +111,7 @@ close $fh
 
 set V [::questlog::ui::Viewer new .v]
 pack .v -fill both -expand 1
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 set Text [$V textwidget]

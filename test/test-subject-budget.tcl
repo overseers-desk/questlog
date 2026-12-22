@@ -246,7 +246,7 @@ check "a matched row's slug and preview fill the same budget as an unmatched one
 proc folder_at {folder cwd max} {
     set ns [info object namespace $::SL]
     set ${ns}::LabelMax $max
-    $::SL ensure_folder $folder $cwd
+    $::SL ensure_folder claude $folder $cwd
     return [$::SL folder_subject [$::SL fid $folder]]
 }
 set DEEP /home/somebody/code/a-long-organisation-name/a-long-repository-name/nested/deeper

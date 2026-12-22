@@ -39,7 +39,7 @@ proc noop {args} {}
 
 proc write_session {cwd name ago} {
     ::questlog::path::_real_file mkdir $cwd
-    set folder [::questlog::path::encode_cwd $cwd]
+    set folder [::harness::claude::folder_for_dir $cwd]
     set dir [file join $::SAND .claude projects $folder]
     ::questlog::path::_real_file mkdir $dir
     set path [file join $dir $name.jsonl]
@@ -59,12 +59,12 @@ set ANVIL  [file join $SAND proj anvil]
 set press1  [write_session $PRESS  press-1  1]
 set platen1 [write_session $PLATEN platen-1 2]
 set anvil1  [write_session $ANVIL  anvil-1  3]
-foreach v {PRESS PLATEN ANVIL} { set F_$v [::questlog::path::encode_cwd [set $v]] }
+foreach v {PRESS PLATEN ANVIL} { set F_$v [::harness::claude::folder_for_dir [set $v]] }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 set SL [::questlog::ui::SessionList new .s ::questlog::ui::app::folder_cwd noop noop \
             noop noop noop noop scanpath noop subagentsf noop noop \
             ::questlog::ui::app::on_folder_bound]
@@ -76,6 +76,7 @@ set ::bound [list]
 proc fake_toolbar {verb args} { if {$verb eq "add_value"} { lappend ::bound {*}$args } }
 namespace eval ::questlog::ui::app {
     variable Scan $::Scan
+    variable SessionList $::SL
     variable Toolbar fake_toolbar
 }
 

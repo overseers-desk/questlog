@@ -78,8 +78,8 @@ foreach {name clauses} [list \
     terms_and_file [mk_clauses terms NEEDLE files {{wrote /a/b.tcl}}] \
     tool_bash      [mk_clauses tools {{Bash NEEDLE}}] \
     no_match       [mk_clauses terms ZZZNOPE]] {
-    set main_res   [::questlog::match::scan_file $fix $clauses]
-    set worker_res [thread::send $tid [list ::questlog::match::scan_file $fix $clauses]]
+    set main_res   [::questlog::match::scan_file claude $fix $clauses]
+    set worker_res [thread::send $tid [list ::questlog::match::scan_file claude $fix $clauses]]
     check "scan_file parity: $name" $main_res $worker_res
 }
 

@@ -39,7 +39,7 @@ proc noop {args} {}
 # mtime `ago` days back.
 proc write_session {cwd name ago} {
     ::questlog::path::_real_file mkdir $cwd
-    set folder [::questlog::path::encode_cwd $cwd]
+    set folder [::harness::claude::folder_for_dir $cwd]
     set dir [file join $::SAND .claude projects $folder]
     ::questlog::path::_real_file mkdir $dir
     set path [file join $dir $name.jsonl]
@@ -60,15 +60,15 @@ set Ap [write_session $KILN  aaaa 1]
 set Bp [write_session $KILN  bbbb 2]
 set Dp [write_session $GLAZE dddd 3]
 set Cp [write_session $ANVIL cccc 4]
-set F_KILN  [::questlog::path::encode_cwd $KILN]
-set F_GLAZE [::questlog::path::encode_cwd $GLAZE]
-set F_ANVIL [::questlog::path::encode_cwd $ANVIL]
+set F_KILN  [::harness::claude::folder_for_dir $KILN]
+set F_GLAZE [::harness::claude::folder_for_dir $GLAZE]
+set F_ANVIL [::harness::claude::folder_for_dir $ANVIL]
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc resolvef {f}      { return [$::Scan folder_cwd $f] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}      { return [$::Scan folder_cwd $harness $f] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 proc subagent_cost_cb {path} {}
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \

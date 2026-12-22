@@ -243,13 +243,14 @@ set ::questlog::search::WorkerScript {
     # (sourced via worker_prelude) and fan its row and full match list back to
     # the main thread in one message per file, so a session's matches arrive
     # together and render in a single pass.
-    proc worker_run {main_tid obj_cmd epoch paths clauses} {
+    proc worker_run {main_tid obj_cmd epoch items clauses} {
         set matches_in_slice 0
-        foreach path $paths {
+        foreach item $items {
+            lassign $item harness path
             # One hostile file must not kill the slice: without the
             # terminating on_worker_done the main thread would wait forever.
             # Log, count as unmatched, keep scanning.
-            if {[catch {::questlog::match::scan_file $path $clauses} r]} {
+            if {[catch {::questlog::match::scan_file $harness $path $clauses} r]} {
                 puts stderr "questlog: search worker: $path: $r"
                 continue
             }
@@ -261,7 +262,7 @@ set ::questlog::search::WorkerScript {
         }
         thread::send -async $main_tid \
             [list ::questlog::search::dispatch $obj_cmd on_worker_done \
-                 $epoch [llength $paths] $matches_in_slice]
+                 $epoch [llength $items] $matches_in_slice]
     }
     thread::wait
 }
@@ -331,9 +332,9 @@ oo::class create ::questlog::Search {
 
     # 1 iff a matched row passes the snapshot's row-level BOUNDS - the full
     # row_in_bounds predicate (subtree bound plus the min-turns floor;
-    # since/until are already pruned by list_paths_for, and row_in_bounds re-checks
+    # since/until are already pruned by list_pairs_for, and row_in_bounds re-checks
     # them harmlessly). subtree is the bound
-    # list_paths_for cannot fully pre-prune: since/until are mtime bounds it
+    # list_pairs_for cannot fully pre-prune: since/until are mtime bounds it
     # already applies, but subtree membership is a per-row question. The GUI
     # search corpus once skipped this, so a subtree-bounded search
     # returned sessions from other folders. Bookmarked, running, and the
@@ -423,20 +424,21 @@ oo::class create ::questlog::Search {
         # transcripts: whatever the list can show, a search can find (sdk-cli
         # automation runs included - they are browse rows too), and a phrase
         # remembered from a subagent's work still finds its parent session.
-        set paths [$Scan list_paths_for $snapshot 1 0]
-        set total [llength $paths]
+        set pairs [$Scan list_pairs_for $snapshot 1 0]
+        set total [llength $pairs]
         dict set Counts total $total
         set count 0
         set YieldClock [clock milliseconds]
         set tick [list [self] scan_tick $my_epoch]
         set yl [::questlog::config::get search_yield_lines]
-        foreach path $paths {
+        foreach pair $pairs {
+            lassign $pair path _ harness
             if {$my_epoch != $Epoch} return
             # The shared per-file scanner; the tick yields mid-file so a cancel
             # (a fresh Enter or criteria change) lands without finishing a big log.
             # An error inside (one hostile file) is confined to that file: it
             # logs, counts as unmatched, and the search still completes.
-            if {[catch {::questlog::match::scan_file $path $clauses $tick $yl} r]} {
+            if {[catch {::questlog::match::scan_file $harness $path $clauses $tick $yl} r]} {
                 puts stderr "questlog: search: $path: $r"
                 set r [list "" {}]
             }
@@ -510,7 +512,9 @@ oo::class create ::questlog::Search {
         set Counts [dict create done 0 total 0 matches 0]
 
         # The same browse-plus-subagents corpus as the coroutine path.
-        set paths   [$Scan list_paths_for $snapshot 1 0]
+        set paths   [lmap p [$Scan list_pairs_for $snapshot 1 0] {
+            list [lindex $p 2] [lindex $p 0]
+        }]
         set total   [llength $paths]
         dict set Counts total $total
 

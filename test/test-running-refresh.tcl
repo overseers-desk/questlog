@@ -73,7 +73,7 @@ proc set_quit {fname} { ::questlog::path::_real_file delete [file join $::SDIR $
 set PROOT [file join $SAND .claude projects]
 set cwdA [file normalize [file join $SAND w projA]]
 ::questlog::path::_real_file mkdir $cwdA
-set folderA [::questlog::path::encode_cwd $cwdA]
+set folderA [::harness::claude::folder_for_dir $cwdA]
 set dirA [file join $PROOT $folderA]
 set Ap [file join $dirA aaaa.jsonl]
 set Qp [file join $dirA qqqq.jsonl]
@@ -82,10 +82,10 @@ set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop \
     {} {} [list apply {{p} { $::SL stored_mtime $p }}]]
 set ::SCANS 0
-oo::objdefine $::Scan method scan_one {path} { incr ::SCANS; next $path }
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
-proc resolvef {f}      { return "" }
+oo::objdefine $::Scan method scan_one {harness path} { incr ::SCANS; next $harness $path }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
+proc resolvef {harness f}      { return "" }
 set ::COSTQ [list]
 proc costq {path} { lappend ::COSTQ $path }
 

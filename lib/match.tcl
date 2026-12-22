@@ -390,14 +390,14 @@ proc ::questlog::match::leaf_name_hit {leaf names nocase} {
 
 # The one session-row extractor (issue #30), reading a file once for both the
 # browse and the search pass. Returns {row matches}:
-#   row     the unified row dict - path mtime size folder uuid first_ts nturns
-#           kind first_user last_user last_reply slug ai_title has_subagents
-#           bookmarked cwd_hint
+#   row     the unified row dict - harness path mtime size folder uuid first_ts
+#           nturns kind first_user last_user last_reply slug ai_title
+#           has_subagents bookmarked cwd_hint
 #           is_child parent_path parent_uuid - or "" if $path could not be opened
 #           or the scan was cancelled. is_first is the caller's to derive (per
 #           session, across files), so it is not set here.
-#   matches list of matchcore dicts {path lineoff ts cwd asked btype content
-#           folder is_child parent_path parent_uuid agent_id} in line order,
+#   matches list of matchcore dicts {harness path lineoff ts cwd asked btype
+#           content folder is_child parent_path parent_uuid agent_id} in line order,
 #           non-empty only when the clause tree is satisfied. ts and cwd are the
 #           hit's own record's; asked is line_asks's answer for a hit an asked
 #           leaf found, empty otherwise.
@@ -436,7 +436,7 @@ proc ::questlog::match::gate_pat {needle} {
 # {"" {}}. The threaded path passes no tick (the worker's cancellation is the
 # epoch drop on arrival); the coroutine path passes a tick that yields and
 # reports epoch change, so a re-typed search lands without finishing a big file.
-proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
+proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0}} {
     set leaves [dict get $clauses leaves]
     set tree   [dict get $clauses tree]
     set nocase [dict get $clauses nocase]
@@ -572,20 +572,13 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
         }
     }
 
-    set folder [file tail [file dirname $path]]
-    # A subagent transcript lives at <folder>/<uuid>/subagents/agent-<id>.jsonl.
-    # Its hits belong to the parent session, so attribute the row and every match
-    # to the parent's folder and path; the list groups them under it (issue #13).
-    set is_child 0
-    set parent_path ""
-    set parent_uuid ""
-    if {[::logman::is_subagent_path $path]} {
-        set is_child 1
-        set sessdir [file dirname [file dirname $path]]
-        set parent_uuid [file tail $sessdir]
-        set folder [file tail [file dirname $sessdir]]
-        set parent_path [file join [file dirname $sessdir] $parent_uuid.jsonl]
-    }
+    # A subagent transcript's hits belong to the parent session, so attribute the
+    # row and every match to the parent's folder and path; the list groups them
+    # under it (issue #13).
+    set folder [::harness::${harness}::folder_of $path]
+    set parent_path [::harness::${harness}::parent $path]
+    set is_child [expr {$parent_path ne ""}]
+    set parent_uuid [expr {$is_child ? [::harness::${harness}::session_id $parent_path] : ""}]
     set fcap [expr {$is_child ? $snippet_cap_child : $snippet_cap}]
     set users 0
     set turnstate 1          ;# count_turn_line's run state, one file's worth
@@ -853,23 +846,21 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
     close $fh
     if {[catch {file mtime $path} mt]} { set mt 0 }
     if {[catch {file size  $path} sz]} { set sz 0 }
-    # Does this session have subagents? A cheap directory probe drives the list's
+    # Does this session have subagents? A cheap listing drives the list's
     # chevron on a session whose subagents did not themselves match (case A), and
     # keeps a republish from clearing the flag.
     set has_sub 0
     if {!$is_child} {
-        set sa_uuid [file rootname [file tail $path]]
-        set sa_dir [file join [file dirname $path] $sa_uuid subagents]
-        set has_sub [expr {[file isdirectory $sa_dir]
-            && [llength [glob -nocomplain -directory $sa_dir -- agent-*.jsonl]] > 0}]
+        set has_sub [expr {[llength [::harness::${harness}::children $path]] > 0}]
     }
     set slug [expr {$agent_name ne "" ? $agent_name : $ai_title}]
     set row [dict create \
+        harness $harness \
         path $path \
         mtime $mt \
         size $sz \
         folder $folder \
-        uuid [file rootname [file tail $path]] \
+        uuid [::harness::${harness}::session_id $path] \
         first_ts $first_ts \
         nturns [expr {$cap > 0 ? min($users, $cap) : $users}] \
         kind [expr {$kind eq "" ? "cli" : $kind}] \
@@ -924,10 +915,10 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
     }
     set matches [list]
     if {[::questlog::match::eval_tree $tree $effsat] && [llength $buffer] > 0} {
-        set agent_id [file rootname [file tail $path]]
+        set agent_id [::harness::${harness}::session_id $path]
         foreach ev $buffer {
             lassign $ev evlineno evbtype evcontent evts evcwd evasked
-            lappend matches [dict create path $path lineoff $evlineno \
+            lappend matches [dict create harness $harness path $path lineoff $evlineno \
                 ts $evts cwd $evcwd asked $evasked \
                 btype $evbtype content $evcontent folder $folder \
                 is_child $is_child parent_path $parent_path \
@@ -937,53 +928,35 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
     return [list $row $matches]
 }
 
-# One subagent's row dict, from its file path. The parent identity is the
-# directory structure (<root>/<folder>/<uuid>/subagents/agent-<id>.jsonl), so
-# everything is derived from the path; the label fields come from the meta
-# sidecar Claude writes beside the transcript (agentType, description). Read
-# with simple field regex, the same idiom scan_file uses on the jsonl itself.
-# Lives here beside the row extractor so the pool worker and the main interp
-# share the one extraction home.
-proc ::questlog::match::subagent_row {child_path} {
-    set subdir   [file dirname $child_path]   ;# <root>/<folder>/<uuid>/subagents
-    set sessdir  [file dirname $subdir]       ;# <root>/<folder>/<uuid>
-    set parent_uuid [file tail $sessdir]
-    set folder   [file tail [file dirname $sessdir]]
-    set parent_path [file join [file dirname $sessdir] $parent_uuid.jsonl]
-    set agent_id [file rootname [file tail $child_path]]
+# One subagent's row dict, from its file path: its parent and folder from the
+# store's layout, its label from what the harness records beside it. Lives
+# here beside the row extractor so the pool worker and the main interp share
+# the one extraction home.
+proc ::questlog::match::subagent_row {harness child_path} {
+    set parent_path [::harness::${harness}::parent $child_path]
     if {[catch {file mtime $child_path} mtime]} { set mtime 0 }
     if {[catch {file size  $child_path} size]}  { set size 0 }
-    set agent_type ""
-    set description ""
-    set meta [file rootname $child_path].meta.json
-    if {![catch {open $meta r} fh]} {
-        chan configure $fh -encoding utf-8 -profile replace
-        set blob [read $fh]
-        close $fh
-        regexp {"agentType":"([^"]*)"} $blob -> agent_type
-        regexp {"description":"([^"]*)"} $blob -> description
-    }
+    set info [::harness::${harness}::child_info $child_path]
     return [dict create \
+        harness $harness \
         path $child_path \
         mtime $mtime \
         size $size \
-        folder $folder \
+        folder [::harness::${harness}::folder_of $child_path] \
         parent_path $parent_path \
-        parent_uuid $parent_uuid \
-        agent_id $agent_id \
-        agent_type $agent_type \
-        description $description \
+        parent_uuid [::harness::${harness}::session_id $parent_path] \
+        agent_id [::harness::${harness}::session_id $child_path] \
+        agent_type [dict getdef $info agent_type ""] \
+        description [dict getdef $info description ""] \
         is_child 1]
 }
 
-# Every subagent of one session as child row dicts, mtime DESC: a glob of the
-# session's subagents dir, one stat and one small sidecar read per child.
-proc ::questlog::match::subagent_rows {parent_path} {
-    set uuid [file rootname [file tail $parent_path]]
-    set subdir [file join [file dirname $parent_path] $uuid subagents]
+# Every subagent of one session as child row dicts, mtime DESC: one stat and
+# one small sidecar read per child.
+proc ::questlog::match::subagent_rows {harness parent_path} {
     set pairs [list]
-    foreach f [glob -nocomplain -directory $subdir -- agent-*.jsonl] {
-        set row [subagent_row $f]
+    foreach f [::harness::${harness}::children $parent_path] {
+        set row [subagent_row $harness $f]
         lappend pairs [list [dict get $row mtime] $row]
     }
     return [lmap p [lsort -integer -decreasing -index 0 $pairs] {lindex $p 1}]

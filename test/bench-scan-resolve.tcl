@@ -27,7 +27,7 @@ source [file join $ROOT lib scan.tcl]
 source [file join $ROOT lib cost.tcl]
 
 set BASE /tmp/questlog-bench-resolve
-proc ::questlog::path::projects_root {} { return $::BASE }
+proc ::harness::claude::root {} { return $::BASE }
 
 # Count every transcript open the resolver's peek performs: first_cwd is the
 # one reader peek_folder_cwd calls per file.
@@ -62,7 +62,7 @@ proc measure {name n resolvable} {
         # must encode to the folder's own name and its directory must exist,
         # or resolve_folder's memo never engages.
         set cwd "${::BASE}-cwds/$name"
-        set fname [::questlog::path::encode_cwd $cwd]
+        set fname [::harness::claude::folder_for_dir $cwd]
         ::questlog::path::_real_file mkdir $cwd
     } else {
         # The shape questlog's own Move leaves: every recorded cwd encodes

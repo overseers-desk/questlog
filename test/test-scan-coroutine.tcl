@@ -14,7 +14,7 @@ source [file join $ROOT lib match.tcl]
 source [file join $ROOT lib scan.tcl]
 
 set CORO /tmp/questlog-test-coro-[pid]
-proc ::questlog::path::projects_root {} { return $::CORO }
+proc ::harness::claude::root {} { return $::CORO }
 
 set fails 0
 proc check {name expected actual} {

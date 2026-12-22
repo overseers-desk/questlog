@@ -68,7 +68,7 @@ set EXPECTED "This is QUOTETOKEN a quoted line\nwith **bold** inside"
 # view before the bbox click. (No wm geometry: content drives the size.)
 set V [::questlog::ui::Viewer new .v]
 pack .v -fill both -expand 1
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 
@@ -109,7 +109,7 @@ $Text tag remove sel 1.0 end
 
 # 6. Reloading the same session leaves no stale quote state: the lists reset and
 #    refill to the same one quote, not two.
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 check "QuoteIdx does not accumulate across reload" [llength [set ${NS}::QuoteIdx]] 1

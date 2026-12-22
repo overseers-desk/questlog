@@ -59,7 +59,7 @@ set ::CWD [dict create \
     proj-1 [file join $SAND work zoo] \
     proj-2 [file join $SAND work apple] \
     proj-3 [file join $SAND work mango]]
-proc resolvef {f} { return [dict getdef $::CWD $f ""] }
+proc resolvef {harness f} { return [dict getdef $::CWD $f ""] }
 
 # {folder newer-days-ago older-days-ago}; the newer session is the folder's
 # stream position. Ages are relative to now so the fixtures always sit inside
@@ -84,8 +84,8 @@ foreach spec $SPECS {
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]

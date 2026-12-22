@@ -102,14 +102,14 @@ oo::class create ::questlog::ui::SessionList {
     variable ResortTimer
     variable StatusVar
     variable CancelCb
-    variable ResolveFolder    ;# cb: folder -> display cwd; opens no transcript
+    variable ResolveFolder    ;# cb: harness folder -> display cwd; opens no transcript
     variable OnOpen           ;# cb: path lineno -> open + anchor in viewer
     variable OnMoveRequest    ;# cb: paths -> open move picker
     variable OnDropMove       ;# cb: paths folder -> direct move
     variable OnBookmarkToggle ;# cb: path -> flip the +x bookmark bit
     variable OnBookmarkSet    ;# cb: paths -> flip the +x bit across a selection
     variable OnRename         ;# cb: path -> app rename router (dialog + apply + refresh)
-    variable OnScanPath       ;# cb: path -> row (synchronous single-file scan)
+    variable OnScanPath       ;# cb: harness path -> row (synchronous single-file scan)
     variable OnWiden          ;# cb: criterion -> relax it in the toolbar and republish
     variable OnFolderBound    ;# cb: folder -> bound the toolbar search to that folder, or ""
     variable OnFilterChange   ;# cb: state -> the app learns a strip filter changed, or ""
@@ -152,7 +152,7 @@ oo::class create ::questlog::ui::SessionList {
     variable StatusBase       ;# last text set by set_progress/set_done
     variable Busy             ;# 1 while a search is in flight (set_progress..set_done/cancel)
     variable ScanBusy         ;# 1 while the corpus scan is in flight (scan_begin..scan_end)
-    variable OnSubagents      ;# cb: parent path -> list of child row dicts
+    variable OnSubagents      ;# cb: harness parent-path -> list of child row dicts
     variable OnSubagentCost   ;# cb: child path -> start the cost pass for it
     variable PeekByTag        ;# dict: row tag -> {kind text cursor sub}; hover reveal and hit menu resolve from it at event time
     variable HeaderPeek       ;# the column id the pointer last rested over in the header, or ""
@@ -435,6 +435,8 @@ oo::class create ::questlog::ui::SessionList {
         return $id
     }
     method fid {folder} { return [dict get $FolderNode $folder] }
+    # The harness whose store holds the folder.
+    method folder_harness {folder} { return [my node_pget [my fid $folder] harness] }
 
     method sget {path key {dflt ""}} { my node_pget [my sid $path] $key $dflt }
     method sset {path key value} { my node_pset [my sid $path] $key $value }
@@ -930,7 +932,7 @@ oo::class create ::questlog::ui::SessionList {
     method attr_value {node id} {
         if {[my node_field $node kind] ne "session"} { return "" }
         switch -- $id {
-            running    { return [expr {[dict exists $RunningSet [file rootname [file tail [my node_field $node key]]]] ? 1 : 0}] }
+            running    { return [expr {[dict exists $RunningSet [my node_pget $node uuid]] ? 1 : 0}] }
             bookmarked { return [my session_bookmarked [my node_field $node key]] }
             model      { return [my node_pget $node model ""] }
             default    { return [my node_pget $node $id] }
@@ -981,6 +983,7 @@ oo::class create ::questlog::ui::SessionList {
     # the quit tick re-reads before recency is weighed (reconcile_running).
     method payload_bounds_row {path} {
         return [dict create \
+            harness    [my sget $path harness] \
             folder     [my sget $path folder] \
             folder_cwd [my sget $path folder_cwd] \
             cwd_hint   [my sget $path cwd_hint] \
@@ -1006,7 +1009,7 @@ oo::class create ::questlog::ui::SessionList {
         # each time: while it runs the priced fields carry over, lagged, and
         # the quit tick (reconcile_running) settles the one re-price.
         if {![dict exists $row cost_usd]
-            && [my is_running [file rootname [file tail $path]]]} {
+            && [my is_running [my sget $path uuid]]} {
             foreach k {cost turns duration_secs human_secs model context_pct
                        own_cost own_turns own_duration_secs own_human_secs
                        own_model own_context_pct input_tokens output_tokens
@@ -1137,9 +1140,12 @@ oo::class create ::questlog::ui::SessionList {
     # A file that cannot be re-read gets a minimal synthetic row the next scan
     # fills. The hidden flag settles inside model_add_session, so a streamed
     # result obeys the view toggles from its first paint.
-    method hydrate_session {path folder {row ""}} {
-        if {$row eq "" || ![dict size $row]} { set row [{*}$OnScanPath $path] }
-        if {$row eq "" || ![dict size $row]} { set row [dict create folder $folder] }
+    method hydrate_session {harness path folder {row ""}} {
+        if {$row eq "" || ![dict size $row]} { set row [{*}$OnScanPath $harness $path] }
+        if {$row eq "" || ![dict size $row]} {
+            set row [dict create harness $harness folder $folder \
+                uuid [::harness::${harness}::session_id $path]]
+        }
         if {[my has_session $path]} return
         my model_add_session $path $row
         if {[my sget $path cost] eq ""} { {*}$OnSubagentCost $path }
@@ -1182,7 +1188,7 @@ oo::class create ::questlog::ui::SessionList {
         }
         set path  [dict get $first path]
         if {![my has_session $path]} {
-            my hydrate_session $path [dict get $first folder] $row
+            my hydrate_session [dict get $first harness] $path [dict get $first folder] $row
         }
         my draw_arrival $path
         set cap [::questlog::config::get snippets_per_session]
@@ -1258,7 +1264,8 @@ oo::class create ::questlog::ui::SessionList {
         set cwtok [dict getdef $row cache_write_tokens ""]
         set crtok [dict getdef $row cache_read_tokens ""]
         set mbrk  [dict getdef $row model_breakdown ""]
-        return [dict create \
+        return [dict create harness [dict get $row harness] \
+            uuid [dict getdef $row uuid ""] \
             folder [dict get $row folder] label $label slug $slug ai_title $aitt \
             when $when mtime $mtime size $size cost $cost \
             turns $turns duration_secs $dsecs human_secs $hsecs model $model \
@@ -1280,7 +1287,7 @@ oo::class create ::questlog::ui::SessionList {
     # what keeps a folded list cheap and free of hidden (elided) lines.
     method model_add_session {path row} {
         set folder [dict get $row folder]
-        my ensure_folder $folder
+        my ensure_folder [dict get $row harness] $folder
         set fid [my fid $folder]
         set sid [my node_new session $fid $path [my row_payload $path $row]]
         dict set PathNode $path $sid
@@ -1646,7 +1653,7 @@ oo::class create ::questlog::ui::SessionList {
     # row, the reconcile paths) passes "" and the scanner seam enumerates here.
     method ensure_children_enumerated {path {children ""}} {
         if {[my sget $path children_listed]} return
-        if {$children eq ""} { set children [{*}$OnSubagents $path] }
+        if {$children eq ""} { set children [{*}$OnSubagents [my sget $path harness] $path] }
         set listed [list]
         foreach crow $children {
             my child_add_model $path $crow
@@ -1665,10 +1672,11 @@ oo::class create ::questlog::ui::SessionList {
         if {[my has_session $cp]} return
         set label [dict getdef $crow description ""]
         if {$label eq ""} { set label [dict getdef $crow agent_type ""] }
-        if {$label eq ""} {
-            set label [dict getdef $crow agent_id [file rootname [file tail $cp]]]
-        }
+        set agent_id [dict getdef $crow agent_id \
+            [::harness::[dict get $crow harness]::session_id $cp]]
+        if {$label eq ""} { set label $agent_id }
         set cid [my node_new subagent [my sid $parent] $cp [dict create \
+            harness [dict get $crow harness] \
             parent_path [dict getdef $crow parent_path ""] \
             folder [dict getdef $crow folder ""] \
             when [my fmt_time [dict getdef $crow mtime 0]] \
@@ -1677,7 +1685,7 @@ oo::class create ::questlog::ui::SessionList {
             cost "" turns "" duration_secs "" human_secs "" model "" \
             context_pct "" \
             agent_type [dict getdef $crow agent_type ""] \
-            agent_id [dict getdef $crow agent_id [file rootname [file tail $cp]]] \
+            agent_id $agent_id \
             label $label hits [list] count 0 open_lineoff 0]]
         dict set PathNode $cp $cid
         # Trigger the cost pass for the subagent immediately.
@@ -1913,18 +1921,19 @@ oo::class create ::questlog::ui::SessionList {
     # auto-expands (case B: no direct match) or leaves it collapsed.
     method add_subagent_matches {matches} {
         set first [lindex $matches 0]
+        set harness [dict get $first harness]
         set cp     [dict get $first path]
         set parent [dict get $first parent_path]
         set folder [dict get $first folder]
         if {![my has_session $parent]} {
-            my hydrate_session $parent $folder
+            my hydrate_session $harness $parent $folder
         }
         my sset $parent has_subagents 1
         my draw_arrival $parent
         my ensure_children_enumerated $parent
         if {![my has_session $cp]} {
-            my child_add_model $parent [dict create path $cp parent_path $parent \
-                folder $folder agent_id [dict getdef $first agent_id ""]]
+            my child_add_model $parent [dict create harness $harness path $cp \
+                parent_path $parent folder $folder agent_id [dict getdef $first agent_id ""]]
         }
         set cap [::questlog::config::get snippets_per_subagent]
         set hits [my sget $cp hits]
@@ -1971,7 +1980,7 @@ oo::class create ::questlog::ui::SessionList {
 
     method session_label {path row} {
         set body [dict getdef $row first_user ""]
-        if {$body eq ""} { set body [dict getdef $row uuid [file rootname [file tail $path]]] }
+        if {$body eq ""} { set body [dict getdef $row uuid ""] }
         return $body
     }
 
@@ -2283,14 +2292,15 @@ oo::class create ::questlog::ui::SessionList {
     # already holds it (a move into an as-yet-unscanned folder, where
     # ResolveFolder would walk the filesystem and find nothing); left "" the
     # resolver answers, as browse does.
-    method ensure_folder {folder {cwd ""}} {
+    method ensure_folder {harness folder {cwd ""}} {
         if {[my has_folder $folder]} return
-        if {$cwd eq ""} { set cwd [{*}$ResolveFolder $folder] }
+        if {$cwd eq ""} { set cwd [{*}$ResolveFolder $harness $folder] }
         set dir [expr {$cwd eq "" ? "" : [file normalize $cwd]}]
         set parent [my folder_parent_for $dir]
         set held [my folders_within $parent $dir]
         set at [expr {[llength $held] ? [lindex $held 0] : [my first_session_child $parent]}]
-        set fid [my insert $parent folder $folder [dict create dir $dir] -pos [list before $at]]
+        set fid [my insert $parent folder $folder [dict create dir $dir harness $harness] \
+            -pos [list before $at]]
         # A search opens every folder, so the matches under each are in view.
         # Browsing opens the first root alone, the project with the newest
         # session, and leaves the rest an overview of headings; a folder
@@ -2314,17 +2324,19 @@ oo::class create ::questlog::ui::SessionList {
     # of their sessions are in view. Its arrival runs this again a level up.
     method group_over {fid dir} {
         if {$dir eq ""} return
+        set harness [my node_pget $fid harness]
         set parent [my node_field $fid parent]
         set top [expr {$parent eq "" ? "" : [my node_pget $parent dir]}]
         set sibs [expr {$parent eq "" ? [my roots] : [my node_field $parent children]}]
         for {set a [file dirname $dir]} {$a ne $top && $a ne [file dirname $a]} \
                 {set a [file dirname $a]} {
-            set g [::questlog::path::encode_cwd $a]
-            if {![file isdirectory [file join [::questlog::path::projects_root] $g]]} continue
+            set g [::harness::${harness}::folder_for_dir $a]
+            if {$g eq ""
+                || ![file isdirectory [file join [::harness::${harness}::root] $g]]} continue
             foreach s $sibs {
                 if {$s ne $fid && [my node_field $s kind] eq "folder" \
                         && [my dir_within [my node_pget $s dir] $a]} {
-                    my ensure_folder $g $a
+                    my ensure_folder $harness $g $a
                     return
                 }
             }
@@ -2533,7 +2545,7 @@ oo::class create ::questlog::ui::SessionList {
     method on_folder_right {folder X Y} {
         if {![my has_folder $folder]} return
         my folder_select $folder
-        set cwd [{*}$ResolveFolder $folder]
+        set cwd [{*}$ResolveFolder [my folder_harness $folder] $folder]
         $FMenu delete 0 end
         $FMenu add command -label "Search within this folder" \
             -command [list [self] folder_bound $folder] \
@@ -2550,7 +2562,7 @@ oo::class create ::questlog::ui::SessionList {
     }
 
     method folder_reveal {folder} {
-        set cwd [{*}$ResolveFolder $folder]
+        set cwd [{*}$ResolveFolder [my folder_harness $folder] $folder]
         if {![file isdirectory $cwd]} return
         ::questlog::ui::session_actions::reveal_dir $cwd
     }
@@ -2638,12 +2650,14 @@ oo::class create ::questlog::ui::SessionList {
             }
         }
         set rest [list]
-        foreach folder [::questlog::path::list_all_projects] {
-            if {[my has_folder $folder]} continue
-            set cwd [{*}$ResolveFolder $folder]
-            if {$cwd eq ""} continue
-            lappend rest [dict create key $folder dir [file normalize $cwd] \
-                label [::questlog::path::pretty_home $cwd] parent ""]
+        foreach harness [::questlog::harness::names] {
+            foreach folder [::questlog::path::list_all_projects $harness] {
+                if {[my has_folder $folder]} continue
+                set cwd [{*}$ResolveFolder $harness $folder]
+                if {$cwd eq ""} continue
+                lappend rest [dict create key $folder dir [file normalize $cwd] \
+                    label [::questlog::path::pretty_home $cwd] parent ""]
+            }
         }
         return [concat $out [lsort -dictionary -index 5 $rest]]
     }
@@ -3043,10 +3057,10 @@ oo::class create ::questlog::ui::SessionList {
         set path [lindex [my selection_paths] 0]
         if {![my has_session $path]} return
         set folder [my sget $path folder]
-        set cwd [expr {$folder ne "" ? [{*}$ResolveFolder $folder] : ""}]
+        set cwd [expr {$folder ne "" ? [{*}$ResolveFolder [my sget $path harness] $folder] : ""}]
         if {![file isdirectory $cwd]} return
         my clipboard_set \
-            [::questlog::ui::terminal::resume_command $cwd [file rootname [file tail $path]]]
+            [::questlog::ui::terminal::resume_command $cwd [my sget $path uuid]]
     }
 
     # A plain click selects and opens the session in the viewer. A click that
@@ -3286,15 +3300,19 @@ oo::class create ::questlog::ui::SessionList {
             my popup_multi_menu $X $Y
             return
         }
-        set uuid [file rootname [file tail $path]]
+        set harness ""
+        set uuid ""
         set folder ""
         set cwd ""
         if {[my has_session $path]} {
+            set harness [my sget $path harness]
+            set uuid [my sget $path uuid]
             set folder [my sget $path folder]
         }
-        if {$folder ne ""} { set cwd [{*}$ResolveFolder $folder] }
+        if {$folder ne ""} { set cwd [{*}$ResolveFolder $harness $folder] }
         set MenuPath $path
-        set MenuTarget [dict create path $path uuid $uuid cwd $cwd folder $folder]
+        set MenuTarget [dict create harness $harness path $path uuid $uuid cwd $cwd \
+            folder $folder]
 
         # A resume runs in the project directory, so the resolver's answer
         # for a gone directory (the path the folder had) is no cwd to resume
@@ -3400,7 +3418,7 @@ oo::class create ::questlog::ui::SessionList {
                 if {[dict exists $running $uuid]} continue
                 if {![my has_session $path]} continue
                 if {![catch {file mtime $path} m] && $m != [my sget $path mtime 0]} {
-                    {*}$OnScanPath $path
+                    {*}$OnScanPath [my sget $path harness] $path
                 }
                 if {[my sget $path cost] ne ""} { {*}$OnSubagentCost $path }
             }
@@ -3418,7 +3436,10 @@ oo::class create ::questlog::ui::SessionList {
             dict for {uuid path} $running {
                 if {[my has_session $path]} continue
                 if {![file isfile $path]} continue
-                set row [{*}$OnScanPath $path]
+                # The live registry names a bare path.
+                set harness [::questlog::harness::of_file $path]
+                if {$harness eq ""} continue
+                set row [{*}$OnScanPath $harness $path]
                 # OnScanPath re-enters on_scan_row (see below), whose tail
                 # leaves the widget -state disabled. The model_add_session /
                 # render_session below mutate the buffer, and a disabled
@@ -3455,7 +3476,7 @@ oo::class create ::questlog::ui::SessionList {
         set dirty $imported
         foreach path [my all_session_paths] {
             if {![my has_session $path]} continue
-            set uuid [file rootname [file tail $path]]
+            set uuid [my sget $path uuid]
             set is_running [dict exists $running $uuid]
             # Phantom: not running and the backing jsonl is gone (a Resume-fork that quit
             # before any input). Drop it from every mode.
@@ -3664,14 +3685,15 @@ oo::class create ::questlog::ui::SessionList {
         my node_pset $sid mtime [file mtime $new_path]
         my node_pset $sid size [file size $new_path]
         my node_pset $sid folder_cwd $new_cwd
-        # The subagent sidecar dir (<uuid>/) moved with the jsonl
-        # (path::move_session), so each enumerated child now lives under the new
-        # folder: re-key its PathNode entry, node key, folder and parent_path so
-        # apply_child_cost's child->parent fold-up still resolves after the move.
-        set base [file rootname $new_path]
+        # The subagent transcripts moved with the session (path::move_session),
+        # each keeping its place relative to the session's folder: re-key its
+        # PathNode entry, node key, folder and parent_path so apply_child_cost's
+        # child->parent fold-up still resolves after the move.
+        set old_dir [file dirname $old_path]
         set new_cps [list]
         foreach old_cp [my node_pget $sid all_child_paths] {
-            set new_cp [file join $base subagents [file tail $old_cp]]
+            set new_cp [file dirname $new_path][string range $old_cp \
+                [string length $old_dir] end]
             set cid [my session_node $old_cp]
             if {$cid ne ""} {
                 dict unset PathNode $old_cp
@@ -3686,7 +3708,7 @@ oo::class create ::questlog::ui::SessionList {
         # Create the destination folder through the single creator, placed by
         # the cwd move_one holds (the resolver would not answer for a folder the
         # scan has not touched). No draw needed; the move's rebuild re-lays it.
-        my ensure_folder $new_folder $new_cwd
+        my ensure_folder [my node_pget $sid harness] $new_folder $new_cwd
         # Selection, pin and anchor key by the stable sid, which the move keeps, so
         # a re-parent carries them for free - nothing to re-key here.
         # The move's rebuild re-lays both headings from the derived totals; the
@@ -3832,7 +3854,7 @@ oo::class create ::questlog::ui::SessionList {
         set shown 0
         set loaded [dict create]
         foreach path [my all_session_paths] {
-            dict set loaded [file rootname [file tail $path]] 1
+            dict set loaded [my sget $path uuid] 1
             if {[my attr_admits [my sid $path]]} { incr shown }
         }
         set FilterNote "[my filter_phrase $filters] · showing $shown\
@@ -3916,20 +3938,21 @@ oo::class create ::questlog::ui::SessionList {
             return [::questlog::scan::row_subtree_match \
                         [my payload_bounds_row $path] $subtree]
         }
-        return [::questlog::scan::folder_subtree_candidate \
-                    [file tail [file dirname $path]] $subtree]
+        set harness [dict get $member harness]
+        return [::questlog::scan::folder_subtree_candidate $harness \
+                    [::harness::${harness}::folder_of $path] $subtree]
     }
 
     # The member's transcript on disk, or "" when there is none to load. The live
     # registry names where the process would write; a session the manager has
-    # moved lives elsewhere under the same file name, so look for it by name
-    # across the projects (a glob, no reads). A session that has not written a
-    # line yet has no file at all, and nothing can show it.
+    # moved lives elsewhere, so look for it by its id in its harness's store (a
+    # glob, no reads). A session that has not written a line yet has no file at
+    # all, and nothing can show it.
     method member_file {member} {
         set path [dict get $member path]
         if {[file isfile $path]} { return $path }
-        foreach hit [glob -nocomplain -directory [::questlog::path::projects_root] \
-                         -- */[file tail $path]] {
+        set harness [dict get $member harness]
+        foreach hit [::harness::${harness}::find [::harness::${harness}::session_id $path]] {
             if {[file isfile $hit]} { return $hit }
         }
         return ""
@@ -3950,13 +3973,14 @@ oo::class create ::questlog::ui::SessionList {
             set slug [my sget $resolved slug]
             if {$slug ne ""} { return $slug }
         }
+        set harness [dict get $member harness]
+        set path [dict get $member path]
         set cwd [dict getdef $member cwd ""]
         if {$cwd eq ""} {
-            set folder [file tail [file dirname [dict get $member path]]]
-            set cwd [{*}$ResolveFolder $folder]
+            set cwd [{*}$ResolveFolder $harness [::harness::${harness}::folder_of $path]]
         }
         if {$cwd ne ""} { return [::questlog::path::pretty_home $cwd] }
-        return [string range [file rootname [file tail [dict get $member path]]] 0 7]
+        return [string range [::harness::${harness}::session_id $path] 0 7]
     }
 
     method build_cut_banner {} {
@@ -4073,7 +4097,7 @@ oo::class create ::questlog::ui::SessionList {
         set shown [list]
         foreach m [my loadable_members] {
             set path [dict get $m resolved]
-            set row [{*}$OnScanPath $path]
+            set row [{*}$OnScanPath [dict get $m harness] $path]
             if {$row eq "" || ![dict size $row]} continue
             # OnScanPath republishes the row through the scanner, so it may have
             # entered the model (and left the widget disabled) on the way; add it

@@ -49,15 +49,15 @@ proc write_multi {path} {
 
 set F [file join $PROJDIR ffff.jsonl]
 set uF ffff
-set FP [file join [::questlog::path::projects_root] $FOLDER $uF.jsonl]
+set FP [file join [::harness::claude::root] $FOLDER $uF.jsonl]
 write_multi $F
 
 # Wire Scan <-> SessionList as app.tcl does.
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop noop scanpath noop subagentsf noop]
 pack .s -fill both -expand 1
 $SL apply_filter [dict create since 7d min_turns 2]

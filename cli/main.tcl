@@ -506,7 +506,12 @@ proc ::questlog::cli::main::rename {argv} {
         puts stderr "questlog: no such session file: $path"
         exit 1
     }
-    puts [::questlog::rename::apply $path [lindex $argv 1]]
+    set harness [::questlog::harness::of_file $path]
+    if {$harness eq ""} {
+        puts stderr "questlog: not a session file of any harness: $path"
+        exit 1
+    }
+    puts [::questlog::rename::apply $harness $path [lindex $argv 1]]
 }
 
 # Print a finished session as the reading-view transcript:
@@ -543,14 +548,15 @@ proc ::questlog::cli::main::show {argv} {
 }
 
 # Resolve a `show` argument to a session jsonl path. An existing file is taken
-# as-is; otherwise the argument is read as a session uuid and matched against
-# <projects_root>/<folder>/<uuid>.jsonl across every folder. A uuid naming no
-# session, or (defensively, since uuids are unique) more than one, is a hard
-# error rather than a silent pick.
+# as-is; otherwise the argument is read as a session uuid and looked for in
+# every harness's store. A uuid naming no session, or (defensively, since
+# uuids are unique) more than one, is a hard error rather than a silent pick.
 proc ::questlog::cli::main::resolve_session {arg} {
     if {[file isfile $arg]} { return $arg }
-    set root [::questlog::path::projects_root]
-    set hits [glob -nocomplain -- [file join $root * $arg.jsonl]]
+    set hits [list]
+    foreach harness [::questlog::harness::names] {
+        lappend hits {*}[::harness::${harness}::find $arg]
+    }
     switch -- [llength $hits] {
         0 {
             puts stderr "questlog: no such session: $arg"
@@ -727,7 +733,13 @@ proc ::questlog::cli::main::run {q} {
     ::questlog::cost::load_rates $ROOT
 
     # 3. Discover on-disk files including subagents
-    set paths [$scan list_paths_for $sel_snapshot 1]
+    set paths [list]
+    set harness_of [dict create]
+    foreach pair [$scan list_pairs_for $sel_snapshot 1] {
+        lassign $pair path _ harness
+        lappend paths $path
+        dict set harness_of $path $harness
+    }
 
     # The heavy per-file work runs on a fixed-size worker pool (issue #17): the
     # matcher here, the cost parse below. The grouping, bounds and accrued logic
@@ -743,7 +755,8 @@ proc ::questlog::cli::main::run {q} {
     # Match every discovered file, in parallel when threaded.
     set scan_jobs [dict create]
     foreach path $paths {
-        dict set scan_jobs $path [list ::questlog::match::scan_file $path $clauses]
+        dict set scan_jobs $path [list ::questlog::match::scan_file \
+            [dict get $harness_of $path] $path $clauses]
     }
     set scanned [::questlog::cli::main::run_jobs $pool $scan_jobs]
 
@@ -751,16 +764,10 @@ proc ::questlog::cli::main::run {q} {
     set session_groups [dict create]
 
     foreach path $paths {
-        # Check if this is a subagent file
-        set is_child 0
-        set folder [file tail [file dirname $path]]
-        if {$folder eq "subagents"} {
-            set is_child 1
-            set sessdir [file dirname [file dirname $path]]
-            set parent_path [file join [file dirname $sessdir] [file tail $sessdir].jsonl]
-        } else {
-            set parent_path $path
-        }
+        set harness [dict get $harness_of $path]
+        set parent_path [::harness::${harness}::parent $path]
+        set is_child [expr {$parent_path ne ""}]
+        if {!$is_child} { set parent_path $path }
 
         # Quota full: skip paths that would open a NEW session group, but keep
         # sifting - later (older-mtime) subagent files of sessions already in
@@ -779,7 +786,7 @@ proc ::questlog::cli::main::run {q} {
         # Apply the snapshot's row bounds (recency bound and subtree).
         # Stamp residence first: scan_file rows carry no folder_cwd, and the
         # subtree predicate reads it as the authority. A subagent's corpus
-        # membership is its parent's (list_paths_for admits children with
+        # membership is its parent's (list_pairs_for admits children with
         # their parent), so its own mtime is not re-tested against the window;
         # the subtree bound and floors still apply to it.
         set row [$scan stamp_subtree $row]
@@ -801,7 +808,8 @@ proc ::questlog::cli::main::run {q} {
             if {$limit > 0 && !$accrued && [dict size $session_groups] >= $limit} {
                 continue
             }
-            set entry [dict create parent_row "" parent_matches {} subagent_matches {}]
+            set entry [dict create harness $harness parent_row "" parent_matches {} \
+                subagent_matches {}]
         }
 
         if {$is_child} {
@@ -823,7 +831,8 @@ proc ::questlog::cli::main::run {q} {
     # computing it inline.
     set cost_jobs [dict create]
     dict for {pp gd} $session_groups {
-        foreach cp [linsert [lmap sub [$scan subagents_for $pp] {dict get $sub path}] 0 $pp] {
+        set subs [$scan subagents_for [dict get $gd harness] $pp]
+        foreach cp [linsert [lmap sub $subs {dict get $sub path}] 0 $pp] {
             if {$accrued} {
                 dict set cost_jobs $cp [list ::questlog::cost::accrue_window $cp $acc_lo $acc_hi]
             } else {
@@ -844,10 +853,11 @@ proc ::questlog::cli::main::run {q} {
     set n_sessions 0
 
     dict for {parent_path group_data} $session_groups {
+        set harness [dict get $group_data harness]
         set parent_row [dict get $group_data parent_row]
         if {$parent_row eq ""} {
             # Parent session itself matched no clause but a subagent did; scan parent row
-            set parent_row [$scan scan_path $parent_path]
+            set parent_row [$scan scan_path $harness $parent_path]
             if {$parent_row eq ""} continue
         }
         # The scan_file row now carries the slug (one extractor, issue #30), so the
@@ -872,7 +882,7 @@ proc ::questlog::cli::main::run {q} {
         # can be dropped (and never counted) if nothing in it landed in the window.
         set subagents_list [list]
         set sub_totals [::questlog::cli::main::totals_zero]
-        foreach sub [$scan subagents_for $parent_path] {
+        foreach sub [$scan subagents_for $harness $parent_path] {
             set sub_path [dict get $sub path]
             set sub_cost_info [dict get $costs $sub_path]
             # In accrued mode drop a subagent with no in-window spend.
@@ -932,7 +942,7 @@ proc ::questlog::cli::main::run {q} {
         if {![dict exists $output_folders $folder]} {
             # The published contract: the directory to cd into, empty when it
             # no longer exists (the resolver still names a gone one by its path).
-            set project_path [$scan resolve_folder $folder]
+            set project_path [$scan resolve_folder $harness $folder]
             if {![file isdirectory $project_path]} { set project_path "" }
             dict set output_folders $folder [dict create \
                 "project_path" $project_path \

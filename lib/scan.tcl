@@ -44,19 +44,20 @@ proc ::questlog::scan::dispatch {obj_cmd args} {
 }
 
 # The pool worker's chunk job, evaluated in each jobpool worker interp (the
-# prelude has loaded match.tcl there). Reads every path in its slice with the
-# same extractor the coroutine path uses and sends the rows home in one async
-# message. Exactly one message per chunk, sent on the abort path too, so the
+# prelude has loaded match.tcl there). Reads every {harness path} item in its
+# slice with the same extractor the coroutine path uses and sends the rows home
+# in one async message. Exactly one message per chunk, sent on the abort path too, so the
 # main thread's in-order chunk accounting can never wait on a hole. The shared
 # tsv epoch is checked before each file: a cancelled pass stops reading within
 # one file, and whatever partial rows exist still travel (the main-thread
 # epoch gate drops them).
 set ::questlog::scan::WorkerScript {
-    proc scan_rows {epoch paths clauses} {
+    proc scan_rows {epoch items clauses} {
         set rows [list]
-        foreach path $paths {
+        foreach item $items {
+            lassign $item harness path
             if {[tsv::get questlog scan_epoch] != $epoch} break
-            if {[catch {::questlog::match::scan_file $path $clauses} res]} continue
+            if {[catch {::questlog::match::scan_file $harness $path $clauses} res]} continue
             lassign $res row _
             if {$row eq ""} continue
             # The subagent glob and sidecar reads ride the worker too, so the
@@ -64,20 +65,20 @@ set ::questlog::scan::WorkerScript {
             # thread; rows from other producers carry no children key and the
             # consumer falls back to its enumeration seam.
             if {[dict getdef $row has_subagents 0]
-                && ![catch {::questlog::match::subagent_rows $path} kids]} {
+                && ![catch {::questlog::match::subagent_rows $harness $path} kids]} {
                 dict set row children $kids
             }
             lappend rows $row
         }
         return $rows
     }
-    proc job_scan_chunk {main_tid obj_cmd epoch seq paths clauses} {
+    proc job_scan_chunk {main_tid obj_cmd epoch seq items clauses} {
         thread::send -async $main_tid [list ::questlog::scan::dispatch $obj_cmd \
-            on_worker_chunk $epoch $seq [scan_rows $epoch $paths $clauses]]
+            on_worker_chunk $epoch $seq [scan_rows $epoch $items $clauses]]
     }
-    proc job_scan_arrivals {main_tid obj_cmd epoch paths clauses} {
+    proc job_scan_arrivals {main_tid obj_cmd epoch items clauses} {
         thread::send -async $main_tid [list ::questlog::scan::dispatch $obj_cmd \
-            on_worker_arrivals $epoch [scan_rows $epoch $paths $clauses]]
+            on_worker_arrivals $epoch [scan_rows $epoch $items $clauses]]
     }
 }
 
@@ -140,7 +141,7 @@ proc ::questlog::scan::parse_since {spec} {
 # Epoch cutoff for a snapshot's since bound. 0 means no bound ("all", or the
 # default when the key is absent); since on-disk mtimes are always positive a 0
 # cutoff excludes nothing. The one cutoff computation, consumed by row_in_bounds
-# here and by Scan's list_paths_for; both exclude a row when mtime <= cutoff, so
+# here and by Scan's list_pairs_for; both exclude a row when mtime <= cutoff, so
 # the abs/absdt branch returns epoch-1 to keep a session at exactly the chosen
 # instant (local midnight for a bare date, the named second for a datetime: mtime
 # >= epoch). That -1 is tied to the <= test at those two call sites; change one and
@@ -201,21 +202,27 @@ proc ::questlog::scan::since_label {spec} {
     }
 }
 
-# 1 iff the project folder named $fname could hold a session in the subtree of
+# 1 iff the store folder named $fname could hold a session in the subtree of
 # one of the directories in subtree_list, judged from its encoded name alone
 # (no file read). This is the test that restricts which folders the scanner
-# walks. encode_cwd maps every non-alphanumeric to "-", so a folder in the
-# subtree of $u encodes to encode_cwd($u) (the subtree root itself) or
-# encode_cwd($u)-... (a descendant); the "$enc-*" boundary excludes a
-# same-prefix sibling (encode_cwd(.../code/app) does not match .../code/apptest).
-# The encoding is lossy - .../proj/sub and .../proj-sub both encode to
+# walks. A folder in the subtree of $u encodes to folder_for_dir($u) (the
+# subtree root itself) or that followed by the encoding of "/" and more (a
+# descendant); the separator boundary excludes a same-prefix sibling
+# (.../code/app does not match .../code/apptest). An encoding that makes every
+# non-alphanumeric "-" is lossy - .../proj/sub and .../proj-sub both encode to
 # ...-proj-sub - so this can over-include a hyphenated sibling repo;
-# row_subtree_match settles that per row. The pair: this narrows the walk for
-# speed, row_subtree_match confirms each row.
-proc ::questlog::scan::folder_subtree_candidate {fname subtree_list} {
+# row_subtree_match settles that per row. The pair: this narrows the walk for speed, row_subtree_match
+# confirms each row. A harness that names no folder for a directory prunes
+# nothing.
+proc ::questlog::scan::folder_subtree_candidate {harness fname subtree_list} {
+    set sep [::harness::${harness}::encode_segment /]
     foreach u $subtree_list {
-        set enc [::questlog::path::encode_cwd $u]
-        if {$fname eq $enc || [string match "$enc-*" $fname]} { return 1 }
+        set enc [::harness::${harness}::folder_for_dir $u]
+        if {$enc eq ""} { return 1 }
+        set pre $enc$sep
+        if {$fname eq $enc || [string equal -length [string length $pre] $pre $fname]} {
+            return 1
+        }
     }
     return 0
 }
@@ -243,7 +250,8 @@ proc ::questlog::scan::row_subtree_match {row subtree_list} {
     if {$cwd_hint ne ""} {
         return [in_subtree_of $cwd_hint $subtree_list]
     }
-    return [folder_subtree_candidate [dict get $row folder] $subtree_list]
+    return [folder_subtree_candidate [dict get $row harness] [dict get $row folder] \
+        $subtree_list]
 }
 
 # 1 iff $path equals a directory in subtree_list or extends it past a "/".
@@ -284,7 +292,7 @@ proc ::questlog::scan::row_in_bounds {snapshot row} {
 
 oo::class create ::questlog::Scan {
     mixin leash
-    variable Folders      ;# dict: folder basename -> resolved display path
+    variable Folders      ;# dict: {harness folder} -> resolved display path
     variable Epoch        ;# generation counter; inc to cancel
     variable Snapshot     ;# last snapshot the coroutine started under
     variable OnRow        ;# cb {row}
@@ -298,7 +306,7 @@ oo::class create ::questlog::Scan {
     variable Kind         ;# dict: path -> {mtime kind}; memoised session origin
                           ;# (cli|sdk), so the search corpus gate pays one head
                           ;# read per file once, not on every query
-    variable NegFolders   ;# dict used as a set: folder basenames that failed to
+    variable NegFolders   ;# dict used as a set: {harness folder}s that failed to
                           ;# resolve during the current scan pass. Reset at the
                           ;# top of each pass (run_scan), so an unresolvable folder
                           ;# is peeked once per pass, not once per row, while a
@@ -307,10 +315,10 @@ oo::class create ::questlog::Scan {
                           ;# (the reconciler, the CLI gap-fill): those repeat, and
                           ;# a per-call reset would hand the per-row peek cost back
                           ;# to them; their heal arrives with the next pass.
-    variable DirMtime     ;# dict: dir path -> last-seen mtime; the arrival
-                          ;# poll's disk-derived memo. An absent entry (or "")
-                          ;# reads as changed, so a folder learned this tick is
-                          ;# globbed next tick.
+    variable DirMtime     ;# dict: harness -> {dir path -> last-seen mtime};
+                          ;# the arrival poll's disk-derived memo. An absent
+                          ;# entry (or "") reads as changed, so a folder learned
+                          ;# this tick is globbed next tick.
     variable PoolEpoch    ;# the tsv scan epoch of the live pool pass, or ""
                           ;# when none: the main-thread half of the two-sided
                           ;# gate (workers check tsv, arrivals check this)
@@ -430,9 +438,9 @@ oo::class create ::questlog::Scan {
         set clauses [my browse_clauses]
         set paths [list]
         foreach pair [my list_pairs_for $Snapshot] {
-            lassign $pair path m
+            lassign $pair path m harness
             if {$KnownMtime ne "" && [{*}$KnownMtime $path] eq $m} continue
-            lappend paths $path
+            lappend paths [list $harness $path]
         }
         set PathsTotal [llength $paths]
         set per [::questlog::config::get scan_chunk_files]
@@ -525,10 +533,11 @@ oo::class create ::questlog::Scan {
         # a folder restored between passes is peeked afresh.
         set NegFolders [dict create]
         set scanned 0
-        set paths [my list_paths_for $Snapshot]
-        set total [llength $paths]
+        set pairs [my list_pairs_for $Snapshot]
+        set total [llength $pairs]
         set count 0
-        foreach path $paths {
+        foreach pair $pairs {
+            lassign $pair path _ harness
             if {$my_epoch != $Epoch} return
             # The differential skip's memory is the consumer's: KnownMtime asks
             # what mtime it holds for this path, and an unchanged file is not
@@ -538,12 +547,12 @@ oo::class create ::questlog::Scan {
             if {$KnownMtime ne ""} {
                 set existing_mtime [{*}$KnownMtime $path]
             }
-            # The file can vanish between list_paths_for's glob and this stat
+            # The file can vanish between list_pairs_for's glob and this stat
             # (Claude Code prunes transcripts past cleanupPeriodDays; users
             # delete sessions); a dead path is skipped, not fatal to the scan.
             if {[catch {file mtime $path} live_mtime]} { incr count; continue }
             if {$existing_mtime ne $live_mtime} {
-                set row [my scan_one $path]
+                set row [my scan_one $harness $path]
                 if {[dict size $row] > 0} {
                     my publish_row $row
                     incr scanned
@@ -585,58 +594,51 @@ oo::class create ::questlog::Scan {
         }
     }
 
-    # Build the candidate path list for a snapshot.
-    # Depth-2 glob for the browse list: <folder>/<uuid>/subagents/ holds
-    # internal subagent records (not user sessions) and is never a browse row;
-    # the chevron surfaces them lazily on expand (subagents_for). The search
-    # corpus needs them up front, so include_subagents appends each kept
-    # session's subagent files (issue #13, search case B/C) - GUI search and
-    # the CLI both pass it, so whatever the list can show, a search can find.
-    # Pre-sorted by mtime DESC so consumers see rows in display order.
+    # The candidate list for a snapshot, as {path mtime harness} triples from
+    # every harness's store, pre-sorted by mtime DESC so consumers see rows in
+    # display order; the pool pass's differential skip compares against the
+    # mtime this walk already statted rather than statting every file again.
+    # A session's subagent transcripts are not browse rows (the chevron
+    # surfaces them lazily on expand, subagents_for), but the search corpus
+    # needs them up front, so include_subagents appends each kept session's
+    # subagent transcripts (issue #13, search case B/C) - GUI search and the CLI both pass it, so
+    # whatever the list can show, a search can find.
     # cli_only drops sdk-cli (skill / Agent-SDK) sessions from the result; no
     # shipped consumer passes it - sdk sessions are browse rows and search
     # rows alike - it is the switch a future automation-exhaust toggle would
     # flip (the sdk file count dwarfs interactive ~70x).
-    method list_paths_for {snapshot {include_subagents 0} {cli_only 0}} {
-        return [lmap p [my list_pairs_for $snapshot $include_subagents $cli_only] {
-            lindex $p 0
-        }]
-    }
-
-    # The same enumeration as {path mtime} pairs, for the pool pass, whose
-    # differential skip compares against the mtime this walk already statted
-    # rather than statting every file a second time.
     method list_pairs_for {snapshot {include_subagents 0} {cli_only 0}} {
-        set root [::questlog::path::projects_root]
-        if {![file isdirectory $root]} { return [list] }
         set cutoff [::questlog::scan::cutoff_for $snapshot]
         set ceiling [::questlog::scan::ceiling_for $snapshot]
         # `subtree` is the scan's root, not an after-the-fact cut: when it is set, walk
         # only the folders whose encoded name places them at or below a subtree
         # directory, so sessions outside the bounds are never enumerated or opened.
-        # The name test can over-include a hyphenated sibling (encode_cwd is
+        # The name test can over-include a hyphenated sibling (the encoding is
         # lossy); row_subtree_match confirms each kept row. An empty subtree
         # walks every folder (the show-all path).
         set subtree [dict getdef $snapshot subtree {}]
         set pairs [list]
-        foreach folder [glob -nocomplain -directory $root -type d -- *] {
-            if {[llength $subtree] > 0 \
-                && ![::questlog::scan::folder_subtree_candidate [file tail $folder] $subtree]} continue
-            foreach f [glob -nocomplain -directory $folder -- *.jsonl] {
-                # Vanished between glob and stat (transcript pruning): skip.
-                if {[catch {file mtime $f} m]} continue
-                if {$m <= $cutoff} continue
-                if {$ceiling ne "" && $m > $ceiling} continue
-                lappend pairs [list $f $m]
-                # A subagent belongs to its parent session, so it enters the
-                # search corpus whenever the parent is within the since bound,
-                # regardless of its own mtime.
-                if {$include_subagents} {
-                    set uuid [file rootname [file tail $f]]
-                    set subdir [file join $folder $uuid subagents]
-                    foreach sf [glob -nocomplain -directory $subdir -- agent-*.jsonl] {
-                        if {[catch {file mtime $sf} sm]} continue
-                        lappend pairs [list $sf $sm]
+        foreach harness [::questlog::harness::names] {
+            set root [::harness::${harness}::root]
+            if {![file isdirectory $root]} continue
+            foreach folder [glob -nocomplain -directory $root -type d -- *] {
+                if {[llength $subtree] > 0
+                    && ![::questlog::scan::folder_subtree_candidate $harness \
+                             [file tail $folder] $subtree]} continue
+                foreach f [glob -nocomplain -directory $folder -- *.jsonl] {
+                    # Vanished between glob and stat (transcript pruning): skip.
+                    if {[catch {file mtime $f} m]} continue
+                    if {$m <= $cutoff} continue
+                    if {$ceiling ne "" && $m > $ceiling} continue
+                    lappend pairs [list $f $m $harness]
+                    # A subagent belongs to its parent session, so it enters the
+                    # search corpus whenever the parent is within the since bound,
+                    # regardless of its own mtime.
+                    if {$include_subagents} {
+                        foreach sf [::harness::${harness}::children $f] {
+                            if {[catch {file mtime $sf} sm]} continue
+                            lappend pairs [list $sf $sm $harness]
+                        }
                     }
                 }
             }
@@ -659,8 +661,8 @@ oo::class create ::questlog::Scan {
     # lives in ::questlog::match beside the row extractor, one home for both
     # interps. Children never enter the row stream (they are not browse
     # sessions); the list owns their model.
-    method subagents_for {parent_path} {
-        return [::questlog::match::subagent_rows $parent_path]
+    method subagents_for {harness parent_path} {
+        return [::questlog::match::subagent_rows $harness $parent_path]
     }
 
     # The browse row for one session file: the multi-turn count, the first user
@@ -677,8 +679,8 @@ oo::class create ::questlog::Scan {
     # so a large transcript is not read end to end just to list it. The caps
     # ride in on the clause dict (browse_clauses) because scan_file reads them
     # from there (a search worker cannot reach config).
-    method scan_one {path} {
-        lassign [::questlog::match::scan_file $path [my browse_clauses]] row _
+    method scan_one {harness path} {
+        lassign [::questlog::match::scan_file $harness $path [my browse_clauses]] row _
         if {$row eq ""} { return [dict create] }
         return $row
     }
@@ -697,19 +699,20 @@ oo::class create ::questlog::Scan {
         if {[dict exists $row kind]} {
             dict set Kind $path [list [dict getdef $row mtime 0] [dict get $row kind]]
         }
-        set folder [dict get $row folder]
+        set harness [dict get $row harness]
+        set key [list $harness [dict get $row folder]]
         set cwd [dict get $row cwd_hint]
         # cwd_hint is the cwd the conversation ran in, read from the file.
         # For an un-moved session that equals the folder's own identity
-        # (encode_cwd(cwd_hint) == folder); for a session moved into this
+        # (folder_for_dir(cwd_hint) == folder); for a session moved into this
         # folder the two disagree and trusting cwd_hint would label the
         # folder with the source project's name. Seed the Folders cache
         # only when the hint is self-consistent, so the cache never holds a
         # fictional path. A self-consistent hint whose directory is gone is
         # still the folder's path, the one that says where it hung.
-        if {$cwd ne "" && ![dict exists $Folders $folder]
-            && [::questlog::path::encode_cwd $cwd] eq $folder} {
-            dict set Folders $folder $cwd
+        if {$cwd ne "" && ![dict exists $Folders $key]
+            && [::harness::${harness}::folder_for_dir $cwd] eq [lindex $key 1]} {
+            dict set Folders $key $cwd
         }
         if {$OnRow ne ""} { {*}$OnRow $row }
     }
@@ -727,7 +730,7 @@ oo::class create ::questlog::Scan {
     # later heals on the next scan of the row.
     method stamp_subtree {row} {
         if {[dict exists $row folder_cwd]} { return $row }
-        set cwd [my resolve_folder [dict get $row folder]]
+        set cwd [my resolve_folder [dict get $row harness] [dict get $row folder]]
         if {$cwd ne ""} { set cwd [file normalize $cwd] }
         dict set row folder_cwd $cwd
         return $row
@@ -756,18 +759,19 @@ oo::class create ::questlog::Scan {
     #      one peek per pass rather than one per row; the memo is dropped at
     #      the next pass boundary, so a directory created later still gets a
     #      fresh chance.
-    method resolve_folder {folder} {
-        if {[dict exists $Folders $folder]} { return [dict get $Folders $folder] }
-        if {[dict exists $NegFolders $folder]} { return "" }
+    method resolve_folder {harness folder} {
+        set key [list $harness $folder]
+        if {[dict exists $Folders $key]} { return [dict get $Folders $key] }
+        if {[dict exists $NegFolders $key]} { return "" }
         if {$Peek} {
-            set cwd [my peek_folder_cwd $folder]
+            set cwd [my peek_folder_cwd $harness $folder]
             if {$cwd ne ""} {
-                dict set Folders $folder $cwd
+                dict set Folders $key $cwd
                 return $cwd
             }
         }
-        set cwd [my folder_cwd $folder]
-        if {$cwd eq ""} { dict set NegFolders $folder 1 }
+        set cwd [my folder_cwd $harness $folder]
+        if {$cwd eq ""} { dict set NegFolders $key 1 }
         return $cwd
     }
 
@@ -782,27 +786,28 @@ oo::class create ::questlog::Scan {
     # where the basename is ambiguous and a recorded cwd would break the tie - and
     # there, a folder the scan has touched already has its peeked answer sitting in
     # the cache, so the label is the same either way.
-    method folder_cwd {folder} {
-        if {[dict exists $Folders $folder]} { return [dict get $Folders $folder] }
-        set cands [::questlog::path::candidate_cwds_for $folder]
+    method folder_cwd {harness folder} {
+        set key [list $harness $folder]
+        if {[dict exists $Folders $key]} { return [dict get $Folders $key] }
+        set cands [::questlog::path::candidate_cwds_for $harness $folder]
         if {[llength $cands] == 1} {
             set cwd [lindex $cands 0]
-            dict set Folders $folder $cwd
+            dict set Folders $key $cwd
             return $cwd
         }
         return ""
     }
 
     # The first cwd recorded in any jsonl under $folder, returned only
-    # when encode_cwd of it agrees with $folder - so a session that was
+    # when the harness files that cwd under $folder - so a session that was
     # moved into the folder cannot mislabel it. The caller decides
     # whether the path still exists.
-    method peek_folder_cwd {folder} {
-        set dir [file join [::questlog::path::projects_root] $folder]
+    method peek_folder_cwd {harness folder} {
+        set dir [file join [::harness::${harness}::root] $folder]
         if {![file isdirectory $dir]} { return "" }
         foreach f [glob -nocomplain -directory $dir -- *.jsonl] {
             set cwd [::logman::first_cwd $f]
-            if {$cwd ne "" && [::questlog::path::encode_cwd $cwd] eq $folder} {
+            if {$cwd ne "" && [::harness::${harness}::folder_for_dir $cwd] eq $folder} {
                 return $cwd
             }
         }
@@ -813,8 +818,8 @@ oo::class create ::questlog::Scan {
     # Used by the running reconciler to surface a freshly-started (or outside
     # the since bound, but live) session on demand, and by the CLI to fill a
     # row a matcher pass left incomplete. Returns the row, or {} if unreadable.
-    method scan_path {path} {
-        set row [my scan_one $path]
+    method scan_path {harness path} {
+        set row [my scan_one $harness $path]
         if {[dict size $row] > 0} {
             set row [my stamp_subtree $row]
             my publish_row $row
@@ -839,55 +844,60 @@ oo::class create ::questlog::Scan {
         # Never interleave with the running scan coroutine; a missed tick self-
         # corrects because absent memo entries read as changed next time.
         if {$Active} { return 0 }
-        set root [::questlog::path::projects_root]
-        if {![file isdirectory $root]} { return 0 }
         set cutoff [::questlog::scan::cutoff_for $Snapshot]
         set ceiling [::questlog::scan::ceiling_for $Snapshot]
         set scanned 0
-        # Root pass: the root's mtime moves when a project folder is added or
-        # removed. On a change (or a never-seen root), learn the new folders
-        # (an absent memo reads as changed, so the folder pass globs them) and
-        # forget folders that no longer stat. The same-second clause matches
-        # the folder pass: a folder created in the same second the root memo
-        # was taken leaves the root's second-granular mtime equal to the memo,
-        # and without it that folder stays unknown until the root moves again.
-        set rootm ""
-        catch {file mtime $root} rootm
-        if {![dict exists $DirMtime $root] || [dict get $DirMtime $root] ne $rootm
-            || $rootm >= [clock seconds] - 2} {
-            foreach child [glob -nocomplain -directory $root -type d -- *] {
-                if {![dict exists $DirMtime $child]} { dict set DirMtime $child "" }
-            }
-            foreach dir [dict keys $DirMtime] {
-                if {$dir eq $root} continue
-                if {[catch {file mtime $dir}]} { dict unset DirMtime $dir }
-            }
-            dict set DirMtime $root $rootm
-        }
-        # Folder pass: a folder counts as changed when its mtime moved OR is
-        # within the same-second guard window. File mtimes are second-granular,
-        # so a second file landing in the same second as the memoised stat would
-        # otherwise stay invisible forever; re-globbing a just-hot dir once more
-        # per tick costs one glob.
-        foreach dir [dict keys $DirMtime] {
-            if {$dir eq $root} continue
-            if {[catch {file mtime $dir} m]} { dict unset DirMtime $dir; continue }
-            set memo [dict get $DirMtime $dir]
-            if {$m eq $memo && $m < [clock seconds] - 2} continue
-            foreach f [glob -nocomplain -directory $dir -- *.jsonl] {
-                if {[catch {file mtime $f} fm]} continue
-                if {$fm <= $cutoff} continue
-                if {$ceiling ne "" && $fm > $ceiling} continue
-                set known ""
-                if {[llength $KnownMtime]} { set known [{*}$KnownMtime $f] }
-                if {$known eq "" || $known ne $fm} {
-                    lappend arrivals $f
-                    incr scanned
+        set arrivals [list]
+        foreach harness [::questlog::harness::names] {
+            set root [::harness::${harness}::root]
+            if {![file isdirectory $root]} continue
+            # Root pass: the root's mtime moves when a project folder is added or
+            # removed. On a change (or a never-seen root), learn the new folders
+            # (an absent memo reads as changed, so the folder pass globs them) and
+            # forget folders that no longer stat. The same-second clause matches
+            # the folder pass: a folder created in the same second the root memo
+            # was taken leaves the root's second-granular mtime equal to the memo,
+            # and without it that folder stays unknown until the root moves again.
+            set rootm ""
+            catch {file mtime $root} rootm
+            set dirs [dict getdef $DirMtime $harness [dict create]]
+            if {![dict exists $dirs $root] || [dict get $dirs $root] ne $rootm
+                || $rootm >= [clock seconds] - 2} {
+                foreach child [glob -nocomplain -directory $root -type d -- *] {
+                    if {![dict exists $dirs $child]} { dict set dirs $child "" }
                 }
+                foreach dir [dict keys $dirs] {
+                    if {$dir eq $root} continue
+                    if {[catch {file mtime $dir}]} { dict unset dirs $dir }
+                }
+                dict set dirs $root $rootm
             }
-            dict set DirMtime $dir $m
+            # Folder pass: a folder counts as changed when its mtime moved OR is
+            # within the same-second guard window. File mtimes are second-granular,
+            # so a second file landing in the same second as the memoised stat would
+            # otherwise stay invisible forever; re-globbing a just-hot dir once more
+            # per tick costs one glob.
+            foreach dir [dict keys $dirs] {
+                if {$dir eq $root} continue
+                if {[catch {file mtime $dir} m]} { dict unset dirs $dir; continue }
+                set memo [dict get $dirs $dir]
+                if {$m eq $memo && $m < [clock seconds] - 2} continue
+                foreach f [glob -nocomplain -directory $dir -- *.jsonl] {
+                    if {[catch {file mtime $f} fm]} continue
+                    if {$fm <= $cutoff} continue
+                    if {$ceiling ne "" && $fm > $ceiling} continue
+                    set known ""
+                    if {[llength $KnownMtime]} { set known [{*}$KnownMtime $f] }
+                    if {$known eq "" || $known ne $fm} {
+                        lappend arrivals [list $harness $f]
+                        incr scanned
+                    }
+                }
+                dict set dirs $dir $m
+            }
+            dict set DirMtime $harness $dirs
         }
-        if {![info exists arrivals]} { return 0 }
+        if {![llength $arrivals]} { return 0 }
         # With the pool live, the K arrivals read in a worker and publish
         # through on_worker_arrivals when the rows come home; without it, the
         # synchronous single-file scan as before.
@@ -895,9 +905,8 @@ oo::class create ::questlog::Scan {
             ::questlog::jobpool::post [list job_scan_arrivals [thread::id] [self] \
                 [::questlog::jobpool::epoch scan] $arrivals [my browse_clauses]]
         } else {
-            foreach f $arrivals { my scan_path $f }
+            foreach a $arrivals { my scan_path {*}$a }
         }
         return $scanned
     }
-
 }

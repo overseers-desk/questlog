@@ -44,7 +44,7 @@ proc noop {args} {}
 # mtime `ago` days back. The directory is made unless the caller says not to.
 proc write_session {cwd name ago {mkdir 1}} {
     if {$mkdir} { ::questlog::path::_real_file mkdir $cwd }
-    set folder [::questlog::path::encode_cwd $cwd]
+    set folder [::harness::claude::folder_for_dir $cwd]
     set dir [file join $::SAND .claude projects $folder]
     ::questlog::path::_real_file mkdir $dir
     set path [file join $dir $name.jsonl]
@@ -70,15 +70,15 @@ set S_ESPALIER [write_session $ESPALIER espalier-1 3]
 set S_GONE     [write_session $GONE     grants-1   4 0]
 set S_ANVIL    [write_session $ANVIL    anvil-1    5]
 foreach v {ORCHARD HARVEST ESPALIER GONE ANVIL} {
-    set F_$v [::questlog::path::encode_cwd [set $v]]
+    set F_$v [::harness::claude::folder_for_dir [set $v]]
 }
 
 set SL ""
 # The GUI's scanner: no transcript peek, the cache warmed from each row's cwd.
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]
-proc scanpath {path}   { return [$::Scan scan_path $path] }
-proc resolvef {f}      { return [$::Scan folder_cwd $f] }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}      { return [$::Scan folder_cwd $harness $f] }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
@@ -201,7 +201,7 @@ check "and keeps them" \
     [list [parent_of $F_HARVEST] [parent_of $F_ESPALIER] [parent_of $F_GONE]] \
     [list $F_ORCHARD $F_ORCHARD $F_ORCHARD]
 check "the audit is clean with orchard a group" [$SL audit] {}
-$SL add_scan_row [$::Scan scan_path $S_ORCHARD]
+$SL add_scan_row [$::Scan scan_path claude $S_ORCHARD]
 update
 check "a session of the group's own lands in it" \
     [$SL folder_session_paths $F_ORCHARD] [list $S_ORCHARD]
@@ -213,7 +213,7 @@ check "a group left over one folder is not a row" [$SL has_folder $F_ORCHARD] 0
 check "the folder it held steps up" [lsort [rootkeys]] [lsort [list $F_ANVIL $F_ESPALIER]]
 check "and carries its label in its own" [label_of $F_ESPALIER] ~/proj/orchard/trellis/espalier
 check "the audit is clean after the step up" [$SL audit] {}
-$SL add_scan_row [$::Scan scan_path $S_ORCHARD]
+$SL add_scan_row [$::Scan scan_path claude $S_ORCHARD]
 update
 check "the folder's return takes it back" [parent_of $F_ESPALIER] $F_ORCHARD
 check "relative again" [label_of $F_ESPALIER] trellis/espalier

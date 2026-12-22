@@ -81,9 +81,9 @@ file mtime $Bp [clock seconds]
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 # The widen escape hands its criterion to the caller (in the app, the toolbar,
 # which drops it and republishes).
@@ -110,7 +110,7 @@ proc settle {} { update; after 400; update }
 # What the live registry reports (ui/live.tcl's shape: uuid -> {path cwd}), and
 # the running set the list already takes each tick. B is running; no search the
 # list ran would have loaded it.
-set MEMBERS [dict create bbbb [dict create path $Bp cwd $OUTSIDE]]
+set MEMBERS [dict create bbbb [dict create harness claude path $Bp cwd $OUTSIDE]]
 set LIVE    [dict create bbbb $Bp]
 
 proc snap {args} {
@@ -182,7 +182,7 @@ check "and the strip drops the filter clause"  [strip] ""
 set SEARCH [snap search a-first subtree {}]
 $SL apply_filter $SEARCH
 $SL attr_filter_set running 1
-$SL add_session_matches [list [dict create path $Ap folder $FOLDER \
+$SL add_session_matches [list [dict create harness claude path $Ap folder $FOLDER \
     btype user content a-first lineoff 0]]
 $SL reconcile_running $LIVE
 $SL set_filter_members $MEMBERS
@@ -214,7 +214,7 @@ $SL apply_filter $OPEN
 $SL attr_filter_set running 0
 $SL attr_filter_set bookmarked 1
 $SL reconcile_running [dict create]
-$SL set_filter_members [dict create cccc [dict create path $Cp]]
+$SL set_filter_members [dict create cccc [dict create harness claude path $Cp]]
 settle
 check "the bookmarked session was not loaded" [$SL has_session $Cp] 0
 check "the banner blames no criterion, and does not deny the file" \

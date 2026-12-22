@@ -61,7 +61,7 @@ proc bgerror {msg} { lappend ::bgerr $msg }
 # The on_refresh recorder: the constructor's 6th arg, invoked as `{*}$OnRefresh
 # $Path` by the quiescence catch-up (mirroring resume_finish). Records each call.
 set ::refreshed [list]
-proc rec_refresh {path} { lappend ::refreshed $path }
+proc rec_refresh {harness path} { lappend ::refreshed $path }
 
 # ---- fixtures ---------------------------------------------------------------
 set tmpbase [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}]
@@ -103,7 +103,7 @@ write_records $JA $A_INIT
 set V [::questlog::ui::Viewer new .v {} {} {} {} rec_refresh]
 pack .v -fill both -expand 1
 set NS [info object namespace $V]
-$V show $JA 0 {}
+$V show claude $JA 0 {}
 update idletasks
 set Text [$V textwidget]
 set ToolLB [dict get [set ${NS}::BandDesc] tools list]
@@ -208,7 +208,7 @@ check "the shrink raised no background error" [llength $::bgerr] 0
 
 # ---- 4. resume-pipe guard: a running stream owns the tail -------------------
 write_records $JA $A_INIT
-$V show $JA 0 {}
+$V show claude $JA 0 {}
 update idletasks
 set turns_before [llength [peek Turns]]
 poke Running 1
@@ -228,8 +228,8 @@ foreach {tok val} [peek LeashPending] {
     if {[string match "*watch_tick*" [lindex $val 1]]} { $V forget $tok }
 }
 write_records $JB $A_INIT
-$V show $JA 0 {}
-$V show $JB 0 {}
+$V show claude $JA 0 {}
+$V show claude $JB 0 {}
 update idletasks
 set watch_timers 0
 foreach {tok val} [peek LeashPending] {
@@ -245,7 +245,7 @@ check "the watch timer is genuinely pending" [expr {$waid in [after info] ? 1 : 
 $V forget $wtok
 
 # ---- 6. quiescence: no change moves nothing and fires no refresh ------------
-$V show $JB 0 {}
+$V show claude $JB 0 {}
 update idletasks
 set end_before [$Text index end]
 set ::refreshed [list]

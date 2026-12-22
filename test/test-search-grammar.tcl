@@ -123,7 +123,7 @@ close $fh
 # Does the session qualify for this query? (matches non-empty after scan_file)
 proc q {args} {
     set clauses [::questlog::cli::main::fold [::questlog::cli::commandline::parse [linsert $args 0 --json]]]
-    lassign [::questlog::match::scan_file $::fix $clauses] row m
+    lassign [::questlog::match::scan_file claude $::fix $clauses] row m
     return [expr {[llength $m] > 0}]
 }
 
@@ -171,7 +171,7 @@ chan configure $fh -encoding utf-8 -translation lf
 puts $fh {{"type":"user","message":{"role":"user","content":[{"type":"text","text":"fix the \"blue\" widget"},{"type":"image","source":{}}]},"timestamp":"2026-06-01T10:00:00Z"}}
 puts $fh {{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"irrelevant"}]}}}
 close $fh
-lassign [::questlog::match::scan_file $fix2 \
+lassign [::questlog::match::scan_file claude $fix2 \
     [::questlog::cli::main::fold [::questlog::cli::commandline::parse {--keyword widget}]]] row2 m2
 check arr_nturns  1 [dict get $row2 nturns]
 check arr_preview {fix the "blue" widget} [dict get $row2 first_user]

@@ -61,7 +61,8 @@ oo::class create ::questlog::ui::Viewer {
     variable PathLabel        ;# header label showing the loaded session's cwd
     variable IdLabel          ;# header label showing the abbreviated session id
     variable ActionMenu       ;# the "⋯" head-strip menu (Font, and Stage 2 actions)
-    variable Uuid             ;# loaded session's uuid (basename of the jsonl)
+    variable Harness          ;# loaded session's harness
+    variable Uuid             ;# loaded session's id, as its harness names it
     variable Cwd              ;# loaded session's working directory (first_cwd)
     variable CwdFull          ;# full ~-collapsed cwd string, kept for re-elision on resize
     variable Find             ;# find overlay frame
@@ -157,7 +158,7 @@ oo::class create ::questlog::ui::Viewer {
     variable PermVar          ;# picked permission mode (readonly|edits|edits-git|full)
     variable PromptSend       ;# the Send button
     variable PromptStatus     ;# bar status label (running / error)
-    variable OnRefresh        ;# cb: path -> app re-scans the row after a streamed turn lands
+    variable OnRefresh        ;# cb: harness path -> app re-scans the row after a streamed turn lands
     variable Pipe             ;# the running claude -p pipe channel, "" when idle
     variable Tick             ;# leash token of the jsonl tail tick while streaming
     variable WatchTok         ;# leash token of the file-growth watch tick (empty until shown)
@@ -166,6 +167,7 @@ oo::class create ::questlog::ui::Viewer {
     variable Running          ;# 1 while a streamed turn renders into the current view
     variable Detached         ;# 1 when the user navigated away mid-stream (drain only, do not render)
     variable RunPath          ;# the jsonl the running turn targets, for the row refresh
+    variable RunHarness       ;# RunPath's harness
     variable ErrBuf           ;# merged stdout+stderr of the running turn, shown on failure
 
     constructor {parent {on_toggle ""} {on_move ""} {on_bookmark ""} {on_rename ""} {on_refresh ""}} {
@@ -198,6 +200,7 @@ oo::class create ::questlog::ui::Viewer {
         set OnBookmark $on_bookmark
         set OnRename $on_rename
         set OnRefresh $on_refresh
+        set Harness ""
         set Uuid ""
         set Cwd ""
         set CwdFull ""
@@ -215,6 +218,7 @@ oo::class create ::questlog::ui::Viewer {
         set Running 0
         set Detached 0
         set RunPath ""
+        set RunHarness ""
         set ErrBuf ""
         my build
         # Base-class host wiring: showman (and streamdoc under it) drives
@@ -235,7 +239,7 @@ oo::class create ::questlog::ui::Viewer {
     # listed in the docked match index band. `name` is the session's name for
     # the strip; the caller holds it already (the list keeps it in its store),
     # and the strip shows the cwd alone when there is none.
-    method show {jsonl_path {scroll_to_line 0} {query {}} {name ""}} {
+    method show {harness jsonl_path {scroll_to_line 0} {query {}} {name ""}} {
         ::questlog::watchdog::crumb "viewer show $jsonl_path"
         # Leaving a session mid-stream detaches its turn (it finishes on disk and
         # reloads on next open) and folds the prompt bar away, like find_hide.
@@ -259,12 +263,13 @@ oo::class create ::questlog::ui::Viewer {
             grid $Sb   -row 0 -column 1 -sticky ns
             set Shown 1
         }
+        set Harness $harness
         set Path $jsonl_path
         set Query $query
         set Records [list]
         set LineMap [dict create]
         set LoadedLines 0
-        set Uuid [file rootname [file tail $Path]]
+        set Uuid [::harness::${Harness}::session_id $Path]
         set Cwd [::logman::first_cwd $Path]
         # Show the working directory the session ran in (it survives a move,
         # unlike the encoded project folder the jsonl sits under). Fall back to
@@ -903,15 +908,16 @@ oo::class create ::questlog::ui::Viewer {
     # The "⋯" overflow menu: the shared session action set for the loaded
     # session, then the viewer-local reading-font picker below a separator.
     # "Open in viewer" is omitted (the session is already shown). The folder is
-    # the encoded basename of the jsonl's parent, the same value app::move_one
-    # derives, so Reveal and the bookmark work without an app round-trip. Rename
-    # is always enabled in the menu; the app's rename dialog disables its OK
-    # button while the session is running.
+    # the store folder the harness files the session in, the same value
+    # app::move_one derives, so Reveal and the bookmark work without an app
+    # round-trip. Rename is always enabled in the menu; the app's rename dialog
+    # disables its OK button while the session is running.
     method actions_menu_popup {} {
         if {$Path eq ""} return
-        set folder [file tail [file dirname $Path]]
+        set folder [::harness::${Harness}::folder_of $Path]
         set ctx [dict create \
-            target [dict create path $Path uuid $Uuid cwd $Cwd folder $folder] \
+            target [dict create harness $Harness path $Path uuid $Uuid cwd $Cwd \
+                folder $folder] \
             parent $Top \
             clipboard [list [self] clipboard_set] \
             on_move $OnMove \
@@ -1348,6 +1354,7 @@ oo::class create ::questlog::ui::Viewer {
         set Running 1
         set Detached 0
         set RunPath $Path
+        set RunHarness $Harness
         set ErrBuf ""
         my clear_endhint
         chan configure $Pipe -blocking 0 -buffering line
@@ -1419,7 +1426,7 @@ oo::class create ::questlog::ui::Viewer {
             # runs, so the match/tool/quote/turn indexes and the endhint track
             # the appended records, and refresh the session's list row.
             my band_keep { my index_all }
-            if {$OnRefresh ne ""} { {*}$OnRefresh $Path }
+            if {$OnRefresh ne ""} { {*}$OnRefresh $Harness $Path }
             set WatchDirty 0
         } elseif {$size < $WatchSize} {
             # The file shrank: it was replaced or truncated (a sync). Reload it
@@ -1490,7 +1497,7 @@ oo::class create ::questlog::ui::Viewer {
             }
         }
         if {$OnRefresh ne "" && $rpath ne ""} {
-            {*}$OnRefresh $rpath
+            {*}$OnRefresh $RunHarness $rpath
         }
         # A detached finish frees the pipe for whichever session is shown now;
         # a "still streaming a previous resume" refusal may be standing in its
@@ -2318,7 +2325,7 @@ oo::class create ::questlog::ui::Viewer {
     # turns being the prompts its parent sent, not the user's; with none the
     # strip reads "no turns". refresh_band_control does the work.
     method refresh_turn_control {} {
-        set lead [expr {[::logman::is_subagent_path $Path] ? "subagent · " : ""}]
+        set lead [expr {[::harness::${Harness}::parent $Path] ne "" ? "subagent · " : ""}]
         my refresh_band_control turns $Kept $lead
     }
 

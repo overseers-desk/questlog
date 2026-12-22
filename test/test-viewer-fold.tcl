@@ -78,7 +78,7 @@ close $fh
 # ---- build a real Viewer and show the session --------------------------------
 set V [::questlog::ui::Viewer new .v]
 pack .v -fill both -expand 1
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 
@@ -263,7 +263,7 @@ check "new turn renders visible" \
 # refolded, a turn streamed in mid-fold); a fresh show resets that to a known
 # baseline before the Turns-tab assertions. show refills the band's per-tab
 # listboxes (index_turns among them), so their rows are current afterward.
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 set TurnLB [dict get [set ${NS}::BandDesc] turns list]
@@ -378,7 +378,7 @@ check "tool_use_index stops at the record's end" [$V tool_use_index 3 1] ""
 # flaky under Xvfb, so drive the placement handler (copy_motion) directly at real
 # on-screen coordinates taken from each line's bbox. A fresh show resets the
 # fold/detail churn the sections above left behind.
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 set CopyBtn [set ${NS}::CopyBtn]
@@ -520,7 +520,7 @@ $CopyBtn invoke
 $V copy_hide
 check "hiding cancels the pending check mark" [$CopyBtn cget -text] "⧉"
 hover_at $aidx
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 check "show drops the placed button" [place info $CopyBtn] ""
 
@@ -539,7 +539,7 @@ puts $fh {{"type":"user","promptSource":"typed","timestamp":"2026-07-11T14:00:00
 set tailrec {{"type":"assistant","timestamp":"2026-07-11T14:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"TAILMARKER redundant."}]}}}
 puts -nonewline $fh [string range $tailrec 0 end-20]
 close $fh
-$V show $JP2
+$V show claude $JP2
 update idletasks
 check "the mid-write tail rendered nothing" \
     [expr {[$Text search TAILMARKER 1.0 end] eq ""}] 1
@@ -572,13 +572,13 @@ check "the open turn still owns what follows (detail hidden, not preamble)" \
 # A match row already leads with the role; a hit landing on a record's first
 # line must not excerpt the label into the context too ("ASSISTANT ·
 # ...ASSISTANT ..."). And typed-but-unsent resume text stays with its session.
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 $V index_matches [dict create terms [list frobnication] nocase 0]
 check "a first-line hit's context excerpt starts past the label" \
     [string match "*ASSISTANT*" [lindex [set ${NS}::MatchLabels] 0]] 0
 set ${NS}::PromptVar "typed for session A, unsent"
-$V show $JP2 0 {}
+$V show claude $JP2 0 {}
 update idletasks
 check "show clears the unsent prompt text" [set ${NS}::PromptVar] ""
 
@@ -589,7 +589,7 @@ check "show clears the unsent prompt text" [set ${NS}::PromptVar] ""
 # highlight to the active hit, not leave it stranded on row 0.
 set ML [set ${NS}::MatchList]
 check "the readout label exists in the find bar" [winfo exists .v.find.pos] 1
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 # A term with several hits so stepping has somewhere to go.
 $V index_matches [dict create terms [list sigil] nocase 0]
@@ -699,7 +699,7 @@ puts $fh {{"type":"user","uuid":"c1","parentUuid":"k1","timestamp":"2026-07-12T0
 puts $fh {{"type":"user","uuid":"o1","parentUuid":"c1","timestamp":"2026-07-12T09:00:03Z","message":{"role":"user","content":"<local-command-stdout>Set model to Opus</local-command-stdout>"}}}
 puts $fh {{"type":"assistant","uuid":"a1","parentUuid":"o1","timestamp":"2026-07-12T09:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"Notice answer."}]}}}
 close $fh
-$V show $JN 0 {}
+$V show claude $JN 0 {}
 update idletasks
 set lines [lmap {s e} [$Text tag ranges lbl-system] {
     expr {[$Text count -displaychars $s $e] ? [string trim [$Text get $s "$s lineend"]] : [continue]}

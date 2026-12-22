@@ -57,9 +57,9 @@ file mtime $SP $when
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 # The open callback records exactly what a deep-link open delivers: path and
 # line offset. "Open at this match" must reach it with the hit's line.
@@ -125,7 +125,7 @@ check "session rendered" [$SL sflag $SP rendered] 1
 set SNIP "the matched transcript line, whose trailing context runs past the column"
 set LOFF 7
 $SL add_session_matches \
-    [list [dict create path $SP folder $FA btype tool_use content $SNIP lineoff $LOFF]]
+    [list [dict create harness claude path $SP folder $FA btype tool_use content $SNIP lineoff $LOFF]]
 update
 $TX see end
 update
@@ -209,7 +209,7 @@ $Menu unpost
 #     builder directly on a scratch menu, with and without a hit.
 menu .scratch -tearoff 0
 set base [dict create \
-    target [dict create path $SP uuid u cwd /tmp/proj folder $FA] \
+    target [dict create harness claude path $SP uuid u cwd /tmp/proj folder $FA] \
     parent .s clipboard {noop} on_open {noop} on_move {noop} \
     on_bookmark {noop} on_rename {noop} \
     state [dict create is_bookmarked 0 has_cwd 1 has_folder 1]]
@@ -231,7 +231,7 @@ check "builder with a hit adds both entries" \
 set PCT {printf %s lands 50% done and %% stays doubled}
 set PLOFF 9
 $SL add_session_matches \
-    [list [dict create path $SP folder $FA btype tool_use content $PCT lineoff $PLOFF]]
+    [list [dict create harness claude path $SP folder $FA btype tool_use content $PCT lineoff $PLOFF]]
 update
 $TX see end
 update

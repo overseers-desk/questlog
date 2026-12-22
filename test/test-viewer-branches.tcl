@@ -104,7 +104,7 @@ write_lines $JP [list \
 
 set V [::questlog::ui::Viewer new .v]
 pack .v -fill both -expand 1
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 set Text [$V textwidget]
@@ -185,7 +185,7 @@ check "reopening the outer finds the inner as it was left" [vischars "zebra-inne
 check "a header click leaves the turn detail hidden" [vischars "/tmp/a2.txt"] 0
 
 # ---- 4. find opens what it lands in -----------------------------------------
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 check "a fresh show folds every branch again" [vischars "zebra-inner"] 0
 $V collect_matches "zebra-inner"
@@ -198,7 +198,7 @@ check "a ROLLED BACK line is no match" \
 $V find_hide
 
 # ---- 5. copy skips what the reader cannot see -------------------------------
-$V show $JP 0 {}
+$V show claude $JP 0 {}
 update idletasks
 update
 set hdr [lindex [$Text tag ranges grouphdr] 0]
@@ -224,7 +224,7 @@ write_lines $JL [list \
     [L A b1 q1  0901 "first live answer"] \
     [L P q2 b1  0902 "second live question"] \
     [L A b2 q2  0903 "second live answer" 1]]
-$V show $JL 0 {}
+$V show claude $JL 0 {}
 update idletasks
 $V follow
 update idletasks

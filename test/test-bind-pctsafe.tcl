@@ -52,9 +52,9 @@ file mtime $SP $when
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
-proc scanpath {path} { return [$::Scan scan_path $path] }
-proc resolvef {f}    { return "/tmp/proj" }
-proc subagentsf {path} { return [$::Scan subagents_for $path] }
+proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
+proc resolvef {harness f}    { return "/tmp/proj" }
+proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 # The open callback is the round trip's witness: it records exactly the path
 # the fired binding delivered.
@@ -102,7 +102,7 @@ check "row bind script does not carry the raw path" \
 #     where event generate delivers and Tk runs its % pass) is wired, then
 #     fire its release and demand the callback got the TRUE path.
 $SL add_session_matches \
-    [list [dict create path $SP folder $FA btype tool_use content "hit here" lineoff 1]]
+    [list [dict create harness claude path $SP folder $FA btype tool_use content "hit here" lineoff 1]]
 update
 $TX see end
 update

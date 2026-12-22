@@ -45,7 +45,7 @@ source [file join $ROOT lib search.tcl]
 # resolver returns, so the two search paths read one corpus.
 set TMP /tmp/questlog-diff-test-[pid]
 set CORPUS [file join $TMP .claude projects]
-proc ::questlog::path::projects_root {} { return $::CORPUS }
+proc ::harness::claude::root {} { return $::CORPUS }
 set ::env(HOME) $TMP
 unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
 
