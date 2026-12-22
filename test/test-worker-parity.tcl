@@ -18,9 +18,7 @@ source [file join $ROOT lib search.tcl]
 ::questlog::match::set_caps [dict create \
     content_cap     [::questlog::config::get content_cap] \
     snippet_lead    [::questlog::config::get snippet_lead] \
-    snippet_trail   [::questlog::config::get snippet_trail] \
-    tool_param_cap  [::questlog::config::get tool_param_cap] \
-    tool_render_cap [::questlog::config::get tool_render_cap]]
+    snippet_trail   [::questlog::config::get snippet_trail]]
 
 if {[catch {package require Thread}]} {
     puts "skip: Thread package unavailable"
@@ -40,7 +38,7 @@ proc check {name a b} {
 }
 
 # A fixture session exercising each cap path: a content block past content_cap,
-# a tool_use parameter past tool_param_cap, a tool_result, and an edit on a
+# a long tool_use parameter, a tool_result, and an edit on a
 # known path. NEEDLE appears in several block kinds so a terms search matches.
 set long [string repeat "x" 500]
 set bigparam [string repeat "p" 200]
@@ -83,8 +81,8 @@ foreach {name clauses} [list \
     check "scan_file parity: $name" $main_res $worker_res
 }
 
-# leaf_record_hit directly on a crafted record, so the tool_param_cap path (the
-# rendered tool_use a keyword leaf snippets through) is proven mirrored rather
+# leaf_record_hit directly on a crafted record, so the rendered
+# tool_use a keyword leaf snippets through is proven mirrored rather
 # than merely present.
 set rec [::harness::claude::_parse_line "{\"type\":\"assistant\",\"message\":{\"content\":\[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"echo $bigparam\"}}\]}}"]
 set leaf [::questlog::match::kw_leaf echo {} 0]

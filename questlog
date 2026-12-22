@@ -169,11 +169,8 @@ namespace eval ::questlog::config {
     # clipped to the column width (the row neither wraps nor scrolls sideways).
     dict set Config snippet_lead  16
     dict set Config snippet_trail 144
-    # Length caps for displayed strings: a matched content block, a rendered
-    # tool call, and one tool parameter value.
+    # Length cap for a matched content block as displayed.
     dict set Config content_cap     300
-    dict set Config tool_render_cap 250
-    dict set Config tool_param_cap  60
     # Characters of the first-prompt preview a row STORES. The list clips the
     # preview to the subject column at render, far below this; the cap bounds
     # what several thousand stored rows hold when a pasted prompt opens one.
@@ -339,9 +336,7 @@ dict set ::questlog::config::Config cost_human_gap_credit_min $hg_credit
 ::questlog::match::set_caps [dict create \
     content_cap     [::questlog::config::get content_cap] \
     snippet_lead    [::questlog::config::get snippet_lead] \
-    snippet_trail   [::questlog::config::get snippet_trail] \
-    tool_param_cap  [::questlog::config::get tool_param_cap] \
-    tool_render_cap [::questlog::config::get tool_render_cap]]
+    snippet_trail   [::questlog::config::get snippet_trail]]
 
 if {[dict get $Query mode] ne "gui"} {
     questlog_forbid_ui

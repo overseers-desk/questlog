@@ -27,9 +27,7 @@ foreach f {lib/debug.tcl lib/cost.tcl ui/theme.tcl lib/path.tcl lib/listfilter.t
 ::questlog::match::set_caps [dict create \
     content_cap     [::questlog::config::get content_cap] \
     snippet_lead    [::questlog::config::get snippet_lead] \
-    snippet_trail   [::questlog::config::get snippet_trail] \
-    tool_param_cap  [::questlog::config::get tool_param_cap] \
-    tool_render_cap [::questlog::config::get tool_render_cap]]
+    snippet_trail   [::questlog::config::get snippet_trail]]
 ::questlog::ui::theme::init
 
 set SAND [file join [pwd] _viewermove_sandbox]

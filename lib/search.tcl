@@ -59,9 +59,7 @@ source [list [file join $root lib match.tcl]]
 ::questlog::match::set_caps [list [dict create \
     content_cap     [::questlog::config::get content_cap] \
     snippet_lead    [::questlog::config::get snippet_lead] \
-    snippet_trail   [::questlog::config::get snippet_trail] \
-    tool_param_cap  [::questlog::config::get tool_param_cap] \
-    tool_render_cap [::questlog::config::get tool_render_cap]]]
+    snippet_trail   [::questlog::config::get snippet_trail]]]
 "
 }
 
