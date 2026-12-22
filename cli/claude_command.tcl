@@ -30,7 +30,7 @@ namespace eval ::questlog::claude {
 # drive the CLI is the body, not the description.
 set ::questlog::claude::COMMAND {---
 name: questlog
-description: When the user is reaching back to a finished %LABELS_OR% session: to find which earlier conversation it was, recall what it said or decided, or see what past sessions cost. Not the session in progress.
+description: Find and search %LABELS_OR% session transcripts (JSONL) across all projects. Use when the user tries to find an earlier conversation, search or count what the user said or what the agent replied, find sessions by the files they touched or the commands they ran, or see what sessions cost.
 allowed-tools: Bash
 ---
 
