@@ -988,8 +988,10 @@ proc ::questlog::cli::main::run {q} {
             "matches" $limited_sess_matches \
             "subagents" $subagents_list]
 
-        # The directory as the session's folder names it, not dir's spelling
-        # with links followed, which the harness may file as another folder.
+        # The directory as the session's folder names it, not dir, whose links
+        # are followed: a session run through a symbolic link is filed under
+        # the link's spelling, and a resume from the target would look for it
+        # in another folder.
         set run_dir [$scan resolve_folder $harness $folder]
         if {[file isdirectory $run_dir]} {
             foreach {field fork} {resume 0 fork 1} {

@@ -85,8 +85,8 @@ namespace eval ::questlog::harness {
     #   resume          {argv dir}: the command that resumes session id in a
     #                   terminal, fork 1 as a new session branched from it, and
     #                   the directory it must run in, "" when it runs anywhere;
-    #                   cwd is the directory the session is filed under. {}
-    #                   with fork 1 for a harness that resumes but cannot fork
+    #                   cwd is the directory the session is filed under. A
+    #                   harness that cannot fork returns {} for fork 1
     #   oneshot         {argv dir}: the command that sends prompt as one
     #                   headless turn of session id, with the tool access mode
     #                   grants (readonly, edits, edits-git or full)
