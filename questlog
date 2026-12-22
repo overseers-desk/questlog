@@ -252,6 +252,11 @@ source [file join $ROOT lib watchdog.tcl]
 # gets the numbers and nothing more.
 if {[info exists ::questlog_config_only]} return
 
+# Transcript text can hold a lone surrogate (a JSON \ud83d with no low half),
+# which UTF-8 cannot encode: stdout writes it as a replacement character rather
+# than failing the answer. stderr opens with this profile already.
+chan configure stdout -profile replace
+
 # A headless run prints to stdout and raises no window. Tk enters the process
 # only through the ui/ layer (every ui/ file requires it), and no headless path
 # sources one. Harden that seam: refuse to source any ui/ file, so a GUI source
