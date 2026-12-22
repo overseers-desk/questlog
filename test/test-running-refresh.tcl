@@ -219,10 +219,13 @@ check "a refresh while it runs keeps the subagent's part" [figures] {3.0 3}
 check "and asks for the price of the new subagent alone" $::COSTQ [list $sub2]
 price $sub2 0.5 1
 check "which then joins the figures" [figures] {3.5 4}
+$SL refresh_cost $sub1 {cost_usd 2.0 turns 1 unpriced {claude-opus-99 7}}
+check "a subagent's unpriced model counts to its session" [$SL sget $Sp unpriced] {claude-opus-99 7}
 rewrite {s-first s-second s-third s-fourth} [expr {$NOW - 30}]
 set_quit s.json
 set ::COSTQ [list]
 tick
+check "a refresh keeps the unpriced model with the figures" [$SL sget $Sp unpriced] {claude-opus-99 7}
 check "the quit tick asks for every subagent again" \
     [lmap p [list $sub1 $sub2] {expr {$p in $::COSTQ}}] {1 1}
 price $Sp 1.5 4

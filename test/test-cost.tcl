@@ -258,6 +258,19 @@ check "parse_chan: an attempt refused partway is billed beside the answer" \
 check "parse_chan: an attempt refused before any output is not billed" \
     [format %.6f [tallyman::compute_usd [dict get [over_lines [refused 0] tallyman::parse_chan] requests] $stepped 2026-01-15]] 0.001502
 
+# What no rate covers is left out of the cost, and unpriced names it: a model
+# with no rows, and a request dated before its model's first. A step that used no
+# tokens, a harness filler's, leaves nothing out.
+check "unpriced: the tokens of each model with no rate" \
+    [tallyman::unpriced {{m 10 1 0 0 0 2026-01-15} {new 5 1 2 3 0 2026-01-15} \
+        {new 1 0 0 0 0 2026-01-16} {<synthetic> 0 0 0 0 0 2026-01-15}} $stepped 2026-01-15] {new 12}
+check "unpriced: a request before its model's first rate" \
+    [tallyman::unpriced {{m 10 1 0 0 0 2025-12-31} {m 10 1 0 0 0}} $stepped 2026-01-15] {m 11}
+check "the cost dict carries them, whole and windowed" [list \
+    [dict get [tallyman::build_cost_dict [over_lines $advised tallyman::parse_chan] {m {{2026-01-01 1 10 2 0.5}}} 1800 300] unpriced] \
+    [dict get [over_lines $advised tallyman::accrue_chan 0 "" {m {{2026-01-01 1 10 2 0.5}}} 1800 300] unpriced]] \
+    {{adv 105000} {adv 105000}}
+
 # A model billed by prompt length is billed on each step's own prompt: two steps
 # of 60k are two small-card prompts ($0.012), though the block counts 120k.
 set r [over_lines {

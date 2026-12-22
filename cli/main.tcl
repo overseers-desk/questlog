@@ -109,7 +109,8 @@ proc ::questlog::cli::main::time_basis {} {
 proc ::questlog::cli::main::totals_zero {} {
     return [dict create sessions 0 subagents 0 turns 0 \
         input_tokens 0 output_tokens 0 cache_write_tokens 0 cache_read_tokens 0 \
-        cost_usd 0.0 duration_secs 0 human_secs 0 first_ts "" last_ts "" days {} asks {}]
+        cost_usd 0.0 duration_secs 0 human_secs 0 first_ts "" last_ts "" days {} asks {} \
+        unpriced {}]
 }
 
 # The calendar day an ISO transcript timestamp fell on, in the reader's own
@@ -144,6 +145,7 @@ proc ::questlog::cli::main::totals_add {tot ci kind {ts ""}} {
     set c [dict getdef $ci cost_usd ""]
     if {[string is double -strict $c] && $c > 0} { dict set one cost_usd $c }
     dict set one asks [dict getdef $ci asks {}]
+    dict set one unpriced [dict getdef $ci unpriced {}]
     if {[set day [local_day $ts]] ne ""} {
         dict set one days $day 1
         dict set one first_ts $ts
@@ -162,9 +164,11 @@ proc ::questlog::cli::main::totals_merge {a b} {
     }
     dict set a cost_usd [expr {[dict get $a cost_usd] + [dict get $b cost_usd]}]
     dict for {d _} [dict get $b days] { dict set a days $d 1 }
-    set asks [dict get $a asks]
-    dict for {r n} [dict get $b asks] { dict incr asks $r $n }
-    dict set a asks $asks
+    foreach f {asks unpriced} {
+        set counts [dict get $a $f]
+        dict for {k n} [dict get $b $f] { dict incr counts $k $n }
+        dict set a $f $counts
+    }
     set bf [dict get $b first_ts]
     if {$bf ne "" && ([dict get $a first_ts] eq ""
             || [string compare $bf [dict get $a first_ts]] < 0)} {
@@ -176,22 +180,28 @@ proc ::questlog::cli::main::totals_merge {a b} {
     return $a
 }
 
-# The asks counted by reason, the commonest first, as JSON and as the count the
-# read surfaces print: "3 (safetyCheck/dangerousRemoval 2, workingDir 1)".
-proc ::questlog::cli::main::asks_sorted {asks} {
-    return [lsort -stride 2 -index 1 -integer -decreasing [lsort -stride 2 [dict get $asks]]]
+# A dict of counts (the asks by reason, the unpriced tokens by model), the
+# largest first, and as a JSON object.
+proc ::questlog::cli::main::counts_sorted {counts} {
+    return [lsort -stride 2 -index 1 -integer -decreasing [lsort -stride 2 [dict get $counts]]]
 }
-proc ::questlog::cli::main::format_asks_json {asks} {
+proc ::questlog::cli::main::format_counts_json {counts} {
     set parts [list]
-    foreach {r n} [asks_sorted $asks] { lappend parts [format {"%s":%d} [escape_json $r] $n] }
+    foreach {k n} [counts_sorted $counts] { lappend parts [format {"%s":%d} [escape_json $k] $n] }
     return "{[join $parts ,]}"
 }
+# The models a cost leaves out for want of a rate, as a line names them after it.
+proc ::questlog::cli::main::not_priced {unpriced} {
+    return "not priced: [join [dict keys [counts_sorted $unpriced]] {, }]"
+}
+# The asks as the count the read surfaces print:
+# "3 (safetyCheck/dangerousRemoval 2, workingDir 1)".
 proc ::questlog::cli::main::asks_count {asks {word ""}} {
     set total [::tcl::mathop::+ 0 {*}[dict values $asks]]
     set count [expr {$word eq "" ? $total : [count_label $total $word]}]
     if {$total == 0} { return $count }
     set parts [list]
-    foreach {r n} [asks_sorted $asks] { lappend parts "$r $n" }
+    foreach {r n} [counts_sorted $asks] { lappend parts "$r $n" }
     return "$count ([join $parts {, }])"
 }
 
@@ -199,12 +209,13 @@ proc ::questlog::cli::main::asks_count {asks {word ""}} {
 # span as the two ISO stamps --json already speaks, the day set as its size, and
 # the caveat as a field so a consumer reading only the totals still reads it.
 proc ::questlog::cli::main::format_totals_json {tot} {
-    return [format {{"sessions":%d,"subagent_sessions":%d,"turns":%d,"asks":%s,"input_tokens":%d,"output_tokens":%d,"cache_write_tokens":%d,"cache_read_tokens":%d,"cost_usd":%.6f,"human_secs":%d,"duration_secs":%d,"first_ts":"%s","last_ts":"%s","days":%d,"time_basis":"%s"}} \
+    return [format {{"sessions":%d,"subagent_sessions":%d,"turns":%d,"asks":%s,"input_tokens":%d,"output_tokens":%d,"cache_write_tokens":%d,"cache_read_tokens":%d,"cost_usd":%.6f,"unpriced_tokens":%s,"human_secs":%d,"duration_secs":%d,"first_ts":"%s","last_ts":"%s","days":%d,"time_basis":"%s"}} \
         [dict get $tot sessions] [dict get $tot subagents] [dict get $tot turns] \
-        [format_asks_json [dict get $tot asks]] \
+        [format_counts_json [dict get $tot asks]] \
         [dict get $tot input_tokens] [dict get $tot output_tokens] \
         [dict get $tot cache_write_tokens] [dict get $tot cache_read_tokens] \
-        [dict get $tot cost_usd] [dict get $tot human_secs] [dict get $tot duration_secs] \
+        [dict get $tot cost_usd] [format_counts_json [dict get $tot unpriced]] \
+        [dict get $tot human_secs] [dict get $tot duration_secs] \
         [escape_json [dict get $tot first_ts]] [escape_json [dict get $tot last_ts]] \
         [dict size [dict get $tot days]] [escape_json [time_basis]]]
 }
@@ -224,6 +235,7 @@ proc ::questlog::cli::main::totals_line {tot} {
         "human [::questlog::cost::fmt_dur [dict get $tot human_secs]]" \
         "machine [::questlog::cost::fmt_dur [dict get $tot duration_secs]]" \
         [format {$%.2f} [dict get $tot cost_usd]]
+    if {[dict size [dict get $tot unpriced]]} { lappend parts [not_priced [dict get $tot unpriced]] }
     set lo [local_day [dict get $tot first_ts]]
     set hi [local_day [dict get $tot last_ts]]
     if {$lo ne ""} { lappend parts [expr {$lo eq $hi ? $lo : "$lo to $hi"}] }
@@ -247,26 +259,28 @@ proc ::questlog::cli::main::format_json {folders_dict} {
         foreach sess $sessions {
             set subagents_parts [list]
             foreach sub [dict get $sess subagents] {
-                lappend subagents_parts [format {{"agent_id":"%s","agent_type":"%s","description":"%s","cost_usd":%s,"turns":%d,"asks":%s,"duration_secs":%s,"human_secs":%s,"matches":[%s]}} \
+                lappend subagents_parts [format {{"agent_id":"%s","agent_type":"%s","description":"%s","cost_usd":%s,"unpriced_tokens":%s,"turns":%d,"asks":%s,"duration_secs":%s,"human_secs":%s,"matches":[%s]}} \
                     [escape_json [dict get $sub agent_id]] \
                     [escape_json [dict get $sub agent_type]] \
                     [escape_json [dict get $sub description]] \
                     [format_cost [dict get $sub cost_usd]] \
+                    [format_counts_json [dict getdef $sub unpriced {}]] \
                     [dict get $sub turns] \
-                    [format_asks_json [dict getdef $sub asks {}]] \
+                    [format_counts_json [dict getdef $sub asks {}]] \
                     [format_secs [dict get $sub duration_secs]] \
                     [format_secs [dict getdef $sub human_secs ""]] \
                     [format_matches [dict get $sub matches]]]
             }
             
-            lappend session_parts [format {{"uuid":"%s","path":"%s","title":"%s","first_ts":"%s","cost_usd":%s,"turns":%d,"asks":%s,"duration_secs":%s,"human_secs":%s,"matches":[%s],"subagents":[%s]}} \
+            lappend session_parts [format {{"uuid":"%s","path":"%s","title":"%s","first_ts":"%s","cost_usd":%s,"unpriced_tokens":%s,"turns":%d,"asks":%s,"duration_secs":%s,"human_secs":%s,"matches":[%s],"subagents":[%s]}} \
                 [escape_json [dict get $sess uuid]] \
                 [escape_json [dict get $sess path]] \
                 [escape_json [dict get $sess title]] \
                 [escape_json [dict get $sess first_ts]] \
                 [format_cost [dict get $sess cost_usd]] \
+                [format_counts_json [dict getdef $sess unpriced {}]] \
                 [dict get $sess turns] \
-                [format_asks_json [dict getdef $sess asks {}]] \
+                [format_counts_json [dict getdef $sess asks {}]] \
                 [format_secs [dict get $sess duration_secs]] \
                 [format_secs [dict getdef $sess human_secs ""]] \
                 [format_matches [dict get $sess matches]] \
@@ -310,6 +324,10 @@ proc ::questlog::cli::main::format_shortstat {stats limit {folders {}}} {
     lappend lines [format "cache write tokens %s"    [dict get $stats cache_write_tokens]]
     lappend lines [format "cache read tokens  %s"    [dict get $stats cache_read_tokens]]
     lappend lines [format "total cost         \$%.2f" [dict get $stats cost_usd]]
+    if {[dict size [dict get $stats unpriced]]} {
+        lappend lines [format "not priced         %s (left out of the total cost)" \
+            [join [lmap {m n} [counts_sorted [dict get $stats unpriced]] {string cat "$m $n tokens"}] ", "]]
+    }
     lappend lines [format "human time         %s (%s)" \
         [::questlog::cost::fmt_dur [dict get $stats human_secs]] [::questlog::cost::human_gap_rule]]
     lappend lines [format "machine time       %s"    [::questlog::cost::fmt_dur [dict get $stats duration_secs]]]
@@ -345,8 +363,8 @@ proc ::questlog::cli::main::md_cost {usd} {
 # point for one, so it identifies but does not reopen), the first timestamp when
 # present (subagents carry none), the turn count, the duration and human time
 # when timed (both via fmt_dur's MM:SS/H:MM:SS, the same format the session
-# list's Duration column uses), and the cost when priced.
-proc ::questlog::cli::main::md_meta {ident ts turns dur human usd} {
+# list's Duration column uses), the cost when priced, and any model it leaves out.
+proc ::questlog::cli::main::md_meta {ident ts turns dur human usd {unpriced {}}} {
     set parts [list $ident]
     if {$ts ne ""} { lappend parts $ts }
     lappend parts "$turns turns"
@@ -356,6 +374,7 @@ proc ::questlog::cli::main::md_meta {ident ts turns dur human usd} {
     if {$h ne ""} { lappend parts "human $h" }
     set c [md_cost $usd]
     if {$c ne ""} { lappend parts $c }
+    if {[dict size $unpriced]} { lappend parts [not_priced $unpriced] }
     return [join $parts " · "]
 }
 
@@ -399,7 +418,7 @@ proc ::questlog::cli::main::format_markdown {folders_dict} {
             lappend out "" "## [dict get $sess title]"
             lappend out [md_meta [dict get $sess uuid] [dict get $sess first_ts] \
                 [dict get $sess turns] [dict get $sess duration_secs] \
-                [dict get $sess human_secs] [dict get $sess cost_usd]]
+                [dict get $sess human_secs] [dict get $sess cost_usd] [dict getdef $sess unpriced {}]]
             lappend out "`[dict get $sess path]`"
             set mm [format_md_matches [dict get $sess matches]]
             if {$mm ne ""} { lappend out "" $mm }
@@ -407,7 +426,7 @@ proc ::questlog::cli::main::format_markdown {folders_dict} {
                 lappend out "" "### subagent [dict get $sub agent_type]: [dict get $sub description]"
                 lappend out [md_meta [dict get $sub agent_id] "" \
                     [dict get $sub turns] [dict get $sub duration_secs] \
-                    [dict get $sub human_secs] [dict get $sub cost_usd]]
+                    [dict get $sub human_secs] [dict get $sub cost_usd] [dict getdef $sub unpriced {}]]
                 set sm [format_md_matches [dict get $sub matches]]
                 if {$sm ne ""} { lappend out "" $sm }
             }
@@ -892,6 +911,7 @@ proc ::questlog::cli::main::run {q} {
                 "agent_type" [dict get $sub agent_type] \
                 "description" [dict get $sub description] \
                 "cost_usd" [dict getdef $sub_cost_info cost_usd ""] \
+                "unpriced" [dict getdef $sub_cost_info unpriced {}] \
                 "turns" [dict getdef $sub_cost_info turns 0] \
                 "asks" [dict getdef $sub_cost_info asks {}] \
                 "duration_secs" [dict getdef $sub_cost_info duration_secs ""] \
@@ -926,6 +946,7 @@ proc ::questlog::cli::main::run {q} {
                 ? [dict get $parent_row slug] : "Unnamed Session"}] \
             "first_ts" [dict get $parent_row first_ts] \
             "cost_usd" $parent_cost \
+            "unpriced" [dict getdef $cost_info unpriced {}] \
             "turns" $parent_turns \
             "asks" [dict getdef $cost_info asks {}] \
             "duration_secs" $parent_duration \

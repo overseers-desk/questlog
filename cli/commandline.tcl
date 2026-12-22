@@ -53,6 +53,7 @@ $::questlog::cli::commandline::CL section output {output:} -note {
     {}
     {  Cost = the tokens recorded in each transcript priced at per-model API rates;}
     {  computed here, an API-equivalent figure, not a number the harness billed.}
+    {  A model this version has no rate for is left out, and named as not priced.}
     {  By default a session's whole-transcript cost counts once it falls in the}
     {  window; --accrued-cost instead counts only the spend dated inside the window.}
     {}

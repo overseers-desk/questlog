@@ -510,6 +510,7 @@ oo::class create ::questlog::ui::SessionList {
         pack $Top.bar.cancel -side right -padx 4 -pady 2
 
         my build_cut_banner
+        my build_unpriced_note
 
         # The list strip: it sits between the status line and the body's
         # column-header strip, taking that strip's #ececec colour so it reads as
@@ -1012,10 +1013,10 @@ oo::class create ::questlog::ui::SessionList {
             foreach cp [my sget $path all_child_paths] {
                 if {[my sget $cp cost] eq ""} continue
                 dict set held $cp [dict filter [my node_payload [my sid $cp]] key \
-                    cost turns duration_secs human_secs model context_pct]
+                    cost unpriced turns duration_secs human_secs model context_pct]
             }
-            foreach k {cost turns duration_secs human_secs model context_pct
-                       own_cost own_turns own_duration_secs own_human_secs
+            foreach k {cost unpriced turns duration_secs human_secs model context_pct
+                       own_cost own_unpriced own_turns own_duration_secs own_human_secs
                        own_model own_context_pct input_tokens output_tokens
                        cache_write_tokens cache_read_tokens model_breakdown} {
                 dict set payload $k [my sget $path $k]
@@ -2699,7 +2700,8 @@ oo::class create ::questlog::ui::SessionList {
     # a folder is only its subtree. An unpriced session adds nothing to the
     # figures it lacks.
     method aggregate_seed {} {
-        return [dict create count 0 size 0 cost 0.0 duration_secs 0 human_secs 0 mtime 0]
+        return [dict create count 0 size 0 cost 0.0 unpriced {} duration_secs 0 \
+            human_secs 0 mtime 0]
     }
     method aggregate_add {acc id} {
         set node [dict get $Nodes $id]
@@ -2712,6 +2714,9 @@ oo::class create ::questlog::ui::SessionList {
         }
         set c [dict getdef $s cost ""]
         if {$c ne "" && $c > 0} { dict set acc cost [expr {[dict get $acc cost] + $c}] }
+        dict for {m n} [dict getdef $s unpriced {}] {
+            dict set acc unpriced $m [expr {[dict getdef $acc unpriced $m 0] + $n}]
+        }
         foreach k {duration_secs human_secs} {
             set v [dict getdef $s $k ""]
             if {$v ne ""} { dict incr acc $k $v }
@@ -2812,6 +2817,7 @@ oo::class create ::questlog::ui::SessionList {
     # split are own-session values with no subagent aggregation.
     method write_cost_fields {path cost_dict} {
         my sset $path own_cost [dict get $cost_dict cost_usd]
+        my sset $path own_unpriced [dict getdef $cost_dict unpriced {}]
         my sset $path own_turns [dict getdef $cost_dict turns ""]
         my sset $path own_duration_secs [dict getdef $cost_dict duration_secs ""]
         my sset $path own_human_secs [dict getdef $cost_dict human_secs ""]
@@ -2831,6 +2837,7 @@ oo::class create ::questlog::ui::SessionList {
     method apply_child_cost {cp cost_dict} {
         if {![my has_session $cp]} return
         my sset $cp cost [dict get $cost_dict cost_usd]
+        my sset $cp unpriced [dict getdef $cost_dict unpriced {}]
         my sset $cp turns [dict getdef $cost_dict turns ""]
         my sset $cp duration_secs [dict getdef $cost_dict duration_secs ""]
         my sset $cp human_secs [dict getdef $cost_dict human_secs ""]
@@ -2858,6 +2865,7 @@ oo::class create ::questlog::ui::SessionList {
         } else {
             set sum_cost 0.0
         }
+        set unpriced [dict getdef $s own_unpriced {}]
 
         # Sum turns
         set own_turns [dict getdef $s own_turns ""]
@@ -2877,6 +2885,7 @@ oo::class create ::questlog::ui::SessionList {
                     set sum_cost [expr {$sum_cost + $cc}]
                     set has_any_cost 1
                 }
+                dict for {m n} [dict getdef $c unpriced {}] { dict incr unpriced $m $n }
                 set ct [dict getdef $c turns ""]
                 if {$ct ne "" && $ct >= 0} {
                     set sum_turns [expr {$sum_turns + $ct}]
@@ -2900,6 +2909,7 @@ oo::class create ::questlog::ui::SessionList {
                        ? $own_human : ""}]
 
         my sset $path cost [expr {$has_any_cost ? $sum_cost : ""}]
+        my sset $path unpriced $unpriced
         my sset $path turns [expr {$has_any_turns ? $sum_turns : ""}]
         my sset $path duration_secs $dur
         my sset $path human_secs $hum
@@ -3998,6 +4008,42 @@ oo::class create ::questlog::ui::SessionList {
         # escapes - the point of the banner - would be the first thing off-screen.
     }
 
+    # The strip that names a Claude model the costs leave out for want of a rate.
+    # Like the cut banner, whose style it takes, it is raised only while it has
+    # something to say.
+    method build_unpriced_note {} {
+        set b $Top.unpriced
+        ttk::frame $b -style Cut.TFrame -padding {8 3}
+        # -width 1: the label fills the strip whatever it asks for, and asking for
+        # its wrapped width would resize a window that follows its content, whose
+        # new width wraps the text again.
+        ttk::label $b.msg -style Cut.TLabel -anchor w -width 1
+        pack $b.msg -side left -fill x -expand 1
+        bind $b <Configure> [list [self] wrap_unpriced_note %w]
+    }
+
+    # unpriced is model -> tokens over the loaded sessions. A local model is not
+    # named: no release will price it, so its strip would never go.
+    method refresh_unpriced_note {unpriced} {
+        set b $Top.unpriced
+        if {![winfo exists $b]} return
+        set models [lsort [dict keys $unpriced *claude-*]]
+        if {[llength $models] == 0} { pack forget $b; return }
+        set it [expr {[llength $models] == 1 ? "it" : "them"}]
+        set text "No price for [join $models {, }] in this version of questlog,\
+            so these costs leave $it out. A newer release may have $it."
+        if {[$b.msg cget -text] ne $text} { $b.msg configure -text $text }
+        if {[winfo manager $b] eq ""} { pack $b -side top -fill x -after $Top.bar }
+    }
+
+    # Written only when it changes, for the reason wrap_cut_message gives.
+    method wrap_unpriced_note {w} {
+        set room [expr {max(80, $w - 20)}]
+        if {[$Top.unpriced.msg cget -wraplength] != $room} {
+            $Top.unpriced.msg configure -wraplength $room
+        }
+    }
+
     # Say the cut in one line: how many members the search left behind, which they
     # are, and what excluded them. Raised only while the cut is non-zero, so the
     # banner's presence is itself the signal.
@@ -4192,7 +4238,9 @@ oo::class create ::questlog::ui::SessionList {
         set parts [list]
         if {$StatusBase ne ""} { lappend parts $StatusBase }
         if {$FilterNote ne ""} { lappend parts $FilterNote }
-        set total [my total_cost]
+        set spend [my total_spend]
+        my refresh_unpriced_note [dict get $spend unpriced]
+        set total [dict get $spend cost]
         if {$total > 0} {
             # While a search or the corpus scan is still landing, the total is
             # provisional: mark it "and counting…" so a mid-flight figure does not
@@ -4207,12 +4255,19 @@ oo::class create ::questlog::ui::SessionList {
 
     # The whole model's spend, the roots' sums read at render time (issue
     # #64), hidden rows included, so no arrival, freshen or forget has to keep
-    # a running sum in step.
-    method total_cost {} {
-        set cst 0.0
-        foreach fid $Roots { set cst [expr {$cst + [dict get [my node_aggregate $fid] cost]}] }
-        return $cst
+    # a running sum in step: {cost unpriced}, the second the tokens by model that
+    # the first leaves out.
+    method total_spend {} {
+        set cost 0.0
+        set unpriced [dict create]
+        foreach fid $Roots {
+            set sum [my node_aggregate $fid]
+            set cost [expr {$cost + [dict get $sum cost]}]
+            dict for {m n} [dict get $sum unpriced] { dict incr unpriced $m $n }
+        }
+        return [dict create cost $cost unpriced $unpriced]
     }
+    method total_cost {} { return [dict get [my total_spend] cost] }
 
     # ---- formatting helpers ------------------------------------------
 

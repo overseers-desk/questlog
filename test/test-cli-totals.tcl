@@ -240,6 +240,31 @@ check "cli --shortstat: both folders appear in the breakdown" \
     [expr {[regexp -- {-home-test-code-proj} $sstat]
         && [regexp -- {-home-test-code-other} $sstat]}] 1
 
+# A model this version has no rate for is left out of the cost and named beside
+# it, with its tokens: one session on it, and a subagent on a local model.
+proc usage_on {model} { return "\"model\":\"$model\",\"usage\":{\"input_tokens\":1000,\"output_tokens\":500}" }
+set new [file join $CORPUS -work-new 55555555-5555-5555-5555-555555555555]
+write_session $new.jsonl [list \
+    "{\"type\":\"user\",\"cwd\":\"/work/new\",\"timestamp\":\"2026-06-23T10:00:00.000Z\",\"message\":{\"content\":\"newmark open\"}}" \
+    "{\"type\":\"assistant\",\"requestId\":\"a\",\"timestamp\":\"2026-06-23T10:01:00.000Z\",\"message\":{[usage_on claude-sonnet-4-5-20250929],\"content\":\"newmark one\"}}" \
+    "{\"type\":\"assistant\",\"requestId\":\"b\",\"timestamp\":\"2026-06-23T10:02:00.000Z\",\"message\":{[usage_on claude-opus-99],\"content\":\"newmark two\"}}"]
+write_session [file join $new subagents agent-a2.jsonl] [list \
+    "{\"type\":\"user\",\"cwd\":\"/work/new\",\"timestamp\":\"2026-06-23T10:01:00.000Z\",\"message\":{\"content\":\"scout\"}}" \
+    "{\"type\":\"assistant\",\"timestamp\":\"2026-06-23T10:01:30.000Z\",\"message\":{[usage_on qwen9],\"content\":\"found\"}}"]
+set nstat [run_cli --shortstat --keyword newmark --since all]
+check "cli --shortstat: what the cost leaves out is named under it" \
+    [regexp -- {(?m)^total cost         \$0\.01\nnot priced         claude-opus-99 1500 tokens, qwen9 1500 tokens \(left out of the total cost\)$} $nstat] 1
+check "cli --shortstat: no such line where every model has a rate" \
+    [regexp -- {not priced} $sstat] 0
+set f [lindex [::json::json2dict [run_cli --json --keyword newmark --since all]] 0]
+set s [lindex [dict get $f sessions] 0]
+check "cli --json: session, subagent and folder each carry their unpriced tokens" \
+    [list [dict get $s unpriced_tokens] [dict get [lindex [dict get $s subagents] 0] unpriced_tokens] \
+        [dict get $f totals unpriced_tokens]] \
+    {{claude-opus-99 1500} {qwen9 1500} {claude-opus-99 1500 qwen9 1500}}
+check "cli --markdown: the folder's line and the session's name them by the cost" \
+    [regexp -all -- {(?m) · not priced: claude-opus-99} [run_cli --markdown --keyword newmark --since all]] 2
+
 # The human-gap rule reaches the fold from the command line. One session with
 # a twenty-minute pause between its two prompts, a minute of machine time on
 # each side: under the default rule the pause is composing time in full.

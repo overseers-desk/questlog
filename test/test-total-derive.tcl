@@ -97,6 +97,29 @@ check "the batch refreshed the status once, not per row" $::flushes 1
 check "the strip shows the derived figure" \
     [string match "*\$1.75*" [set ${ns}::StatusVar]] 1
 
+# A Claude model with no rate is left out of the total, and a strip under it says
+# so for as long as a loaded session used one. A local model raises no strip: no
+# release will ever price it.
+proc note {} {
+    return [expr {[winfo manager .s.unpriced] eq "" ? "" : [.s.unpriced.msg cget -text]}]
+}
+proc reprice {i unpriced} {
+    $::SL refresh_cost [lindex $::P $i] [dict create cost_usd 1.00 turns 1 duration_secs 5 \
+        model_breakdown {} unpriced $unpriced]
+}
+check "no strip while every model has a rate" [note] ""
+reprice 2 {qwen9 1500}
+check "nor for a local model" [note] ""
+reprice 2 {claude-opus-99 1500 qwen9 1500}
+check "a Claude model with no rate is named" [note] \
+    "No price for claude-opus-99 in this version of questlog, so these costs leave it out. A newer release may have it."
+reprice 1 {claude-sonnet-99 10 claude-opus-99 5}
+check "each one, once" [note] \
+    "No price for claude-opus-99, claude-sonnet-99 in this version of questlog, so these costs leave them out. A newer release may have them."
+$SL refresh_cost [lindex $P 1] [dict create cost_usd 0.25 turns 1 duration_secs 5 model_breakdown {}]
+reprice 2 {}
+check "the strip goes when nothing is left out" [note] ""
+
 # A forget drops that session's cost from the derived total with no bookkeeping.
 $SL forget_session [lindex $P 2]
 check "forget drops the derived total" [format %.2f [$SL total_cost]] 0.75

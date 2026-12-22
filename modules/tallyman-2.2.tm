@@ -1,7 +1,7 @@
 package require Tcl 9
 package require json
 package require logman
-package provide tallyman 2.1
+package provide tallyman 2.2
 
 # tallyman - prices a Claude Code session's token usage.
 #
@@ -55,7 +55,8 @@ package provide tallyman 2.1
 # Anthropic bills above the five-minute write in cw, and reads as cw when
 # absent. A model absent from the dict (a local model, or one no rate covers)
 # prices as nothing, so an unpriced session reads as a blank figure rather than
-# a false zero.
+# a false zero; `unpriced` names it, for a caller to show beside a figure that
+# leaves part of the spend out.
 
 namespace eval tallyman {}
 
@@ -121,6 +122,22 @@ proc tallyman::compute_usd {requests rates session_date} {
     }
     if {!$any} { return -1.0 }
     return $total
+}
+
+# What compute_usd leaves out for want of a rate row: model -> tokens, of every
+# kind together. A step that used none (a harness filler's) leaves nothing out.
+proc tallyman::unpriced {requests rates session_date} {
+    set out [dict create]
+    foreach req $requests {
+        lassign $req model in written cw cr _ date
+        set tokens [expr {$in + $written + $cw + $cr}]
+        if {$tokens == 0} continue
+        if {$date eq ""} { set date $session_date }
+        if {[rate_for $rates $model $date [expr {$in + $cw + $cr}]] eq ""} {
+            dict incr out $model $tokens
+        }
+    }
+    return $out
 }
 
 # ── formatters ─────────────────────────────────────────────────────────────
@@ -530,14 +547,15 @@ proc tallyman::ask_reason {ask} {
 
 # A parse_chan result + the rate table + the human-gap rule (threshold and
 # credit, seconds, as split_secs reads them) -> the caller-facing cost dict:
-#   {cost_usd input_tokens output_tokens cache_write_tokens cache_read_tokens
-#    model_breakdown model turns duration_secs human_secs context_pct asks}
+#   {cost_usd unpriced input_tokens output_tokens cache_write_tokens
+#    cache_read_tokens model_breakdown model turns duration_secs human_secs
+#    context_pct asks}
 # context_pct is ctx_tokens as a whole percentage of ctx_model's window, ""
 # when the transcript carries no usage at all (an empty or windowed result),
 # so the cell reads as "no figure" rather than a false 0%.
 proc tallyman::build_cost_dict {res rates threshold credit} {
     if {![dict get $res ok]} {
-        return [dict create cost_usd 0.0 turns 0 duration_secs 0 human_secs 0 input_tokens 0 output_tokens 0 cache_write_tokens 0 cache_read_tokens 0 model_breakdown {} model "" context_pct "" asks {}]
+        return [dict create cost_usd 0.0 unpriced {} turns 0 duration_secs 0 human_secs 0 input_tokens 0 output_tokens 0 cache_write_tokens 0 cache_read_tokens 0 model_breakdown {} model "" context_pct "" asks {}]
     }
     set per_model [dict get $res per_model]
     set first_ts [dict get $res first_ts]
@@ -560,6 +578,7 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
         / [model_context_window [dict getdef $res ctx_model ""]])}]
     return [dict create \
         cost_usd $usd \
+        unpriced [unpriced [dict get $res requests] $rates $session_date] \
         input_tokens $in \
         output_tokens $out \
         cache_write_tokens $cw \
