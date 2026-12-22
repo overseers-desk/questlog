@@ -50,10 +50,11 @@ proc ::questlog::cost::data_rows {path} {
 # Load the models list from every data/*-models.csv, one file per vendor, in
 # the files' name order. CSV columns, named by the first line:
 #   pattern,label,tint,window
-# pattern is a regular expression over a model id with no comma in it, which
-# is how a file states a rule for every id of one shape; label is the model's
-# short name, tint the one of the theme's model tints its chip takes, and
-# window its context window in tokens. A row may leave any of the three empty.
+# pattern is a regular expression over a model id, so one row can state a rule
+# for every id of one shape; it holds no comma, the line being split at commas.
+# label is the model's short name, tint the name of the theme's model tint its
+# chip takes, and window its context window in tokens. A row may leave any of
+# the three empty.
 # The list is tallyman's shape, a dict per row keyed by column name, and
 # tallyman's header says how a row is read.
 proc ::questlog::cost::load_models {root} {

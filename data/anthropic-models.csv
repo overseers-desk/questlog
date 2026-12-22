@@ -2,7 +2,8 @@ pattern,label,tint,window
 # Windows are Anthropic's model catalog: the Claude 5 family (Fable and its
 # Mythos sibling), Opus and Sonnet from 4.6 and Haiku from 5 hold 1,000,000
 # tokens, and every earlier model 200,000. On an earlier model Claude Code
-# marks the 1M long-context beta with "[1m]" after the id.
+# marks the 1M long-context beta with "[1m]" after the id. The first row that
+# matches an id and states a window gives it, so ^claude- comes last.
 \[1m\],,,1000000
 (fable|mythos)-\d+(-\d+)?$,,,1000000
 (opus|sonnet)-([5-9]|\d\d+)(-\d+)?$,,,1000000

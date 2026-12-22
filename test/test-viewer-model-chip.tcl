@@ -2,7 +2,7 @@
 # The per-turn model chip in the session viewer.
 #
 # The model in use can change mid-session (/model), so each assistant header
-# line carries a small tinted chip (coloured dot + short "Family Ver" label)
+# line carries a small tinted chip (coloured dot + short label)
 # naming the model that produced it. The first assistant of every turn chips;
 # a later assistant chips again only on a genuine model change. A sidechain
 # (subagent) record and a <synthetic> filler never chip, and the chip's words
@@ -97,7 +97,7 @@ check "Sonnet chip carries its tint" \
 check "only the two real turns chipped" \
     [expr {[llength [$Text tag ranges modelchip]] / 2}] 2
 
-# 4. The chip's words are chrome, not transcript: a search for the family word
+# 4. The chip's words are chrome, not transcript: a search for the model word
 #    finds nothing (the body carries no "Opus"; the chip is excluded).
 $V show claude $JP 0 {terms Opus nocase 1}
 update idletasks
