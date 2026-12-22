@@ -30,7 +30,7 @@ namespace eval ::questlog::claude {
 # drive the CLI is the body, not the description.
 set ::questlog::claude::COMMAND {---
 name: questlog
-description: When the user is reaching back to a finished Claude Code session: to find which earlier conversation it was, recall what it said or decided, or see what past sessions cost. Not the session in progress.
+description: When the user is reaching back to a finished %LABELS_OR% session: to find which earlier conversation it was, recall what it said or decided, or see what past sessions cost. Not the session in progress.
 allowed-tools: Bash
 ---
 
@@ -106,24 +106,20 @@ To reopen a found session, give the user its `resume` field as it stands: the sh
 }
 
 # COMMAND with this launch's harnesses written in: those with a store, each
-# under its label. The description is written naming Claude Code, and the name
-# widens there to every harness the text names.
+# under its label.
 proc ::questlog::claude::text {} {
     set shown [::questlog::harness::shown]
     set values [lmap name $shown {
         string cat "`" $name "` for " [::harness::${name}::label]
     }]
-    set text [string map [list \
+    return [string map [list \
         %LABELS% [::questlog::harness::labels $shown] \
+        %LABELS_OR% [::questlog::harness::labels $shown or] \
         %HARNESS_VALUES% [::questlog::harness::listed $values] \
         %ASKED_ONLY% [_only $shown line_asks \
             "record what was asked, so `--asked` finds no session of another harness"] \
         %RENAME_ONLY% [_only $shown rename_plan "can be renamed"] \
     ] $::questlog::claude::COMMAND]
-    regexp -line -indices {^description: .*$} $text span
-    return [string replace $text {*}$span [string map \
-        [list "Claude Code" [::questlog::harness::labels $shown or]] \
-        [string range $text {*}$span]]]
 }
 
 # " Only <those with the entry> sessions <what>.", or "" where every harness
