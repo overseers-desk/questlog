@@ -559,7 +559,7 @@ proc ::questlog::cli::main::show {argv} {
         close $fh
         if {!$readable} {
             puts stderr "questlog: cannot read this [::harness::${harness}::label] session:\
-                no line of it is a record questlog can read yet: $path"
+                no line of it is a record questlog can read: $path"
             exit 1
         }
     }
@@ -987,7 +987,8 @@ proc ::questlog::cli::main::run {q} {
     }
 
     # A folder object's folder is the store folder its sessions came from
-    # where they all came from one, and else the directory. Its project_path
+    # where they all came from one or no directory is known, and else the
+    # directory. Its project_path
     # is the directory to cd into, empty when it no longer exists (the
     # resolver still names a gone one by its path).
     set output_folders [dict create]

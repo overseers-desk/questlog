@@ -379,8 +379,8 @@ proc ::questlog::match::gate_pat {needle} {
 # turn_count_cap and tail_window_bytes ride in on the clauses dict, built in the
 # main interp where config is reachable, so a search worker - which cannot read
 # config - caps nturns identically. An absent cap (a hand-built empty clauses)
-# means no cap and no early break. titles, where present, is store_titles'
-# answer, read once by the caller for a whole job.
+# means no cap and no early break. titles, where present, holds the names
+# harnesses keep outside their transcripts, read once by the caller for a whole job.
 #
 # tick is an optional command prefix invoked every yield_lines lines with the
 # current line number appended; if it returns truthy the scan aborts and returns
@@ -776,7 +776,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     # names in its transcripts, when a browse tail held no name; for one
     # keeping them outside, when the tail held no prompt. A transcript's last
     # prompt often lies beyond the window, and rereading for it on a store of
-    # large transcripts that name themselves would read a tenth of its files
+    # large transcripts that carry their own names would read many of them
     # whole again. Slug priority is the name given over the title generated.
     set outside [::questlog::harness::has $harness titles]
     if {!$seekable} {

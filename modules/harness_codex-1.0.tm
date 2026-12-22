@@ -155,6 +155,7 @@ proc ::harness::codex::open {path} {
     if {![string match *.zst $path]} {
         set fh [::open $path r]
     } else {
+        # An unreadable file is an error here, not an empty stream below.
         close [::open $path r]
         if {[auto_execok zstd] eq ""} {
             lassign [chan pipe] fh w
@@ -262,12 +263,12 @@ proc ::harness::codex::tail_line {line statevar} {
     return {}
 }
 
-# Every record is on the timeline. The gap a record ends is the user's when
-# the record is the user acting: settings applied as a turn is submitted (the
-# first record after the user's pause), the start of a turn the user or `codex
-# exec` started, a prompt someone wrote, a turn the user interrupted. A
-# record's place in the tree is its rollout id and ordinal, hanging from the
-# record before it in the file.
+# Every record is on the timeline. The time before a record is the user's
+# when the record is the user acting: settings applied as a turn is submitted
+# (the first record written after the user was away), the start of a turn the
+# user or `codex exec` started, a prompt someone wrote, a turn the user
+# interrupted. A record's lineage id is its rollout id and ordinal, and its
+# parent the record before it in the file.
 proc ::harness::codex::cost_line {line statevar} {
     upvar 1 $statevar st
     set out {}

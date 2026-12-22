@@ -510,7 +510,6 @@ oo::class create ::questlog::Scan {
             first_user_cap  [::questlog::config::get first_user_cap]]
     }
 
-
     # Arrival rows from a poll's chunk job: publish straight through - no
     # in-order accounting, a poll is one chunk. Gated on the live tsv epoch,
     # so arrivals queued before an extend's bump die on the doorstep (the new

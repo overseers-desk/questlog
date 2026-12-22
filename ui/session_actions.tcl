@@ -233,8 +233,6 @@ proc ::questlog::ui::session_actions::act_resume {ctx fork} {
     ::questlog::ui::terminal::launch_tab {*}[::harness::[tget $ctx harness]::resume \
         [tget $ctx uuid] [tget $ctx cwd] $fork]
 }
-# The store folder the session is filed in; for a harness that files none by
-# folder, the directory its file is in.
 proc ::questlog::ui::session_actions::act_reveal {ctx} {
     set harness [tget $ctx harness]
     if {![::questlog::harness::has $harness folder_of]} {
