@@ -4,6 +4,7 @@ questlog (1.3.6) unstable; urgency=medium
   * Cost: a request that ran more than one model is priced step by step, each step at the rates of the model that ran it (tallyman 2.1); an advisor's calls, and an attempt one model refused partway before another answered, had been left out of every cost, so past sessions that have them now cost more
   * Cost: the context percentage reads the last prompt sent; after an advisor's call it had added two prompts together and read too high
   * Totals: a project folder that is a symlink to another is counted once; its sessions had been listed twice, and their cost added twice to every total
+  * Sessions list: a running session's subagents stay in its cost and turns; they had dropped out when the session wrote to its transcript, and stayed out after it ended
   * CLI: a headless query no longer fails with "not known in dictionary" when a subagent starts while it is pricing
   * Sessions list: the cost of an unchanged transcript is kept, so changing a bound and changing it back prices without reading it again, and results that arrive together no longer freeze the window (#92)
   * Sessions list: the session menu copies a command that resumes the session as a fork, beside the resume command
