@@ -165,6 +165,8 @@ proc ::harness::codex::owns_line {line} {
     return [regexp {"type":\s*"session_meta"} [string range $line 0 199]]
 }
 
+proc ::harness::codex::verbatim {} { return 1 }
+
 # {thread rollout zst} from a session file's name, {} for another name.
 proc ::harness::codex::_name {path} {
     set uuid {[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}

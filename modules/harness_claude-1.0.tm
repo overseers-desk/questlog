@@ -219,6 +219,7 @@ proc ::harness::claude::running {} {
 }
 
 proc ::harness::claude::keeps_file {} { return 1 }
+proc ::harness::claude::verbatim {} { return 1 }
 
 proc ::harness::claude::tools {} {
     return {Bash Read Edit Write Grep Glob WebSearch WebFetch Agent Task Skill

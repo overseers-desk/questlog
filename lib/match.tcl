@@ -411,9 +411,11 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set snippet_cap_child [dict getdef $clauses snippet_cap_child 0]
 
     # Per-line pre-gate (search only): a record is parsed only when its raw text
-    # could satisfy at least one leaf. The raw line is JSON-encoded, so only a
-    # needle the encoder never alters - printable ASCII minus `"` and `\` -
-    # can be soundly tested against it. A needle outside that class (a quote,
+    # could satisfy at least one leaf. Only a harness that says its lines are
+    # verbatim is gated; for any other every line is a candidate. Such a line
+    # holds unaltered what a JSON encoder never alters - printable ASCII minus
+    # `"` and `\` - so only a needle of that class can be soundly tested
+    # against it. A needle outside that class (a quote,
     # a backslash, anything non-ASCII, which the writer may store as \uXXXX)
     # makes every line a candidate. A regex leaf is gated by its required
     # literal factor (must::factor); a pattern yielding none, or a factor
@@ -445,7 +447,10 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set glits [list]         ;# distinct {literal fold} pairs the file gate seeks
     set gidx [dict create]
     set raw_safe {^[\x20-\x21\x23-\x5B\x5D-\x7E]+$}
-    if {$matching} {
+    if {$matching && ![::harness::${harness}::verbatim]} {
+        set always_candidate 1
+        set leafgate [lrepeat [llength $leaves] -1]
+    } elseif {$matching} {
         foreach leaf $leaves {
             set glit ""
             set gfold 0

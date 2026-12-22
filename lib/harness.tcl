@@ -58,7 +58,11 @@ namespace eval ::questlog::harness {
     #                   of it; a second pass opens it again. Each takes {line
     #                   statevar}, statevar naming the caller's variable that
     #                   holds the state, and the text it returns is plain, not
-    #                   JSON-escaped.
+    #                   JSON-escaped. A reader may pass over lines, so what an
+    #                   entry needs of an earlier line open puts in the state.
+    #                   A channel that can seek is the file at path, byte for
+    #                   byte: a reader seeks to the file's last bytes for where
+    #                   the session ended up.
     #   row_line        what the line adds to the session's row: a dict with
     #                   any of origin (interactive, or headless for a run
     #                   nobody typed into; from the opening line), cwd, ts
@@ -75,6 +79,11 @@ namespace eval ::questlog::harness {
     #                   tallyman's header states them
     #   records         the line as a list of records in the form logman's
     #                   header states
+    #   verbatim        1 iff a line holds unaltered, as a line of JSON does,
+    #                   every run of printable ASCII other than " and \ in
+    #                   the text, tool names and file paths its records give
+    #                   for that line: a search then passes over a line that
+    #                   lacks what it seeks without asking records for it
     #   tools           the names of the tools its records name, as they are
     #                   spelt there, in the order a picker shows them; a record may name a
     #                   tool outside it, such as one a plugin or server adds
@@ -126,6 +135,7 @@ namespace eval ::questlog::harness {
         tail_line      {{line statevar}  1 {}}
         cost_line      {{line statevar}  1 {}}
         records        {{line statevar}  1 {}}
+        verbatim       {{}               0 {return 0}}
         tools          {{}               0 {return {}}}
         cli_version    {{line}           0 {return {}}}
         line_asks      {{line}           0 {return {}}}
