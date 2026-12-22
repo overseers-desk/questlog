@@ -136,7 +136,7 @@ oo::class create ::questlog::ui::SessionList {
     variable HitTags
     # Domain indices into the node store: a folder key or a session/subagent
     # path to its node id.
-    variable FolderNode       ;# folder key (ensure_folder) -> node id
+    variable FolderNode       ;# folder key -> node id
     variable PathNode         ;# session path OR subagent path -> node id
     variable SelectedSet      ;# ordered set (dict sid->1) of selected sessions
     variable SelectAnchor     ;# sid a Shift-range extends from, or ""
@@ -304,7 +304,7 @@ oo::class create ::questlog::ui::SessionList {
     #       resolves to a node carrying it, and every keyed node is registered
     #       under that key. The half-done move's fault - two nodes under one key -
     #       shows here as a node absent from its own reverse index. A folder's
-    #       key is its directory, or the {harness name} pair of a store folder
+    #       key is its directory, or the {harness folder} pair of a store folder
     #       placed nowhere, so two rows for one directory show here too.
     #   (b) no node's children list names a child twice, the fault that paints a
     #       row twice when sort_siblings maps a repeated key back through sid.
@@ -406,7 +406,7 @@ oo::class create ::questlog::ui::SessionList {
     # ---- domain-keyed shims over the node store ----------------------
     #
     # Folder/session/subagent operations name their target by domain key
-    # (folder name or file path). These shims turn that key into a node id and
+    # (folder key or file path). These shims turn that key into a node id and
     # read or write the structural and payload fields, so the bodies below
     # speak the domain vocabulary and never touch node ids directly.
 

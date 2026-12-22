@@ -72,7 +72,6 @@ proc subagent_cost_cb {path} {
 }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop noop scanpath noop subagentsf subagent_cost_cb]
-# The key of the folder row FOLDER's sessions sit under.
 proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 $SL apply_filter [dict create since 7d]

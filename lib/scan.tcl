@@ -611,10 +611,11 @@ oo::class create ::questlog::Scan {
         set ceiling [::questlog::scan::ceiling_for $snapshot]
         # `subtree` is the scan's root, not an after-the-fact cut: when it is set, walk
         # only the folders whose encoded name places them at or below a subtree
-        # directory, resolved or as the reader typed it (subtree_typed, read
-        # here alone: a folder named for a symlinked spelling), or which the
-        # resolver has already placed there, so sessions outside the bounds are
-        # never enumerated or opened. The name test can over-include a
+        # directory, or which the resolver cache has already placed there, so
+        # sessions outside the bounds are never enumerated or opened. The name is
+        # tested against the bound resolved and as typed (subtree_typed): Claude
+        # Code names a folder for the cwd as spelled, so a symlink's spelling
+        # matches only the typed bound. The name test can over-include a
         # hyphenated sibling (the encoding is lossy); row_subtree_match confirms
         # each kept row against the resolved bound. An empty subtree walks every
         # folder (the show-all path).
