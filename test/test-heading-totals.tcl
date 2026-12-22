@@ -27,7 +27,7 @@ foreach f {lib/cost.tcl ui/theme.tcl lib/path.tcl lib/listfilter.tcl \
     source [file join $ROOT $f]
 }
 ::questlog::ui::theme::init
-::questlog::cost::load_rates $ROOT
+::questlog::cost::load $ROOT
 
 ::questlog::path::_real_file delete -force $SAND
 set PROJDIR [file join $SAND .claude projects $FOLDER]

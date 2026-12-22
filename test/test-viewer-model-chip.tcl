@@ -23,15 +23,16 @@ set ROOT [file dirname [file dirname [file normalize [info script]]]]
 package require leash
 package require streamtree
 # Mirror the launcher's GUI source order for the subset the Viewer needs: config
-# and the Tk-free libs it reads (including cost.tcl, whose model_family/fmt_model
-# the chip resolves the family and label through), the theme (named fonts +
-# palette, where the model_* roles live), then the class itself.
+# and the Tk-free libs it reads (including cost.tcl, which the chip asks for a
+# model's label and tint), the theme (named fonts + palette, where the model_*
+# roles live), then the class itself.
 set ::questlog_config_only 1; source [file join $ROOT questlog]
 foreach f {lib/debug.tcl lib/path.tcl lib/match.tcl \
            lib/cost.tcl ui/theme.tcl ui/reveal.tcl ui/viewer.tcl} {
     source [file join $ROOT $f]
 }
 ::questlog::ui::theme::init
+::questlog::cost::load_models $ROOT
 
 set fails 0
 proc check {name got want} {
@@ -78,18 +79,18 @@ update
 set Text [$V textwidget]
 set NS [info object namespace $V]
 
-# 1. Turn 1 chips Opus 4.8, tagged model-opus and modelchip at the hit.
+# 1. Turn 1 chips Opus 4.8, tagged with its tint and modelchip at the hit.
 set oi [$Text search "Opus 4.8" 1.0 end]
 check "Opus chip present on turn 1" [expr {$oi ne ""}] 1
 set otags [$Text tag names $oi]
-check "Opus chip carries model-opus" [expr {"model-opus" in $otags}] 1
+check "Opus chip carries its tint" [expr {"model-violet" in $otags}] 1
 check "Opus chip carries modelchip" [expr {"modelchip" in $otags}] 1
 
-# 2. Turn 2 chips Sonnet 4.5, tagged model-sonnet (the mid-session change).
+# 2. Turn 2 chips Sonnet 4.5 in its own tint (the mid-session change).
 set si [$Text search "Sonnet 4.5" 1.0 end]
 check "Sonnet chip present on turn 2" [expr {$si ne ""}] 1
-check "Sonnet chip carries model-sonnet" \
-    [expr {"model-sonnet" in [$Text tag names $si]}] 1
+check "Sonnet chip carries its tint" \
+    [expr {"model-blue" in [$Text tag names $si]}] 1
 
 # 3. Exactly the two real turns chipped: the sidechain and <synthetic> assistant
 #    records took no chip. Each chip is one contiguous modelchip range.

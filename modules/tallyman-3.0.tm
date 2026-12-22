@@ -20,13 +20,14 @@ package provide tallyman 3.0
 # the transcript through the harness's open, which returns the channel and the
 # state its line entries carry, hands both in and closes the channel
 # afterwards; tallyman reads it a line at a time, so no transcript is held
-# whole. The caller also builds the rate table into a dict and hands that in.
-# The rate table's format, where it lives, and how it is loaded are the
-# caller's business.
+# whole. The caller also builds the rate table into a dict and the model
+# table into a list, and hands both in. tallyman names no vendor's model: a
+# table's format, where it lives, and how it is loaded are the caller's
+# business.
 #
 #   lassign [::harness::claude::open $path] chan state
 #   set res   [tallyman::parse_chan claude $chan $state]
-#   set costd [tallyman::build_cost_dict $res $rates $threshold $credit]
+#   set costd [tallyman::build_cost_dict $res $rates $models $threshold $credit]
 #   dict get $costd cost_usd
 #     ;# $threshold and $credit, in seconds, are the human-gap rule (see
 #     ;# split_secs): a pause up to $threshold is composing time in full, a
@@ -56,7 +57,7 @@ package provide tallyman 3.0
 #              it
 #
 # For spend inside a date window rather than the whole transcript, use
-#   accrue_chan $harness $chan $state $lo $hi $rates $threshold $credit
+#   accrue_chan $harness $chan $state $lo $hi $rates $models $threshold $credit
 # where lo/hi are epoch-second window bounds (hi "" for no upper edge).
 #
 # Rates dict: model -> sorted list of
@@ -71,6 +72,15 @@ package provide tallyman 3.0
 # absent. A model absent from the dict (a local model, or one no rate covers)
 # prices as nothing, so an unpriced session reads as a blank figure rather than
 # a false zero.
+#
+# Models list: what a reader is told of a model, by the shape of its id. Each
+# row is a dict holding `pattern`, a regular expression tried against the id
+# with a trailing date suffix trimmed, and the facts it gives an id it
+# matches, each under a key of its own. tallyman reads two: `label`, the
+# model's short name, and `window`, its context window in tokens. A fact comes
+# from the first row that matches the id and states it, so one row may give a
+# window to ids that later rows name; \1 to \9 in a fact stand for what the
+# pattern's groups captured. A model no row labels is known by its id.
 
 namespace eval tallyman {}
 
@@ -157,70 +167,38 @@ proc tallyman::fmt_dur {secs} {
     return [format "%02d:%02d" $m $s]
 }
 
-# A model id (claude-opus-4-8, claude-sonnet-5, claude-haiku-4-5-20251001) to a
-# short "Family Ver" label (Opus 4.8, Sonnet 5, Haiku 4.5). The family is the
-# opus/sonnet/haiku/fable token; the version is the one or two numeric groups
-# right after it, joined by a dot - a lone group prints bare (Sonnet 5), so the
-# Claude 5 family whose id carries a single version number reads as a model
-# rather than a blank. A trailing date suffix is stripped first so it is never
-# mistaken for a version. Blank for an empty or unrecognised id.
-proc tallyman::fmt_model {id} {
-    regsub -- {-\d{6,}$} $id "" id
-    if {![regexp {(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?$} $id -> fam maj min]} {
-        return ""
-    }
-    set fam [string totitle $fam]
-    return [expr {$min eq "" ? "$fam $maj" : "$fam $maj.$min"}]
-}
+# ── model naming ───────────────────────────────────────────────────────────
 
-# The label a session is known by: the "Family Ver" reading when fmt_model
-# recognises the id, otherwise the id itself with any date suffix trimmed.
-# fmt_model alone blanks an id it does not price (a local model), which would
-# erase the only handle those sessions have. An empty id stays empty.
-# Deliberately the label, not the raw id: two ids that differ only by a date
-# suffix are one model, and one label makes them one entry.
-proc tallyman::model_label {id} {
-    set label [fmt_model $id]
-    if {$label ne ""} { return $label }
+# The id without a trailing date suffix: two ids that differ only by one are
+# one model.
+proc tallyman::_undated {id} {
     regsub -- {-\d{6,}$} $id "" id
     return $id
 }
 
-# A model id's context window in tokens, the denominator context_pct is
-# computed against. Per Anthropic's model catalog: the Claude 5 family
-# (fable, and its Mythos sibling), Opus/Sonnet from 4.6 and Haiku from 5
-# carry a native 1M window; on older models Claude Code marks the 1M
-# long-context beta with a "[1m]" suffix on the id. Everything else - Haiku
-# before 5, pre-4.6 Opus/Sonnet, old-scheme ids, local models - reads as
-# 200k, the widest window such a transcript can truthfully claim.
-proc tallyman::model_context_window {id} {
-    if {[string match {*\[1m\]*} $id]} { return 1000000 }
-    regsub -- {-\d{6,}$} $id "" id
-    if {[regexp {(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d+))?$} $id -> fam maj min]} {
-        if {$min eq ""} { set min 0 }
-        switch -- $fam {
-            fable - mythos { return 1000000 }
-            opus - sonnet {
-                if {$maj > 4 || ($maj == 4 && $min >= 6)} { return 1000000 }
-            }
-            haiku {
-                if {$maj >= 5} { return 1000000 }
-            }
-        }
-    }
-    return 200000
-}
-
-# The opus/sonnet/haiku/fable family token of a model id, lowercased, or "" for
-# an id fmt_model does not recognise (an old-scheme claude-3-5-sonnet-... or a
-# local model). Reuses fmt_model's exact anchored family/version regexp, so
-# "known family" here means the same thing as "gets a Family Ver label" there.
-proc tallyman::model_family {id} {
-    regsub -- {-\d{6,}$} $id "" id
-    if {[regexp {(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?$} $id -> fam]} {
-        return [string tolower $fam]
+# The fact `key` the models list gives a model id, "" where no row matching
+# the id states it.
+proc tallyman::model_fact {models id key} {
+    set id [_undated $id]
+    foreach row $models {
+        set fact [dict getdef $row $key ""]
+        if {$fact eq ""} continue
+        set groups [regexp -inline -- [dict get $row pattern] $id]
+        if {![llength $groups]} continue
+        set map {}
+        set n -1
+        foreach g $groups { lappend map \\[incr n] $g }
+        return [string map $map $fact]
     }
     return ""
+}
+
+# The label a session's model is known by: the one the models list gives,
+# otherwise the id itself without its date suffix, the only handle a session
+# on an unlisted model has. An empty id stays empty.
+proc tallyman::model_label {models id} {
+    set label [model_fact $models $id label]
+    return [expr {$label ne "" ? $label : [_undated $id]}]
 }
 
 # ── duration split ─────────────────────────────────────────────────────────
@@ -387,22 +365,25 @@ proc tallyman::parse_chan {harness chan state} {
 }
 
 # A parse_chan result's ctx_tokens as a whole percentage of its window: the
-# one the transcript stated, else ctx_model's. "" when the transcript carries
-# no usage at all (an empty or windowed result), so the cell reads as "no
-# figure" rather than a false 0%.
-proc tallyman::context_pct {res} {
+# one the transcript stated, else the one the models list gives ctx_model,
+# else 200,000 tokens, so that a model nobody listed is not shown emptier than
+# it is. "" when the transcript carries no usage at all (an empty or windowed
+# result), so the cell reads as "no figure" rather than a false 0%.
+proc tallyman::context_pct {res models} {
     set ctx [dict getdef $res ctx_tokens ""]
     if {$ctx eq ""} { return "" }
     set win [dict getdef $res ctx_window ""]
-    if {$win eq ""} { set win [model_context_window [dict getdef $res ctx_model ""]] }
+    if {$win eq ""} { set win [model_fact $models [dict getdef $res ctx_model ""] window] }
+    if {$win eq ""} { set win 200000 }
     return [expr {round(100.0 * $ctx / $win)}]
 }
 
-# A parse_chan result + the rate table + the human-gap rule (threshold and
-# credit, seconds, as split_secs reads them) -> the caller-facing cost dict:
+# A parse_chan result + the rate table + the models list + the human-gap rule
+# (threshold and credit, seconds, as split_secs reads them) -> the
+# caller-facing cost dict:
 #   {cost_usd input_tokens output_tokens cache_write_tokens cache_read_tokens
 #    model_breakdown model turns duration_secs human_secs context_pct asks}
-proc tallyman::build_cost_dict {res rates threshold credit} {
+proc tallyman::build_cost_dict {res rates models threshold credit} {
     if {![dict get $res ok]} {
         return [dict create cost_usd 0.0 turns 0 duration_secs 0 human_secs 0 input_tokens 0 output_tokens 0 cache_write_tokens 0 cache_read_tokens 0 model_breakdown {} model "" context_pct "" asks {}]
     }
@@ -429,11 +410,11 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
         cache_write_tokens $cw \
         cache_read_tokens $cr \
         model_breakdown $per_model \
-        model [model_label [dict getdef $res last_model ""]] \
+        model [model_label $models [dict getdef $res last_model ""]] \
         turns $turns \
         duration_secs $active \
         human_secs $human \
-        context_pct [context_pct $res] \
+        context_pct [context_pct $res $models] \
         asks [dict getdef $res asks {}]]
 }
 
@@ -449,7 +430,7 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
 # out); hi is the inclusive ceiling, or "" for no upper edge. Returns the
 # build_cost_dict shape with every field windowed; an empty model_breakdown
 # (cost_usd -1.0) with turns 0 marks a window with no in-window spend.
-proc tallyman::accrue_chan {harness chan state lo hi rates threshold credit} {
+proc tallyman::accrue_chan {harness chan state lo hi rates models threshold credit} {
     set cost_line ::harness::${harness}::cost_line
     set req_usage [dict create]
     set dummy_req 0
@@ -521,5 +502,5 @@ proc tallyman::accrue_chan {harness chan state lo hi rates threshold credit} {
         first_ts "" last_ts "" \
         turns [llength [lsearch -all -exact [::logman::kept_turns turnstate] 1]] \
         stamps $stamps asks $asks \
-        last_model $last_model ok 1] $rates $threshold $credit]
+        last_model $last_model ok 1] $rates $models $threshold $credit]
 }

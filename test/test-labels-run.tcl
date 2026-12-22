@@ -11,6 +11,8 @@ package require harness_claude
 source [file join $ROOT lib path.tcl]
 source [file join $ROOT lib match.tcl]
 source [file join $ROOT lib labels.tcl]
+source [file join $ROOT lib cost.tcl]
+::questlog::cost::load_models $ROOT
 
 set failures 0
 proc check {name got want} {

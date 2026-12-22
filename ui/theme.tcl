@@ -92,21 +92,30 @@ namespace eval ::questlog::ui::theme {
         op_read_fg      #1e4b80
         op_wrote_bg     #dff0d6
         op_wrote_fg     #2a5e1e
-        model_opus      #5a3eb8
-        model_opus_bg   #efe7ff
-        model_opus_dot  #7c5cd6
-        model_sonnet    #1f5aa8
-        model_sonnet_bg #e3eefc
-        model_sonnet_dot #3b82e0
-        model_haiku     #1c7a4d
-        model_haiku_bg  #e2f4ea
-        model_haiku_dot #2fa66b
-        model_fable     #a5316f
-        model_fable_bg  #fbe3ef
-        model_fable_dot #d1589e
-        model_other     #5a5f66
-        model_other_bg  #edeef0
-        model_other_dot #9a9a9a
+        model_violet     #5a3eb8
+        model_violet_bg  #efe7ff
+        model_violet_dot #7c5cd6
+        model_blue       #1f5aa8
+        model_blue_bg    #e3eefc
+        model_blue_dot   #3b82e0
+        model_green      #1c7a4d
+        model_green_bg   #e2f4ea
+        model_green_dot  #2fa66b
+        model_pink       #a5316f
+        model_pink_bg    #fbe3ef
+        model_pink_dot   #d1589e
+        model_orange     #9a4a0c
+        model_orange_bg  #fde9d6
+        model_orange_dot #e07b1f
+        model_olive      #625a14
+        model_olive_bg   #efecd0
+        model_olive_dot  #9a8f2e
+        model_teal       #0f6672
+        model_teal_bg    #d8f0f2
+        model_teal_dot   #1d9aa8
+        model_grey       #5a5f66
+        model_grey_bg    #edeef0
+        model_grey_dot   #9a9a9a
     }
     # Hit highlight: the design marks a match with one pale yellow and no bold.
     # The list snippet mark is #fff59c; the viewer `find` mark is #ffec70.
@@ -121,6 +130,21 @@ namespace eval ::questlog::ui::theme {
 proc ::questlog::ui::theme::c {role} {
     variable Palette
     return [dict get $Palette $role]
+}
+
+# The model tints, each three roles: model_<tint> the label's ink,
+# model_<tint>_bg the chip's ground, model_<tint>_dot the dot. Which model
+# takes which is its vendor's to say (data/*-models.csv).
+proc ::questlog::ui::theme::model_tints {} {
+    variable Palette
+    return [lmap role [dict keys $Palette model_*_bg] { string range $role 6 end-3 }]
+}
+
+# The tint a model's chip is drawn in: the one asked for where the palette
+# holds it, grey otherwise.
+proc ::questlog::ui::theme::model_tint {tint} {
+    variable Palette
+    return [expr {[dict exists $Palette model_$tint] ? $tint : "grey"}]
 }
 
 proc ::questlog::ui::theme::hues {} {

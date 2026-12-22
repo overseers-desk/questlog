@@ -671,7 +671,7 @@ set ::questlog::config::Config [list $::questlog::config::Config]
 [::questlog::search::worker_prelude $root]
 source [list [file join $root lib cost.tcl]]
 source [list [file join $root cli cost.tcl]]
-::questlog::cost::load_rates [list $root]"
+::questlog::cost::load [list $root]"
     return [tpool::create -minworkers $n -maxworkers $n -initcmd $initcmd]
 }
 
@@ -768,7 +768,7 @@ proc ::questlog::cli::main::run {q} {
 
     # Rates for the single-thread fallback's own pricing (each worker loads its
     # own copy).
-    ::questlog::cost::load_rates $ROOT
+    ::questlog::cost::load $ROOT
 
     # 3. Discover on-disk files including subagents
     set paths [list]

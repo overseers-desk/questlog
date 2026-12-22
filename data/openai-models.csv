@@ -1,0 +1,8 @@
+pattern,label,tint,window
+# An id is gpt-<version>-<tier>. No window is given: Codex states each
+# thread's own in its transcript.
+^gpt-(\d+(\.\d+)?)-sol$,Sol \1,orange,
+^gpt-(\d+(\.\d+)?)-terra$,Terra \1,olive,
+^gpt-(\d+(\.\d+)?)-astra$,Astra \1,teal,
+# The model Codex has review a command before it runs.
+^codex-auto-review$,Auto-review,,

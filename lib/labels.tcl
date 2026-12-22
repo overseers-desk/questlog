@@ -79,7 +79,7 @@ proc ::questlog::labels::computed {harness path} {
     try {
         set title [lindex [::questlog::match::last_seen $harness $fh st] 0]
     } finally { close $fh }
-    return [dict create title $title ctx_pct [tallyman::context_pct $u] \
+    return [dict create title $title ctx_pct [::questlog::cost::context_pct $u] \
         src_mtime $mtime src_size $size]
 }
 

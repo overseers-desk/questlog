@@ -69,57 +69,75 @@ check "fmt_dur past an hour"    [::questlog::cost::fmt_dur 3909] "1:05:09"
 check "fmt_dur blank on empty"  [::questlog::cost::fmt_dur ""]   ""
 check "fmt_dur blank on -1"     [::questlog::cost::fmt_dur -1]   ""
 
-# ---- model label ---------------------------------------------------------
+# ---- model naming ---------------------------------------------------------
 
-# A model id reduces to a "Family Ver" label; a dated suffix is ignored and an
-# unrecognised or empty id reads blank.
-check "fmt_model opus"          [::questlog::cost::fmt_model claude-opus-4-8] "Opus 4.8"
-check "fmt_model sonnet"        [::questlog::cost::fmt_model claude-sonnet-4-6] "Sonnet 4.6"
-check "fmt_model haiku dated"   [::questlog::cost::fmt_model claude-haiku-4-5-20251001] "Haiku 4.5"
-check "fmt_model sonnet 5"      [::questlog::cost::fmt_model claude-sonnet-5] "Sonnet 5"
-check "fmt_model fable 5"       [::questlog::cost::fmt_model claude-fable-5] "Fable 5"
-check "fmt_model single ver dated" [::questlog::cost::fmt_model claude-sonnet-5-20260101] "Sonnet 5"
-check "fmt_model blank on empty" [::questlog::cost::fmt_model ""] ""
-check "fmt_model blank on unknown" [::questlog::cost::fmt_model unknown] ""
+# tallyman names a model from the list its caller hands in. A fact comes from
+# the first row that matches the id and states it, with the pattern's groups
+# filled in; the id is matched without its date suffix.
+set naming {
+    {pattern {big$} window 900}
+    {pattern {^toy-(\d+)-(\d+)$} label {Toy \1.\2} window 500}
+    {pattern {^toy-} label Toy}
+}
+check "model_fact: the first row stating the fact gives it" \
+    [tallyman::model_fact $naming toy-3-big window] 900
+check "model_fact: a row silent on the fact is passed over" \
+    [tallyman::model_fact $naming toy-3-big label] Toy
+check "model_fact: groups fill the fact" [tallyman::model_fact $naming toy-3-1 label] "Toy 3.1"
+check "model_fact: the date suffix is not matched" \
+    [tallyman::model_fact $naming toy-3-1-20260101 label] "Toy 3.1"
+check "model_fact: empty where no row states it" [tallyman::model_fact $naming toy-3-1 tint] ""
+check "model_fact: empty for an unlisted id" [tallyman::model_fact $naming other window] ""
 
-# model_label is what the row (and so the Model column and the model
-# filter) is keyed by: the fmt_model reading where there is one, the id itself
-# where there is not, so a model questlog cannot price is still named and still
-# selectable. Only an empty id yields an empty label.
-check "model_label known id"     [::questlog::cost::model_label claude-opus-4-8] "Opus 4.8"
-check "model_label dated id"     [::questlog::cost::model_label claude-sonnet-5-20260101] "Sonnet 5"
-check "model_label local model"  [::questlog::cost::model_label qwen3-coder] "qwen3-coder"
-check "model_label local dated"  [::questlog::cost::model_label devstral-20260101] "devstral"
-check "model_label empty on empty" [::questlog::cost::model_label ""] ""
+# model_label is what the row (and so the Model column and the model filter)
+# is keyed by: the list's label where it gives one, the id itself where it
+# does not, so a model nobody listed is still named and still selectable. Only
+# an empty id yields an empty label.
+check "model_label listed id"      [tallyman::model_label $naming toy-3-1] "Toy 3.1"
+check "model_label unlisted model" [tallyman::model_label $naming qwen3-coder] "qwen3-coder"
+check "model_label unlisted dated" [tallyman::model_label $naming devstral-20260101] "devstral"
+check "model_label empty on empty" [tallyman::model_label $naming ""] ""
+check "model_label with no list"   [tallyman::model_label {} toy-3-1] "toy-3-1"
 
-# model_family is the opus/sonnet/haiku/fable token, lowercased, that fmt_model
-# recognises, or "" for an old-scheme or local id: it drives the viewer's
-# per-turn chip, so "known family" must agree with fmt_model's Family Ver label.
-check "model_family opus"        [::questlog::cost::model_family claude-opus-4-8] "opus"
-check "model_family sonnet"      [::questlog::cost::model_family claude-sonnet-5] "sonnet"
-check "model_family haiku dated" [::questlog::cost::model_family claude-haiku-4-5-20251001] "haiku"
-check "model_family fable"       [::questlog::cost::model_family claude-fable-5] "fable"
-check "model_family local model" [::questlog::cost::model_family qwen3-coder] ""
-check "model_family old scheme"  [::questlog::cost::model_family claude-3-5-sonnet-20241022] ""
-check "model_family empty"       [::questlog::cost::model_family ""] ""
+# The window Ctx% is measured against: the transcript's own, else the list's,
+# else 200,000.
+proc pct {model args} {
+    return [tallyman::context_pct [dict create ctx_tokens 450 ctx_model $model {*}$args] $::naming]
+}
+check "context_pct: the list's window"            [pct toy-3-1] 90
+check "context_pct: a stated window wins"         [pct toy-3-1 ctx_window 4500] 10
+check "context_pct: 200,000 for an unlisted model" \
+    [tallyman::context_pct {ctx_tokens 50000 ctx_model qwen3-coder} $naming] 25
 
-# ---- context occupancy -----------------------------------------------------
+# ---- the shipped model files ------------------------------------------------
 
-# The window a model id is measured against: 1M for the Claude 5 family, for
-# Opus/Sonnet from 4.6 and for Haiku from 5; 200k for earlier Haiku, pre-4.6
-# models, and anything unrecognised; "[1m]" marks the long-context beta on an
-# older id.
-check "window fable 5"     [tallyman::model_context_window claude-fable-5] 1000000
-check "window mythos 5"    [tallyman::model_context_window claude-mythos-5] 1000000
-check "window opus 4.8"    [tallyman::model_context_window claude-opus-4-8] 1000000
-check "window sonnet 5"    [tallyman::model_context_window claude-sonnet-5] 1000000
-check "window haiku 5.5"   [tallyman::model_context_window claude-haiku-5-5] 1000000
-check "window opus 4.5"    [tallyman::model_context_window claude-opus-4-5-20251101] 200000
-check "window haiku 4.5"   [tallyman::model_context_window claude-haiku-4-5-20251001] 200000
-check "window sonnet 4.5"  [tallyman::model_context_window claude-sonnet-4-5] 200000
-check "window 1m beta"     [tallyman::model_context_window {claude-sonnet-4-5[1m]}] 1000000
-check "window local model" [tallyman::model_context_window qwen3-coder] 200000
-check "window empty id"    [tallyman::model_context_window ""] 200000
+# What data/*-models.csv says of each vendor's ids, read as the app reads it.
+::questlog::cost::load_models $ROOT
+proc window_of {id} { return [tallyman::model_fact $::questlog::cost::Models $id window] }
+foreach {id label tint window} {
+    claude-opus-4-8            {Opus 4.8}   violet 1000000
+    claude-sonnet-4-6          {Sonnet 4.6} blue   1000000
+    claude-sonnet-4-5          {Sonnet 4.5} blue   200000
+    claude-opus-4-5-20251101   {Opus 4.5}   violet 200000
+    claude-haiku-4-5-20251001  {Haiku 4.5}  green  200000
+    claude-haiku-5-5           {Haiku 5.5}  green  1000000
+    claude-sonnet-5            {Sonnet 5}   blue   1000000
+    claude-sonnet-5-20260101   {Sonnet 5}   blue   1000000
+    claude-fable-5             {Fable 5}    pink   1000000
+    claude-mythos-5            claude-mythos-5 {}  1000000
+    {claude-sonnet-4-5[1m]}    {claude-sonnet-4-5[1m]} {} 1000000
+    claude-3-5-sonnet-20241022 claude-3-5-sonnet {} 200000
+    gpt-6.2-sol                {Sol 6.2}    orange {}
+    gpt-6.1-terra              {Terra 6.1}  olive  {}
+    gpt-6.3-astra              {Astra 6.3}  teal   {}
+    codex-auto-review          Auto-review  {}     {}
+    qwen3-coder                qwen3-coder  {}     {}
+    unknown                    unknown      {}     {}
+} {
+    check "shipped naming of $id" \
+        [list [::questlog::cost::model_label $id] [::questlog::cost::model_tint $id] [window_of $id]] \
+        [list $label $tint $window]
+}
 
 # ---- rate rows -------------------------------------------------------------
 
@@ -216,7 +234,7 @@ check "parse_chan: the request's date is the record's own field, or nothing" \
 set a [over_lines {
     {{"type":"assistant","requestId":"r1","timestamp":"2026-01-15T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":1000000,"output_tokens":0}}}}
     {{"type":"assistant","requestId":"r2","timestamp":"2026-02-15T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":1000000,"output_tokens":0}}}}
-} tallyman::accrue_chan 0 "" $eras 1800 300]
+} tallyman::accrue_chan 0 "" $eras {} 1800 300]
 check "accrue_chan: each request in its own era" [format %.1f [dict get $a cost_usd]] 11.0
 
 # accrue_chan takes an assistant record's time from its own timestamp field,
@@ -225,7 +243,7 @@ check "accrue_chan: each request in its own era" [format %.1f [dict get $a cost_
 # the record's own day.
 set a [over_lines {
     {{"type":"assistant","requestId":"r9","message":{"model":"m","content":[{"type":"tool_use","input":{"timestamp":"1999-01-01T00:00:00Z"}}],"usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":600,"ephemeral_1h_input_tokens":400}}},"timestamp":"2026-01-15T10:00:00.000Z"}}
-} tallyman::accrue_chan [clock scan "2026-01-15 00:00:00" -gmt 1] [clock scan "2026-01-16 00:00:00" -gmt 1] $hour 1800 300]
+} tallyman::accrue_chan [clock scan "2026-01-15 00:00:00" -gmt 1] [clock scan "2026-01-16 00:00:00" -gmt 1] $hour {} 1800 300]
 check "accrue_chan: the record's own time anchors it, and hour-kept writes pay the hour rate" \
     [format %.4f [dict get $a cost_usd]] 0.0042
 
@@ -242,11 +260,11 @@ check "parse_chan: asks count by reason and detail" \
     [dict get [over_lines $asklines tallyman::parse_chan] asks] \
     {safetyCheck/dangerousRemoval 1 bashMiss:too-complex 1 unrecorded 1}
 check "build_cost_dict: the asks ride into the cost dict" \
-    [dict get [tallyman::build_cost_dict [over_lines $asklines tallyman::parse_chan] $flat 1800 300] asks] \
+    [dict get [tallyman::build_cost_dict [over_lines $asklines tallyman::parse_chan] $flat {} 1800 300] asks] \
     {safetyCheck/dangerousRemoval 1 bashMiss:too-complex 1 unrecorded 1}
 check "accrue_chan: only the asks inside the window count" \
     [dict get [over_lines $asklines tallyman::accrue_chan [clock scan "2026-01-15 10:30:00" -gmt 1] \
-        [clock scan "2026-01-15 11:30:00" -gmt 1] $flat 1800 300] asks] \
+        [clock scan "2026-01-15 11:30:00" -gmt 1] $flat {} 1800 300] asks] \
     {bashMiss:too-complex 1}
 
 # The final request sent 2 + 99998 + 400000 = 500k of Opus 4.8's 1M window:

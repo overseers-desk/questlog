@@ -237,7 +237,7 @@ proc ::questlog::ui::app::start {root {seed {}}} {
 
     # Rate table for the main-thread pricing of worker cost results. The worker
     # pool itself is built after the first paint, below.
-    ::questlog::cost::load_rates $Root
+    ::questlog::cost::load $Root
 
     # The launcher normalised the command line's query into toolbar clause kinds
     # (file/tool/pattern/subtree) with their values - a {op path} or {name key}

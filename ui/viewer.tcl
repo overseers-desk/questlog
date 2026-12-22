@@ -574,18 +574,18 @@ oo::class create ::questlog::ui::Viewer {
         $Text tag configure lbl-system    -foreground [::questlog::ui::theme::c tool]      -font QLMonoBold -lmargin1 10 -lmargin2 10 -spacing1 6
         $Text tag configure lbl-tool_result -foreground [::questlog::ui::theme::c tool_result] -font QLMonoBold -lmargin1 10 -lmargin2 10 -spacing1 6
         # Per-turn model chip: a small tinted run (coloured dot + short label over
-        # a pale tint) on the assistant header line, one per family plus a neutral
-        # `other`. model-<fam> carries the label/tint, modeldot-<fam> the dot's own
-        # ink over the same tint. The shared `modelchip` marker tag (applied at
-        # insert_model_chip, carrying no appearance and no -elide, per the turn-tag
-        # rule below) exists only so search skips the chip run.
-        foreach suf {opus sonnet haiku fable other} {
-            $Text tag configure model-$suf -font QLMonoBold \
-                -background [::questlog::ui::theme::c model_${suf}_bg] \
-                -foreground [::questlog::ui::theme::c model_$suf]
-            $Text tag configure modeldot-$suf -font QLMonoBold \
-                -background [::questlog::ui::theme::c model_${suf}_bg] \
-                -foreground [::questlog::ui::theme::c model_${suf}_dot]
+        # a pale ground) on the assistant header line, in one of the theme's model
+        # tints. model-<tint> carries the label and ground, modeldot-<tint> the
+        # dot's own ink over the same ground. The shared `modelchip` marker tag
+        # (applied at insert_model_chip, carrying no appearance and no -elide, per
+        # the turn-tag rule below) exists only so search skips the chip run.
+        foreach tint [::questlog::ui::theme::model_tints] {
+            $Text tag configure model-$tint -font QLMonoBold \
+                -background [::questlog::ui::theme::c model_${tint}_bg] \
+                -foreground [::questlog::ui::theme::c model_$tint]
+            $Text tag configure modeldot-$tint -font QLMonoBold \
+                -background [::questlog::ui::theme::c model_${tint}_bg] \
+                -foreground [::questlog::ui::theme::c model_${tint}_dot]
         }
         # Body prose follows QLBody, the proportional reading font switched at
         # runtime; fenced code keeps QLMono so it stays aligned regardless of
@@ -1540,12 +1540,6 @@ oo::class create ::questlog::ui::Viewer {
         if {$was_detached} { my prompt_status "" }
     }
 
-    # Insert the model chip on the current header line: a tinted run of a coloured
-    # dot and a short "Family Ver" label. The family maps to a model-<fam>/
-    # modeldot-<fam> tint pair (unknown/local ids fall to `other`); the label is
-    # fmt_model's reading, or model_label's id fallback when fmt_model blanks a
-    # local id. Every piece also carries the shared `modelchip` marker tag (no
-    # appearance, no -elide) so index_matches/find_excerpt can skip the chip run.
     # The drafts note on a user header line: the message shown is the one the
     # user settled on, and this says how many earlier drafts it replaced. The
     # drafts themselves are not rendered anywhere, so this is the only trace
@@ -1555,14 +1549,17 @@ oo::class create ::questlog::ui::Viewer {
         $Text insert [my door] "· $n edit[expr {$n == 1 ? {} : {s}}]  " editchip
     }
 
+    # Insert the model chip on the current header line: a coloured dot and the
+    # model's label, in the tint its vendor's data file gives it, grey where
+    # that gives none. Every piece also carries the shared `modelchip` marker
+    # tag (no appearance, no -elide) so index_matches/find_excerpt can skip the
+    # chip run.
     method insert_model_chip {model} {
-        set fam [::questlog::cost::model_family $model]
-        set suf [expr {$fam ne "" ? $fam : "other"}]
-        set label [::questlog::cost::fmt_model $model]
-        if {$label eq ""} { set label [::questlog::cost::model_label $model] }
-        $Text insert [my door] " "        [list modelchip model-$suf]
-        $Text insert [my door] "●"   [list modelchip modeldot-$suf]
-        $Text insert [my door] " $label " [list modelchip model-$suf]
+        set tint [::questlog::ui::theme::model_tint [::questlog::cost::model_tint $model]]
+        set label [::questlog::cost::model_label $model]
+        $Text insert [my door] " "        [list modelchip model-$tint]
+        $Text insert [my door] "●"   [list modelchip modeldot-$tint]
+        $Text insert [my door] " $label " [list modelchip model-$tint]
         $Text insert [my door] "  "        modelchip
     }
 
