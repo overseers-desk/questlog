@@ -315,9 +315,8 @@ oo::class create ::questlog::Scan {
                           ;# a per-call reset would hand the per-row peek cost back
                           ;# to them; their heal arrives with the next pass.
     variable DirMtime     ;# dict: harness -> {dir path -> last-seen mtime};
-                          ;# the arrival poll's disk-derived memo. An absent
-                          ;# entry (or "") reads as changed, so a folder learned
-                          ;# this tick is globbed next tick.
+                          ;# the arrival poll's disk-derived memo, the dirs
+                          ;# of its last walk
     variable PoolEpoch    ;# the tsv scan epoch of the live pool pass, or ""
                           ;# when none: the main-thread half of the two-sided
                           ;# gate (workers check tsv, arrivals check this)
@@ -618,32 +617,27 @@ oo::class create ::questlog::Scan {
         # matches only the typed bound. The name test can over-include a
         # hyphenated sibling (the encoding is lossy); row_subtree_match confirms
         # each kept row against the resolved bound. An empty subtree walks every
-        # folder (the show-all path).
+        # folder (the show-all path), and so does a harness without
+        # folder_for_dir, whose folders are not named after directories.
         set subtree [dict getdef $snapshot subtree {}]
         set named [concat $subtree [dict getdef $snapshot subtree_typed {}]]
         set pairs [list]
         foreach harness [::questlog::harness::names] {
-            set root [::harness::${harness}::root]
-            if {![file isdirectory $root]} continue
-            foreach folder [glob -nocomplain -directory $root -type d -- *] {
-                if {[llength $subtree] > 0
-                    && ![::questlog::scan::folder_subtree_candidate $harness \
-                             [file tail $folder] $named]
-                    && ![my placed_within $harness [file tail $folder] $subtree]} continue
-                foreach f [glob -nocomplain -directory $folder -- *.jsonl] {
-                    # Vanished between glob and stat (transcript pruning): skip.
-                    if {[catch {file mtime $f} m]} continue
-                    if {$m <= $cutoff} continue
-                    if {$ceiling ne "" && $m > $ceiling} continue
-                    lappend pairs [list $f $m $harness]
-                    # A subagent belongs to its parent session, so it enters the
-                    # search corpus whenever the parent is within the since bound,
-                    # regardless of its own mtime.
-                    if {$include_subagents} {
-                        foreach sf [::harness::${harness}::children $f] {
-                            if {[catch {file mtime $sf} sm]} continue
-                            lappend pairs [list $sf $sm $harness]
-                        }
+            set opts [dict create]
+            if {[llength $subtree] > 0 && [::questlog::harness::has $harness folder_for_dir]} {
+                dict set opts prune [list [self] outside_subtree $harness $named $subtree]
+            }
+            foreach {f m} [dict get [::questlog::harness::walk $harness $opts] files] {
+                if {$m <= $cutoff} continue
+                if {$ceiling ne "" && $m > $ceiling} continue
+                lappend pairs [list $f $m $harness]
+                # A subagent belongs to its parent session, so it enters the
+                # search corpus whenever the parent is within the since bound,
+                # regardless of its own mtime.
+                if {$include_subagents} {
+                    foreach sf [::harness::${harness}::children $f] {
+                        if {[catch {file mtime $sf} sm]} continue
+                        lappend pairs [list $sf $sm $harness]
                     }
                 }
             }
@@ -659,14 +653,16 @@ oo::class create ::questlog::Scan {
         return $out
     }
 
-    # 1 iff the resolver's cache places the store folder in the subtree of a
-    # directory in subtree_list. Only the cache is read: a folder no pass has
-    # resolved is judged by its name alone.
-    method placed_within {harness folder subtree_list} {
+    # list_pairs_for's prune: 1 iff the store folder at dir is placed in the
+    # subtree neither by its name nor by the resolver's cache. Only the cache
+    # is read: a folder no pass has resolved is judged by its name alone.
+    method outside_subtree {harness named subtree dir} {
+        set folder [file tail $dir]
+        if {[::questlog::scan::folder_subtree_candidate $harness $folder $named]} { return 0 }
         set key [list $harness $folder]
-        if {![dict exists $Folders $key]} { return 0 }
-        return [::questlog::scan::in_subtree_of [::questlog::path::resolved [dict get $Folders $key]] \
-                    $subtree_list]
+        if {![dict exists $Folders $key]} { return 1 }
+        return [expr {![::questlog::scan::in_subtree_of \
+                            [::questlog::path::resolved [dict get $Folders $key]] $subtree]}]
     }
 
     # The subagents of one session, as child row dicts, mtime DESC. The pool
@@ -813,14 +809,14 @@ oo::class create ::questlog::Scan {
         return ""
     }
 
-    # The first cwd recorded in any jsonl under $folder, returned only
+    # The first cwd recorded in any session file in $folder, returned only
     # when the harness files that cwd under $folder - so a session that was
     # moved into the folder cannot mislabel it. The caller decides
     # whether the path still exists.
     method peek_folder_cwd {harness folder} {
         set dir [file join [::harness::${harness}::root] $folder]
         if {![file isdirectory $dir]} { return "" }
-        foreach f [glob -nocomplain -directory $dir -- *.jsonl] {
+        foreach f [::questlog::harness::session_files $harness $dir] {
             set cwd [::logman::first_cwd $harness $f]
             if {$cwd ne "" && [::harness::${harness}::folder_for_dir $cwd] eq $folder} {
                 return $cwd
@@ -842,17 +838,17 @@ oo::class create ::questlog::Scan {
         return $row
     }
 
-    # Poll the projects tree for jsonl files that appeared without a live-
+    # Poll each store for session files that appeared without a live-
     # registry entry - a session started under a config dir outside ~/.claude*,
     # or a file synced in by syncthing - which the running reconciler never
     # sees. Detection comes from the tree itself, cheaply, and each in-window
     # arrival is published through scan_path -> on_scan_row like any browse row.
     # Returns the number of files scanned.
     #
-    # Cost bound per tick: one stat of the projects root plus one stat per
-    # project folder; a glob plus one stat per jsonl only in a folder whose
-    # mtime changed; a file read only for an in-window file the store lacks at
-    # that mtime. K simultaneous in-window arrivals cost K synchronous single-
+    # Cost bound per tick: one stat per directory of each store; a glob only
+    # in a directory whose mtime changed, and one stat per session file it
+    # finds; a file read only for an in-window file the store lacks at that
+    # mtime. K simultaneous in-window arrivals cost K synchronous single-
     # file scans in one tick (at scan_one's measured per-file cost, see the
     # scan_yield_files note in ::questlog::config), accepted until observed otherwise.
     method poll_arrivals {} {
@@ -864,53 +860,19 @@ oo::class create ::questlog::Scan {
         set scanned 0
         set arrivals [list]
         foreach harness [::questlog::harness::names] {
-            set root [::harness::${harness}::root]
-            if {![file isdirectory $root]} continue
-            # Root pass: the root's mtime moves when a project folder is added or
-            # removed. On a change (or a never-seen root), learn the new folders
-            # (an absent memo reads as changed, so the folder pass globs them) and
-            # forget folders that no longer stat. The same-second clause matches
-            # the folder pass: a folder created in the same second the root memo
-            # was taken leaves the root's second-granular mtime equal to the memo,
-            # and without it that folder stays unknown until the root moves again.
-            set rootm ""
-            catch {file mtime $root} rootm
-            set dirs [dict getdef $DirMtime $harness [dict create]]
-            if {![dict exists $dirs $root] || [dict get $dirs $root] ne $rootm
-                || $rootm >= [clock seconds] - 2} {
-                foreach child [glob -nocomplain -directory $root -type d -- *] {
-                    if {![dict exists $dirs $child]} { dict set dirs $child "" }
+            set walk [::questlog::harness::walk $harness \
+                [dict create memo [dict getdef $DirMtime $harness {}]]]
+            dict set DirMtime $harness [dict get $walk dirs]
+            foreach {f fm} [dict get $walk files] {
+                if {$fm <= $cutoff} continue
+                if {$ceiling ne "" && $fm > $ceiling} continue
+                set known ""
+                if {[llength $KnownMtime]} { set known [{*}$KnownMtime $f] }
+                if {$known eq "" || $known ne $fm} {
+                    lappend arrivals [list $harness $f]
+                    incr scanned
                 }
-                foreach dir [dict keys $dirs] {
-                    if {$dir eq $root} continue
-                    if {[catch {file mtime $dir}]} { dict unset dirs $dir }
-                }
-                dict set dirs $root $rootm
             }
-            # Folder pass: a folder counts as changed when its mtime moved OR is
-            # within the same-second guard window. File mtimes are second-granular,
-            # so a second file landing in the same second as the memoised stat would
-            # otherwise stay invisible forever; re-globbing a just-hot dir once more
-            # per tick costs one glob.
-            foreach dir [dict keys $dirs] {
-                if {$dir eq $root} continue
-                if {[catch {file mtime $dir} m]} { dict unset dirs $dir; continue }
-                set memo [dict get $dirs $dir]
-                if {$m eq $memo && $m < [clock seconds] - 2} continue
-                foreach f [glob -nocomplain -directory $dir -- *.jsonl] {
-                    if {[catch {file mtime $f} fm]} continue
-                    if {$fm <= $cutoff} continue
-                    if {$ceiling ne "" && $fm > $ceiling} continue
-                    set known ""
-                    if {[llength $KnownMtime]} { set known [{*}$KnownMtime $f] }
-                    if {$known eq "" || $known ne $fm} {
-                        lappend arrivals [list $harness $f]
-                        incr scanned
-                    }
-                }
-                dict set dirs $dir $m
-            }
-            dict set DirMtime $harness $dirs
         }
         if {![llength $arrivals]} { return 0 }
         # With the pool live, the K arrivals read in a worker and publish

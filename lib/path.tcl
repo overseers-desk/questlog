@@ -97,11 +97,12 @@ proc ::questlog::path::display_label {cwd folder_basename {parent_cwd ""}} {
 }
 
 # Every folder basename in a harness's store, sorted: what exists whether or
-# not the session list has loaded a session from it.
+# not the session list has loaded a session from it. Empty for a harness
+# whose folders are not named after directories (no folder_for_dir).
 proc ::questlog::path::list_all_projects {harness} {
-    set root [::harness::${harness}::root]
-    if {![file isdirectory $root]} { return [list] }
-    return [lsort [lmap d [glob -nocomplain -directory $root -type d -- *] { file tail $d }]]
+    if {![::questlog::harness::has $harness folder_for_dir]} { return [list] }
+    set walk [::questlog::harness::walk $harness {files 0}]
+    return [lsort [lmap d [dict get $walk leaves] { file tail $d }]]
 }
 
 # Refile a session under the directory dst_cwd by its harness's move plan,

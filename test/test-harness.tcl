@@ -39,6 +39,7 @@ proc write {path text} {
 module [file join $tmp mods] toy [string map [list @ROOT@ [file join $tmp link]] {
     proc ::harness::toy::label {} { return Toy }
     proc ::harness::toy::root {} { return {@ROOT@} }
+    proc ::harness::toy::layout {} { return {levels {* d*} files {*.jsonl *.log}} }
     proc ::harness::toy::owns_line {line} {
         return [expr {[string first {"toy":} $line] >= 0}]
     }
@@ -69,6 +70,45 @@ check "a file under no store goes by its opening line" \
     [::questlog::harness::of_file [file join $tmp elsewhere s2.jsonl]] toy
 check "a file nobody claims has no harness" \
     [::questlog::harness::of_file [file join $tmp elsewhere s3.jsonl]] ""
+
+# The walker follows the toy's two levels: a file at the wrong depth, in a
+# second-level directory its pattern does not admit, or not matching the file
+# patterns is not a session file.
+::questlog::path::_real_file mkdir [file join $tmp store deep d1] \
+    [file join $tmp store deep x1] [file join $tmp store wide d2]
+foreach f {deep/d1/a.jsonl deep/d1/b.log deep/d1/c.txt deep/x1/d.jsonl wide/d2/e.jsonl} {
+    write [file join $tmp store {*}[split $f /]] "{\"toy\":1}"
+}
+proc walked {walk} {
+    set root [file join $::tmp link]/
+    return [lsort [lmap {p _} [dict get $walk files] {
+        string range $p [string length $root] end
+    }]]
+}
+set walk [::questlog::harness::walk toy]
+check "the walker finds the files the layout admits" [walked $walk] \
+    {deep/d1/a.jsonl deep/d1/b.log wide/d2/e.jsonl}
+check "with each file's mtime" [lindex [dict get $walk files] 1] \
+    [file mtime [lindex [dict get $walk files] 0]]
+check "its leaves are the second-level directories" \
+    [lsort [lmap d [dict get $walk leaves] { file tail $d }]] {d1 d2}
+check "a prune skips a leaf" [walked [::questlog::harness::walk toy \
+    [dict create prune {apply {{d} { string match */d2 $d }}}]]] \
+    {deep/d1/a.jsonl deep/d1/b.log}
+set memo [dict get [::questlog::harness::walk toy {memo {}}] dirs]
+check "a memo walk stats every directory, root to leaves" [dict size $memo] 5
+# With every directory and its memo set a minute back, past the same-second
+# guard, a memo walk lists only a directory whose mtime then moves, however
+# deep.
+set past [expr {[clock seconds] - 60}]
+dict for {d m} $memo {
+    ::questlog::path::_real_file mtime $d $past
+    dict set memo $d $past
+}
+::questlog::path::_real_file mkdir [file join $tmp store wide d3]
+write [file join $tmp store wide d3 f.jsonl] "{\"toy\":1}"
+check "a memo walk lists only what changed below it" \
+    [walked [::questlog::harness::walk toy [dict create memo $memo]]] {wide/d3/f.jsonl}
 
 # An optional entry a module leaves out answers as the table says, and is not
 # one the harness has.
@@ -101,6 +141,7 @@ check "a module missing a required entry is refused" [refusal norootp {
 check "an entry with other arguments is refused" [refusal badargs {
     proc ::harness::badargs::label {} { return X }
     proc ::harness::badargs::root {} { return "" }
+    proc ::harness::badargs::layout {} { return "" }
     proc ::harness::badargs::owns_line {text} { return 0 }
 }] "harness badargs: owns_line takes {line}, not {text}"
 check "a proc the table does not name is refused" [refusal typo {

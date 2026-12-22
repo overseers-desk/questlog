@@ -461,8 +461,8 @@ proc ::questlog::ui::app::on_filter_change {state} {
     refresh_filter_members
 }
 
-# Every bookmarked session on disk, uuid -> {path harness}: one glob per
-# store folder and one stat per file, window or no window. It opens nothing and
+# Every bookmarked session on disk, uuid -> {path harness}: a walk of each
+# store and one stat per file, window or no window. It opens nothing and
 # resolves no folder - this runs on the filter fast path and every poll tick,
 # and a filter may not read a transcript; the one or two members the banner
 # NAMES resolve later through the no-read resolver (member_name).
@@ -470,14 +470,10 @@ proc ::questlog::ui::app::bookmarked_members {} {
     set out [dict create]
     foreach harness [::questlog::harness::names] {
         if {![::questlog::path::bookmarkable $harness]} continue
-        set root [::harness::${harness}::root]
-        if {![file isdirectory $root]} continue
-        foreach folder [glob -nocomplain -directory $root -type d -- *] {
-            foreach path [glob -nocomplain -directory $folder -- *.jsonl] {
-                if {![file executable $path]} continue
-                dict set out [::harness::${harness}::session_id $path] \
-                    [dict create path $path harness $harness]
-            }
+        foreach {path _} [dict get [::questlog::harness::walk $harness {stat 0}] files] {
+            if {![file executable $path]} continue
+            dict set out [::harness::${harness}::session_id $path] \
+                [dict create path $path harness $harness]
         }
     }
     return $out
@@ -820,11 +816,7 @@ proc ::questlog::ui::app::bounds_status {} {
 proc ::questlog::ui::app::corpus_count {} {
     set n 0
     foreach harness [::questlog::harness::names] {
-        set root [::harness::${harness}::root]
-        if {![file isdirectory $root]} continue
-        foreach folder [glob -nocomplain -directory $root -type d -- *] {
-            incr n [llength [glob -nocomplain -directory $folder -- *.jsonl]]
-        }
+        incr n [expr {[llength [dict get [::questlog::harness::walk $harness {stat 0}] files]] / 2}]
     }
     return $n
 }

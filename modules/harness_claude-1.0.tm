@@ -41,6 +41,10 @@ proc ::harness::claude::root {} {
     return $root
 }
 
+proc ::harness::claude::layout {} {
+    return {levels * files *.jsonl}
+}
+
 proc ::harness::claude::owns_line {line} {
     return [expr {[string first {"sessionId":"} $line] >= 0}]
 }

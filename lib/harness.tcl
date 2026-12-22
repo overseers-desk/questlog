@@ -22,6 +22,10 @@ namespace eval ::questlog::harness {
     # entry -> {argument names, required, the answer of a harness without it}
     #   label           the name a reader knows the harness by
     #   root            the directory its session store lives in
+    #   layout          the shape of the store under root, as a dict: levels,
+    #                   a glob pattern per level of directories from root
+    #                   down, and files, the patterns of the session files
+    #                   in a directory of the last level
     #   owns_line       1 iff a session file opening with this line is its own
     #   config_dir      the directory it keeps its own settings in
     #   session_id      the id of the session whose transcript is at path
@@ -85,6 +89,7 @@ namespace eval ::questlog::harness {
     variable Interface {
         label          {{}     1 {}}
         root           {{}     1 {}}
+        layout         {{}     1 {}}
         owns_line      {{line} 1 {}}
         config_dir     {{}     0 {}}
         session_id     {{path} 1 {}}
@@ -194,4 +199,92 @@ proc ::questlog::harness::of_file {path} {
         if {[::harness::${name}::owns_line $line]} { return $name }
     }
     return ""
+}
+
+# A harness's store walked by its layout, as a dict:
+#   files   path mtime path mtime ..., a flat list of each session file,
+#           directory by directory in glob order; mtime "" when stat is 0
+#   leaves  the directories of the last level the walk reached
+#   dirs    with a memo, directory -> mtime for each directory reached, root
+#           included
+# Options, a dict: files 0 walks directories only; stat 0 leaves files
+# unstatted; prune, a command prefix given a last-level directory, skips it
+# when it returns 1; memo, a previous walk's dirs, stats every directory and
+# lists only one whose mtime differs from its memo or is in the last two
+# seconds (mtimes are whole seconds, so a file written in the memo's second
+# leaves the mtime equal), walking on into the memo's subdirectories of a
+# directory it does not list. A file or directory that vanishes mid-walk is
+# left out.
+proc ::questlog::harness::walk {harness {opts {}}} {
+    set files [list]
+    set dirs [dict create]
+    # file join drops a trailing slash, which file dirname of a child would
+    # not give back when the memo's subdirectories are grouped by parent.
+    set root [file join [::harness::${harness}::root]]
+    if {![file isdirectory $root]} {
+        return [dict create files $files leaves {} dirs $dirs]
+    }
+    set layout [::harness::${harness}::layout]
+    set levels [dict get $layout levels]
+    set memoed [dict exists $opts memo]
+    if {$memoed} {
+        set memo [dict get $opts memo]
+        set known [dict create]
+        foreach d [dict keys $memo] { dict lappend known [file dirname $d] $d }
+        set recent [expr {[clock seconds] - 2}]
+    }
+    set level [list $root]
+    for {set depth 0} {1} {incr depth} {
+        set unlisted [dict create]
+        if {$memoed} {
+            set present [list]
+            foreach dir $level {
+                if {[catch {file mtime $dir} m]} continue
+                dict set dirs $dir $m
+                lappend present $dir
+                if {[dict getdef $memo $dir ""] eq $m && $m < $recent} {
+                    dict set unlisted $dir 1
+                }
+            }
+            set level $present
+        }
+        if {$depth == [llength $levels]} break
+        set next [dict create]
+        foreach dir $level {
+            if {![dict exists $unlisted $dir]} {
+                foreach d [glob -nocomplain -directory $dir -type d -- [lindex $levels $depth]] {
+                    dict set next $d 1
+                }
+            }
+            if {$memoed} {
+                foreach d [dict getdef $known $dir {}] { dict set next $d 1 }
+            }
+        }
+        set level [dict keys $next]
+    }
+    if {![dict getdef $opts files 1]} {
+        return [dict create files $files leaves $level dirs $dirs]
+    }
+    set patterns [dict get $layout files]
+    set stat [dict getdef $opts stat 1]
+    set prune [dict getdef $opts prune {}]
+    foreach dir $level {
+        if {[dict exists $unlisted $dir] || ($prune ne "" && [{*}$prune $dir])} continue
+        set found [glob -nocomplain -directory $dir -- {*}$patterns]
+        if {!$stat} {
+            foreach f $found { lappend files $f "" }
+            continue
+        }
+        foreach f $found {
+            if {[catch {file mtime $f} fm]} continue
+            lappend files $f $fm
+        }
+    }
+    return [dict create files $files leaves $level dirs $dirs]
+}
+
+# The session files directly in dir, a directory of the layout's last level.
+proc ::questlog::harness::session_files {harness dir} {
+    return [glob -nocomplain -directory $dir -- \
+        {*}[dict get [::harness::${harness}::layout] files]]
 }
