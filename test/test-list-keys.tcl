@@ -72,7 +72,7 @@ proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 # The open callback is the witness that a move never reads a session.
 set ::opened [list]
-proc record_open {path args} { lappend ::opened $path }
+proc record_open {harness path args} { lappend ::opened $path }
 
 set SL [::questlog::ui::SessionList new .s resolvef record_open noop noop noop \
             noop noop scanpath noop subagentsf noop noop noop]

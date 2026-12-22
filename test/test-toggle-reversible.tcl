@@ -131,7 +131,7 @@ check "B still rendered"        [$SL sflag $Bp rendered] 1
 $SL attr_filter_set bookmarked 1
 update
 set Auuid [file rootname [file tail $Ap]]
-$SL reconcile_running [dict create $Auuid $Ap]
+$SL reconcile_running [dict create $Auuid [dict create path $Ap harness claude]]
 update
 check "running A still hidden under the bookmarked filter" [$SL sflag $Ap rendered] 0
 check "running A retained in model" [$SL has_session $Ap] 1

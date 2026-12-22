@@ -111,7 +111,7 @@ proc settle {} { update; after 400; update }
 # the running set the list already takes each tick. B is running; no search the
 # list ran would have loaded it.
 set MEMBERS [dict create bbbb [dict create harness claude path $Bp cwd $OUTSIDE]]
-set LIVE    [dict create bbbb $Bp]
+set LIVE    [dict create bbbb [dict create path $Bp harness claude]]
 
 proc snap {args} {
     return [dict merge [dict create since all min_turns 1 search "" \

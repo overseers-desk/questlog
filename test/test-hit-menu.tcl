@@ -64,7 +64,7 @@ proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 # The open callback records exactly what a deep-link open delivers: path and
 # line offset. "Open at this match" must reach it with the hit's line.
 set ::opened "(never)"
-proc record_open {path {lineno ""} args} { set ::opened [list $path $lineno] }
+proc record_open {harness path {lineno ""} args} { set ::opened [list $path $lineno] }
 
 set SL [::questlog::ui::SessionList new .s resolvef record_open noop noop noop noop \
             noop scanpath noop subagentsf noop noop noop]

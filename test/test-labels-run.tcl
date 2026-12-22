@@ -1,12 +1,13 @@
 #!/usr/bin/env tclsh9.0
-# labels::run against a fake claude binary: the argv it is given, the model's
-# fields merged with the computed ones, and the failed record on a non-zero exit
-# and on output that is not JSON. Run: tclsh9.0 test/test-labels-run.tcl
+# labels::run against a fake claude binary found first on PATH: the argv it is
+# given, the model's fields merged with the computed ones, and the failed record
+# on a non-zero exit and on output that is not JSON. Run: tclsh9.0 test/test-labels-run.tcl
 package require Tcl 9
 
 set ROOT [file dirname [file dirname [file normalize [info script]]]]
 ::tcl::tm::path add [file join $ROOT modules]
 ::tcl::tm::path add [file join $ROOT vendor]
+package require harness_claude
 source [file join $ROOT lib path.tcl]
 source [file join $ROOT lib match.tcl]
 source [file join $ROOT lib labels.tcl]
@@ -53,7 +54,8 @@ switch -- $::env(FAKE_SCENARIO) {
 set tmp [::questlog::path::_real_file tempdir]
 set ::env(XDG_STATE_HOME) [file join $tmp state]
 set ::env(FAKE_ARGV_LOG) [file join $tmp argv]
-set ::questlog::labels::claude_bin [write_fake $tmp]
+write_fake $tmp
+set ::env(PATH) $tmp:$::env(PATH)
 
 set jsonl [file join $tmp s.jsonl]
 write_file $jsonl [join {
@@ -65,7 +67,7 @@ write_file $jsonl [join {
 proc run_one {scenario uuid} {
     set ::env(FAKE_SCENARIO) $scenario
     set ::got ""
-    ::questlog::labels::run $::jsonl $uuid {apply {{uuid rec} {set ::got [list $uuid $rec]}}}
+    ::questlog::labels::run claude $::jsonl $uuid {apply {{uuid rec} {set ::got [list $uuid $rec]}}}
     after 10000 {set ::got timeout}
     vwait ::got
     return $::got

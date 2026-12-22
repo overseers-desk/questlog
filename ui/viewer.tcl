@@ -143,15 +143,15 @@ oo::class create ::questlog::ui::Viewer {
     variable OnToggle         ;# cb: () -> ask the app to fold/unfold the list pane
     variable OnMove           ;# cb: [list path] -> app move router (⋯ menu)
     variable OnBookmark       ;# cb: path -> app bookmark router (⋯ menu)
-    variable OnRename         ;# cb: path -> app rename router (⋯ menu)
+    variable OnRename         ;# cb: harness path -> app rename router (⋯ menu)
     variable CollapseBtn      ;# the header toggle label
     variable IconOpen         ;# toggle photo, list shown (solid left pane)
     variable IconClosed       ;# toggle photo, list hidden (dim left pane)
     variable Query            ;# the active search ({terms .. nocase ..} or {}), re-applied after a streamed turn
     variable LoadedLines      ;# count of physical jsonl lines consumed, so a streamed turn tails only the new ones
     variable RenderModel      ;# trailing render state: model id of the last chipped assistant record, reset per turn; drives the per-turn model chip
-    # Resume prompt bar: a one-shot `claude -p --resume` for the loaded session,
-    # summoned like Find, its turn streamed back into the transcript.
+    # Resume prompt bar: one headless turn of the loaded session (its harness's
+    # oneshot), summoned like Find, its turn streamed back into the transcript.
     variable Prompt           ;# the bar frame, packed at the viewer bottom on demand
     variable PromptEntry      ;# the prompt entry widget
     variable PromptVar        ;# entry text
@@ -159,7 +159,7 @@ oo::class create ::questlog::ui::Viewer {
     variable PromptSend       ;# the Send button
     variable PromptStatus     ;# bar status label (running / error)
     variable OnRefresh        ;# cb: harness path -> app re-scans the row after a streamed turn lands
-    variable Pipe             ;# the running claude -p pipe channel, "" when idle
+    variable Pipe             ;# the running headless turn's pipe channel, "" when idle
     variable Tick             ;# leash token of the jsonl tail tick while streaming
     variable WatchTok         ;# leash token of the file-growth watch tick (empty until shown)
     variable WatchSize        ;# file size at the last settled look, so growth is a bare stat compare
@@ -941,6 +941,7 @@ oo::class create ::questlog::ui::Viewer {
             -command [list [self] expand_all]
         $ActionMenu add separator
         $ActionMenu add command -label "Continue with one prompt…" \
+            -state [expr {[::questlog::harness::has $Harness oneshot] ? "normal" : "disabled"}] \
             -command [list [self] prompt_show]
         $ActionMenu add command -label "Font…" -command [list [self] choose_font]
         tk_popup $ActionMenu {*}[winfo pointerxy .]
@@ -1301,7 +1302,7 @@ oo::class create ::questlog::ui::Viewer {
     # Summon the prompt bar at the viewer bottom and focus the entry. Mirrors
     # find_show; the permission chips sit just above the entry as it appears.
     method prompt_show {} {
-        if {!$Shown} return
+        if {!$Shown || ![::questlog::harness::has $Harness oneshot]} return
         pack $Prompt -side bottom -fill x
         focus $PromptEntry
     }
@@ -1327,10 +1328,10 @@ oo::class create ::questlog::ui::Viewer {
         if {[winfo exists $PromptStatus]} { $PromptStatus configure -text $msg }
     }
 
-    # Launch one non-interactive `claude -p --resume` turn for the loaded
-    # session and stream it back in. Refuses if a turn is already running here,
-    # the prompt is empty, or the session is live in an interactive resume
-    # elsewhere (which would write the same jsonl underneath us).
+    # Launch one headless turn of the loaded session and stream it back in.
+    # Refuses if a turn is already running here, the prompt is empty, or the
+    # session is live in an interactive resume elsewhere (which would write the
+    # same jsonl underneath us).
     method resume_submit {} {
         # One pipe at a time: a prior resume still draining (even detached, on
         # a session navigated away from) blocks a new one until it exits. Say
@@ -1339,13 +1340,12 @@ oo::class create ::questlog::ui::Viewer {
         if {$Path eq "" || $Uuid eq ""} return
         set prompt [string trim $PromptVar]
         if {$prompt eq ""} return
-        if {[dict exists [::questlog::ui::live::running_uuids] $Uuid]} {
+        if {[dict exists [::questlog::ui::live::running_sessions] $Uuid]} {
             my prompt_status "session is already running"
             return
         }
-        set flags [::questlog::ui::terminal::permission_flags $PermVar]
-        set inner [::questlog::ui::terminal::oneshot_command \
-            $Cwd $Uuid $prompt $flags]
+        set inner [::questlog::ui::terminal::shell_line \
+            {*}[::harness::${Harness}::oneshot $Uuid $Cwd $prompt $PermVar]]
         if {[catch {open [list |bash -c "$inner 2>&1"] r} pipe]} {
             my prompt_status "launch failed: $pipe"
             return

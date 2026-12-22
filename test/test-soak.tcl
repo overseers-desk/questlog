@@ -106,7 +106,7 @@ for {set k 0} {$k < 60} {incr k} {
     # Driver 2: the running poll, with a churning running set.
     set run [dict create]
     for {set j [expr {$k % $n}]} {$j < $n} {incr j 3} {
-        dict set run [lindex $uuids $j] [lindex $paths $j]
+        dict set run [lindex $uuids $j] [dict create path [lindex $paths $j] harness claude]
     }
     $SL reconcile_running $run
 

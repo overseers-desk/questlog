@@ -2,7 +2,7 @@ package require Tcl 9
 
 namespace eval ::questlog::path {
     namespace export pretty_home display_label \
-        list_all_projects ensure_project_folder candidate_cwds_for \
+        list_all_projects candidate_cwds_for apply_plan \
         move_session set_bookmark clear_bookmark launch_cwd canon_dir \
         container_tree
 }
@@ -21,7 +21,7 @@ namespace eval ::questlog::path {
 #
 # The original `file` is preserved as ::questlog::path::_real_file and is
 # the way the legitimate sinks reach the filesystem: this module's own
-# move/bookmark/mkdir, and ::questlog::ui::state, which writes its XDG flag
+# plan steps and bookmarks, and ::questlog::ui::state, which writes its XDG flag
 # directory through the same hatch. Idempotent: a second source of this file
 # is a no-op.
 if {[info commands ::questlog::path::_real_file] eq ""} {
@@ -95,30 +95,9 @@ proc ::questlog::path::list_all_projects {harness} {
     return [lsort [lmap d [glob -nocomplain -directory $root -type d -- *] { file tail $d }]]
 }
 
-# Return the project-folder path for a cwd, creating it if absent.
-# Used when moving a session into a project that has no folder yet.
-# This is the single user-input -> filesystem gate: if the cwd does not
-# name a real directory, refuse rather than silently create an orphan
-# project folder from a typo'd path. The mkdir reaches through the
-# private _real_file because the public `file` is the trap from above.
-proc ::questlog::path::ensure_project_folder {harness cwd} {
-    if {$cwd eq ""} { error "destination cwd is empty" }
-    set normalized [file normalize $cwd]
-    if {![file isdirectory $normalized]} {
-        error "no such directory: $normalized"
-    }
-    set folder [::harness::${harness}::folder_for_dir $normalized]
-    set dir [file join [::harness::${harness}::root] $folder]
-    if {![file isdirectory $dir]} { ::questlog::path::_real_file mkdir $dir }
-    return $dir
-}
-
-# Move a session jsonl into the project folder for $dst_cwd. The single
-# legitimate file-rename sink in the program. Validates twice: the
-# destination cwd must already name a real directory (defensive against
-# any future caller that skipped ensure_project_folder), and the
-# source file must exist. The actual rename goes through _real_file
-# because the public `file` is the trap.
+# Refile a session under the directory dst_cwd by its harness's move plan,
+# returning its new path. The destination must already name a real directory,
+# so a typed path cannot leave an orphan folder in the store.
 proc ::questlog::path::move_session {harness src_path dst_cwd} {
     if {![file isfile $src_path]} {
         error "source not found: $src_path"
@@ -128,40 +107,52 @@ proc ::questlog::path::move_session {harness src_path dst_cwd} {
     if {![file isdirectory $normalized]} {
         error "no such directory: $normalized"
     }
-    set dst_folder [ensure_project_folder $harness $normalized]
-    set src_folder [file dirname $src_path]
-    if {[file normalize $src_folder] eq [file normalize $dst_folder]} {
-        error "source and destination are the same folder"
+    set plan [::harness::${harness}::move_plan $src_path $normalized]
+    apply_plan $plan
+    foreach step $plan {
+        lassign $step op from to
+        if {$op eq "rename" && $from eq $src_path} { return $to }
     }
-    set new_path [file join $dst_folder [file tail $src_path]]
-    if {[file exists $new_path]} {
-        error "destination already exists: $new_path"
+    error "the move plan does not move $src_path"
+}
+
+# Carry out a harness's plan: the one place a store is written. Every rename's
+# destination is checked free before any step runs, so a refused plan changes
+# nothing. A step reaches the filesystem through _real_file because the public
+# `file` is the trap.
+proc ::questlog::path::apply_plan {plan} {
+    foreach step $plan {
+        lassign $step op from to
+        if {$op eq "rename" && [file exists $to]} {
+            error "destination already exists: $to"
+        }
+        if {$op ni {append mkdir rename}} { error "unknown plan step: $step" }
     }
-    # A session's subagent transcripts live in a sidecar dir named for its uuid
-    # (<folder>/<uuid>/subagents/agent-*.jsonl). Move it alongside the jsonl in the
-    # same operation, or the chevron, child rows and their cost vanish on the next
-    # rescan and the files are orphaned in the source folder.
-    set uuid [::harness::${harness}::session_id $src_path]
-    set src_side [file join $src_folder $uuid]
-    set dst_side [file join $dst_folder $uuid]
-    set move_side [file isdirectory $src_side]
-    if {$move_side && [file exists $dst_side]} {
-        error "destination already exists: $dst_side"
+    foreach step $plan {
+        lassign $step op a b
+        switch -- $op {
+            append {
+                set fh [open $a a]
+                chan configure $fh -encoding utf-8 -translation lf
+                puts -nonewline $fh $b
+                close $fh
+            }
+            mkdir {
+                if {![file isdirectory $a]} { ::questlog::path::_real_file mkdir $a }
+            }
+            rename { ::questlog::path::_real_file rename -- $a $b }
+        }
     }
-    ::questlog::path::_real_file rename -- $src_path $new_path
-    if {$move_side} {
-        ::questlog::path::_real_file rename -- $src_side $dst_side
-    }
-    return $new_path
 }
 
 # Bookmark a session by setting the owner-execute bit on its jsonl, and
 # clear it by removing that bit. The +x bit is the whole bookmark store -
 # no sidecar, no database - and a rename preserves it, so a bookmark
-# follows a moved session for free. These are the only legitimate callers
-# of the trapped `file attributes`; like move_session they reach the
-# filesystem through _real_file. The symbolic u+x / u-x form touches only
-# the owner-execute bit, leaving read/write bits untouched (0644 <-> 0744).
+# follows a moved session for free; a harness whose files are replaced has
+# no `bookmark` entry. These are the only legitimate callers of the trapped
+# `file attributes`; like apply_plan they reach the filesystem through
+# _real_file. The symbolic u+x / u-x form touches only the owner-execute bit,
+# leaving read/write bits untouched (0644 <-> 0744).
 proc ::questlog::path::set_bookmark {path} {
     if {![file isfile $path]} { error "session not found: $path" }
     ::questlog::path::_real_file attributes $path -permissions u+x

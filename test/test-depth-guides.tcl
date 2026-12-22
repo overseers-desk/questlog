@@ -64,7 +64,7 @@ set SUB [file join $PROJECTS $FA a2 subagents]
 write_session [file join $SUB agent-1.jsonl] 3
 
 set ::opened ""
-proc openf {path lineno} { set ::opened [list $path $lineno] }
+proc openf {harness path lineno} { set ::opened [list $path $lineno] }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]

@@ -2,11 +2,10 @@ package require Tcl 9
 
 # ::questlog::ui::live - which sessions are running right now.
 #
-# Claude Code records every live session at <config dir>/sessions/<pid>.json
-# holding {pid, sessionId(=uuid), cwd, procStart, status, ...}. The file
-# is not removed atomically on every kind of exit, and a pid can be
-# recycled, so a record is trusted only when its pid is still alive AND
-# /proc/<pid>/stat field 22 (start_time) equals the recorded procStart.
+# Each harness's registry names its live sessions with a pid and the start
+# time it recorded. A record is not removed atomically on every kind of exit,
+# and a pid can be recycled, so a record is trusted only when its pid is still
+# alive AND /proc/<pid>/stat field 22 (start_time) equals the recorded start.
 #
 # A pure reader: every call re-reads the filesystem. No cached set, no
 # generation token - the caller polls it and re-derives the UI from the
@@ -15,82 +14,37 @@ package require Tcl 9
 # to absorb.
 
 namespace eval ::questlog::ui::live {
-    namespace export running_uuids running_sessions
+    namespace export running_sessions
 }
 
-# Returns a dict: uuid -> {path <p> cwd <c> harness claude}. The path is
-# where the running process would write (the store folder for cwd, file
-# uuid.jsonl); for a session the manager has moved this no longer names
-# the on-disk file, so callers MATCH by uuid (stable across a move) and
-# use the path only to scan a freshly-started session into view. The cwd
-# is the project the session runs in, as the registry recorded it: it
-# names a live session for a reader (the list's cut banner) without
-# opening its transcript.
+# Returns a dict: uuid -> {path <p> cwd <c> harness <h>}. The path is where
+# the running process would write; for a session the manager has moved this
+# no longer names the on-disk file, so callers MATCH by uuid (stable across a
+# move) and use the path only to scan a freshly-started session into view.
+# The cwd is the project the session runs in, as the registry recorded it: it
+# names a live session for a reader (the list's cut banner) without opening
+# its transcript.
 #
 # This is the Running filter's whole membership, and it owes nothing to the
 # search: a session running right now is here whether or not the search's
 # window would have loaded its file.
-#
-# A session runs under whichever profile (config dir) launched it, and each
-# profile keeps its own registry, so every registry_dirs entry is read; a
-# registry two profiles share by symlink yields each uuid once. The path is
-# still under questlog's own store root, never the launching profile's:
-# where profiles share one projects/ (by symlink) that names the file the list
-# holds, and a different spelling of it would not match the row's path.
 proc ::questlog::ui::live::running_sessions {} {
     set out [dict create]
-    foreach dir [registry_dirs] {
-        foreach f [glob -nocomplain -directory $dir -- *.json] {
-            if {[catch {open $f r} fh]} continue
-            set txt [read $fh]
-            close $fh
-            if {![regexp {"pid":\s*(\d+)} $txt -> pid]} continue
-            if {![regexp {"sessionId":"([^"]+)"} $txt -> uuid]} continue
-            if {![regexp {"procStart":"([^"]+)"} $txt -> procstart]
-                && ![regexp {"procStart":\s*(\d+)} $txt -> procstart]} continue
-            set cwd ""
-            regexp {"cwd":"([^"]+)"} $txt -> cwd
-            if {![proc_alive_matching $pid $procstart]} continue
-            set path [file join [::harness::claude::root] \
-                          [::harness::claude::folder_for_dir $cwd] $uuid.jsonl]
-            dict set out $uuid [dict create path $path cwd $cwd harness claude]
+    foreach harness [::questlog::harness::names] {
+        foreach rec [::harness::${harness}::running] {
+            if {![proc_alive_matching [dict get $rec pid] [dict get $rec start]]} continue
+            dict set out [dict get $rec id] [dict create path [dict get $rec path] \
+                cwd [dict get $rec cwd] harness $harness]
         }
     }
     return $out
 }
 
-# Every live-session registry to read: the current config dir's, and each
-# ~/.claude* profile's. A profile whose CLAUDE_CONFIG_DIR lies outside the
-# ~/.claude* pattern is not found.
-proc ::questlog::ui::live::registry_dirs {} {
-    set profiles [list [::harness::claude::config_dir]]
-    if {![catch {file home} home] && $home ne ""} {
-        lappend profiles {*}[glob -nocomplain -type d -directory $home -- .claude*]
-    }
-    set dirs [list]
-    foreach p [lsort -unique $profiles] {
-        set d [file join $p sessions]
-        if {$p ne "" && [file isdirectory $d]} { lappend dirs $d }
-    }
-    return $dirs
-}
-
-# The same live set as uuid -> path, for the callers that only ever match a
-# row's uuid and open its file (the running markers, the move and rename
-# guards).
-proc ::questlog::ui::live::running_uuids {} {
-    set out [dict create]
-    dict for {uuid s} [running_sessions] {
-        dict set out $uuid [dict get $s path]
-    }
-    return $out
-}
-
 # True iff $pid is alive and, where the start_time can be read, its
-# process start_time matches $procstart.
+# process start_time matches $start.
 #
 # Where /proc is available (Linux), match field 22 (start_time) of
-# /proc/<pid>/stat against the recorded procStart; this distinguishes a
+# /proc/<pid>/stat against the recorded start; this distinguishes a
 # live session from a recycled pid. field 2 (comm) may contain spaces and
 # parentheses, so anchor on the LAST ')': the remainder begins at field 3,
 # making field 22 the 20th token (index 19).
@@ -101,13 +55,13 @@ proc ::questlog::ui::live::running_uuids {} {
 # running, and the Running filter is empty there.
 #
 # Without /proc (macOS), fall back to a plain existence check via `kill -0`.
-# The recorded procStart is the platform's own start-time encoding and is
+# The recorded start is the platform's own start-time encoding and is
 # not re-derivable here, so the recycling guard is dropped: a pid reused
 # within one poll interval could read as live. Accepted, because the only
 # alternative off Linux is to report every session as not running. Keyed
 # on whether the stat file is readable, not on the OS name, so the strict
 # path is taken wherever the kernel actually exposes it.
-proc ::questlog::ui::live::proc_alive_matching {pid procstart} {
+proc ::questlog::ui::live::proc_alive_matching {pid start} {
     if {$::tcl_platform(platform) eq "windows"} { return 0 }
     set p /proc/$pid/stat
     if {[file readable $p]} {
@@ -117,7 +71,7 @@ proc ::questlog::ui::live::proc_alive_matching {pid procstart} {
         set rparen [string last ) $stat]
         if {$rparen < 0} { return 0 }
         set rest [string range $stat [expr {$rparen + 2}] end]
-        return [expr {[lindex $rest 19] eq $procstart}]
+        return [expr {[lindex $rest 19] eq $start}]
     }
     return [expr {![catch {exec kill -0 $pid}]}]
 }

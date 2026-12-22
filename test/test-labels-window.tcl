@@ -9,7 +9,8 @@ package require Tk
 set ROOT [file dirname [file dirname [file normalize [info script]]]]
 ::tcl::tm::path add [file join $ROOT modules]
 ::tcl::tm::path add [file join $ROOT vendor]
-package require harness_claude
+source [file join $ROOT lib harness.tcl]
+::questlog::harness::load
 foreach f {lib/path.tcl lib/match.tcl lib/labels.tcl ui/theme.tcl \
            ui/terminal.tcl ui/session_actions.tcl ui/labels_window.tcl} {
     source [file join $ROOT $f]
@@ -44,7 +45,7 @@ while {![file exists {@GO@}]} { after 50 }
 puts {{"type":"assistant","message":{"content":[{"type":"text","text":"{\"state\":\"ready\",\"question\":\"\",\"next_step\":\"Commit it.\",\"blocker\":\"\",\"successor\":\"\"}"}]}}}
 }]
 ::questlog::path::_real_file attributes $fake -permissions 0755
-set ::questlog::labels::claude_bin $fake
+set ::env(PATH) $tmp:$::env(PATH)
 
 set body [join {
     {{"type":"user","cwd":"/w","message":{"role":"user","content":"fix it"}}}

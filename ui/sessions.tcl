@@ -103,18 +103,18 @@ oo::class create ::questlog::ui::SessionList {
     variable StatusVar
     variable CancelCb
     variable ResolveFolder    ;# cb: harness folder -> display cwd; opens no transcript
-    variable OnOpen           ;# cb: path lineno -> open + anchor in viewer
+    variable OnOpen           ;# cb: harness path lineno -> open + anchor in viewer
     variable OnMoveRequest    ;# cb: paths -> open move picker
     variable OnDropMove       ;# cb: paths folder -> direct move
     variable OnBookmarkToggle ;# cb: path -> flip the +x bookmark bit
     variable OnBookmarkSet    ;# cb: paths -> flip the +x bit across a selection
-    variable OnRename         ;# cb: path -> app rename router (dialog + apply + refresh)
+    variable OnRename         ;# cb: harness path -> app rename router (dialog + apply + refresh)
     variable OnScanPath       ;# cb: harness path -> row (synchronous single-file scan)
     variable OnWiden          ;# cb: criterion -> relax it in the toolbar and republish
     variable OnFolderBound    ;# cb: folder -> bound the toolbar search to that folder, or ""
     variable OnFilterChange   ;# cb: state -> the app learns a strip filter changed, or ""
     variable Snapshot
-    variable RunningSet       ;# dict uuid -> 1, replaced wholesale each tick
+    variable RunningSet       ;# dict uuid -> {path cwd harness}, replaced wholesale each tick
     variable PrevRunning      ;# the prior tick's running set, to redraw only the rows that flipped
     variable FilterMembers    ;# dict uuid -> {path ?cwd?}: what the active filters jointly claim
     variable FilterNote       ;# the status line's filter clause, "" when no filter or no membership
@@ -1844,11 +1844,11 @@ oo::class create ::questlog::ui::SessionList {
         return [dict create subject $subj tags $tags meta_run 1]
     }
 
-    method on_child_open_at {cp lineoff} { {*}$OnOpen $cp $lineoff }
+    method on_child_open_at {cp lineoff} { my open_session $cp $lineoff }
 
     method on_child_release {cp} {
         if {![my has_session $cp]} return
-        {*}$OnOpen $cp [my sget $cp open_lineoff 0]
+        my open_session $cp [my sget $cp open_lineoff 0]
     }
 
     # The reduced menu for a subagent child row: a subagent is not a resumable
@@ -3040,7 +3040,8 @@ oo::class create ::questlog::ui::SessionList {
     # deep links that know a match (a snippet click, the menu's Open at this
     # match) pass its lineoff, and every general "open" verb reads from the top.
     method open_session {path {lineno 0}} {
-        {*}$OnOpen $path $lineno
+        set harness [expr {[my has_session $path] ? [my sget $path harness] : ""}]
+        {*}$OnOpen $harness $path $lineno
     }
 
     # The keyboard verbs the context menu advertises (issue #53). Both act on a
@@ -3058,8 +3059,10 @@ oo::class create ::questlog::ui::SessionList {
         set folder [my sget $path folder]
         set cwd [expr {$folder ne "" ? [{*}$ResolveFolder [my sget $path harness] $folder] : ""}]
         if {![file isdirectory $cwd]} return
-        my clipboard_set \
-            [::questlog::ui::terminal::resume_command $cwd [my sget $path uuid]]
+        set harness [my sget $path harness]
+        if {![::questlog::harness::has $harness resume]} return
+        my clipboard_set [::questlog::ui::terminal::resume_command \
+            $harness [my sget $path uuid] $cwd]
     }
 
     # A plain click selects and opens the session in the viewer. A click that
@@ -3364,6 +3367,7 @@ oo::class create ::questlog::ui::SessionList {
         set all_bm 1
         foreach p $paths { if {![file executable $p]} { set all_bm 0; break } }
         set ctx [dict create mode multi paths $paths all_bookmarked $all_bm \
+            harnesses [lsort -unique [lmap p $paths {my sget $p harness}]] \
             on_move $OnMoveRequest on_bookmark_set $OnBookmarkSet]
         ::questlog::ui::session_actions::populate $Menu $ctx
         tk_popup $Menu $X $Y
@@ -3392,7 +3396,7 @@ oo::class create ::questlog::ui::SessionList {
     method is_running {uuid} { return [dict exists $RunningSet $uuid] }
 
     # Re-derive the running glyph for every shown session from a fresh
-    # running set and re-apply the running-only / bookmarked-only filter to
+    # running set (ui::live::running_sessions) and re-apply the running-only / bookmarked-only filter to
     # the loaded model (hiding rows that no longer pass, showing rows that
     # now do). In plain browse it also surfaces a newly-started running
     # session that the scan has not reached yet; under running-only it is a
@@ -3413,8 +3417,9 @@ oo::class create ::questlog::ui::SessionList {
         # either way. Before the state/anchor bracket below: the freshen owns
         # its own.
         if {![::questlog::ui::any_criteria $Snapshot]} {
-            dict for {uuid path} $PrevRunning {
+            dict for {uuid live} $PrevRunning {
                 if {[dict exists $running $uuid]} continue
+                set path [dict get $live path]
                 if {![my has_session $path]} continue
                 if {![catch {file mtime $path} m] && $m != [my sget $path mtime 0]} {
                     {*}$OnScanPath [my sget $path harness] $path
@@ -3432,13 +3437,11 @@ oo::class create ::questlog::ui::SessionList {
         my anchor_save
         set imported [dict create]
         if {![::questlog::ui::any_criteria $Snapshot]} {
-            dict for {uuid path} $running {
+            dict for {uuid live} $running {
+                set path [dict get $live path]
                 if {[my has_session $path]} continue
                 if {![file isfile $path]} continue
-                # The live registry names a bare path.
-                set harness [::questlog::harness::of_file $path]
-                if {$harness eq ""} continue
-                set row [{*}$OnScanPath $harness $path]
+                set row [{*}$OnScanPath [dict get $live harness] $path]
                 # OnScanPath re-enters on_scan_row (see below), whose tail
                 # leaves the widget -state disabled. The model_add_session /
                 # render_session below mutate the buffer, and a disabled

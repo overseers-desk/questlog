@@ -395,7 +395,7 @@ proc ::questlog::ui::app::run_tick {} {
     variable RunTimer
     variable Scan
     variable PrevSnapshot
-    set running [::questlog::ui::live::running_uuids]
+    set running [::questlog::ui::live::running_sessions]
     # Poll the projects tree for arrivals the live registry never reports,
     # BEFORE reconcile. The poll publishes through on_scan_row, whose tail
     # leaves the list widget -state disabled (the widget-state trap at
@@ -410,7 +410,8 @@ proc ::questlog::ui::app::run_tick {} {
     # After reconcile, so freshen_attached reads the fresh running set.
     # Browse-only like reconcile's import (on_scan_row bails under criteria).
     if {![::questlog::ui::any_criteria $PrevSnapshot]} {
-        dict for {uuid path} $running {
+        dict for {uuid live} $running {
+            set path [dict get $live path]
             if {![$SessionList has_session $path]} continue
             if {[catch {file mtime $path} m]} continue
             if {$m eq [$SessionList stored_mtime $path]} continue
@@ -468,6 +469,7 @@ proc ::questlog::ui::app::on_filter_change {state} {
 proc ::questlog::ui::app::bookmarked_members {} {
     set out [dict create]
     foreach harness [::questlog::harness::names] {
+        if {![::questlog::harness::has $harness bookmark]} continue
         set root [::harness::${harness}::root]
         if {![file isdirectory $root]} continue
         foreach folder [glob -nocomplain -directory $root -type d -- *] {
@@ -595,7 +597,7 @@ proc ::questlog::ui::app::on_filter {snapshot} {
 
     # Seed running markers now, in the same event-loop turn, so there is no
     # flash of the pre-reconcile state.
-    $SessionList reconcile_running [::questlog::ui::live::running_uuids]
+    $SessionList reconcile_running [::questlog::ui::live::running_sessions]
 
     if {$has_criteria} {
         set terms [::questlog::ui::highlight_terms $snapshot]
@@ -818,6 +820,7 @@ proc ::questlog::ui::app::bounds_status {} {
 proc ::questlog::ui::app::corpus_count {} {
     set n 0
     foreach harness [::questlog::harness::names] {
+        if {![::questlog::harness::has $harness bookmark]} continue
         set root [::harness::${harness}::root]
         if {![file isdirectory $root]} continue
         foreach folder [glob -nocomplain -directory $root -type d -- *] {
@@ -1009,7 +1012,7 @@ proc ::questlog::ui::app::on_search_cancel {} {
 # session in the viewer pane and anchor it to lineno (0 = top), replacing the
 # empty state. The active search query rides along so the viewer can index the
 # matches in-transcript.
-proc ::questlog::ui::app::on_open {path lineno} {
+proc ::questlog::ui::app::on_open {harness path lineno} {
     variable Viewer
     variable ViewerPath
     variable CurrentQuery
@@ -1022,7 +1025,7 @@ proc ::questlog::ui::app::on_open {path lineno} {
     } else {
         set name [::questlog::rename::current_ai_title $path]
     }
-    $Viewer show [harness_of $path] $path $lineno $CurrentQuery $name
+    $Viewer show $harness $path $lineno $CurrentQuery $name
     if {$lineno > 0} {
         set ViewerPath "$path  (line $lineno)"
     } else {
@@ -1120,6 +1123,9 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
     # running process splits the transcript. The move dialog disables Move while
     # any are live; this guards the drag path too (and a race in either).
     set harness [$SessionList sget $src_path harness]
+    if {![::questlog::harness::has $harness move_plan]} {
+        error "[::harness::${harness}::label] sessions cannot be moved"
+    }
     if {[$SessionList is_running [$SessionList sget $src_path uuid]]} {
         error "session is live; close it before moving"
     }
@@ -1211,12 +1217,11 @@ proc ::questlog::ui::app::on_bookmark_set {paths} {
 # reachable from the CLI too; here is only the GUI - collect the new title in a
 # modal dialog, apply it, then ask the list to refresh the row if it happens to
 # be showing it. Both the list menu and the viewer ⋯ menu route here via OnRename.
-proc ::questlog::ui::app::on_rename_request {path} {
+proc ::questlog::ui::app::on_rename_request {harness path} {
     variable Scan
     variable SessionList
     # Current title and uuid come from the file (scan_one is a pure read), the
     # source of truth, so the dialog prefill never depends on the view's model.
-    set harness [harness_of $path]
     set row [$Scan scan_one $harness $path]
     set current [dict getdef $row slug ""]
     set uuid    [dict getdef $row uuid [::harness::${harness}::session_id $path]]
@@ -1351,17 +1356,6 @@ proc ::questlog::ui::app::on_subagent_cost {path} {
 proc ::questlog::ui::app::folder_cwd {harness folder} {
     variable Scan
     return [$Scan folder_cwd $harness $folder]
-}
-
-# The harness of a session a widget names by its path alone (an open, or a
-# rename from the list, the viewer or the labels window): the list's, when it
-# holds the session, else the one that claims the file.
-proc ::questlog::ui::app::harness_of {path} {
-    variable SessionList
-    if {[$SessionList session_node $path] ne ""} {
-        return [$SessionList sget $path harness]
-    }
-    return [::questlog::harness::of_file $path]
 }
 
 # The scan's differential-skip memory: the mtime the session list's store

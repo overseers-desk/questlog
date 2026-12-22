@@ -111,7 +111,7 @@ check "all three rendered before any filter" \
 #         attr-running, a bookmarked row prefixes ★ under attr-bookmarked, each
 #         dressed in its theme colour. Mark A running for the check, then clear it.
 set T .s.body.t
-$SL reconcile_running [dict create [file rootname [file tail $Ap]] $Ap]
+$SL reconcile_running [dict create [file rootname [file tail $Ap]] [dict create path $Ap harness claude]]
 update
 check "running glyph rendered under attr-running" ● \
     [$T get [lindex [$T tag ranges attr-running] 0] [lindex [$T tag ranges attr-running] 1]]
@@ -146,7 +146,7 @@ check "A is selected" [$SL is_selected $Ap] 1
 # --- 4. Running filter. Mark B running, then flip "running only": B stays, A and C
 #        hide in place. The selection on the hidden A is retained (node-id-keyed).
 set Buuid [file rootname [file tail $Bp]]
-$SL reconcile_running [dict create $Buuid $Bp]
+$SL reconcile_running [dict create $Buuid [dict create path $Bp harness claude]]
 $SL attr_filter_set running 1
 update
 check "running filter keeps live B"    [$SL sflag $Bp rendered] 1

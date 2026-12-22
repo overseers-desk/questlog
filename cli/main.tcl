@@ -511,6 +511,10 @@ proc ::questlog::cli::main::rename {argv} {
         puts stderr "questlog: not a session file of any harness: $path"
         exit 1
     }
+    if {![::questlog::harness::has $harness rename_plan]} {
+        puts stderr "questlog: [::harness::${harness}::label] sessions cannot be renamed: $path"
+        exit 1
+    }
     puts [::questlog::rename::apply $harness $path [lindex $argv 1]]
 }
 

@@ -141,7 +141,8 @@ set BM [dict create \
     aaaa [dict create harness claude path $Ap] \
     cccc [dict create harness claude path $Cp] \
     dddd [dict create harness claude path $Dp]]
-set LIVE [dict create bbbb $Bp cccc $Cp dddd $Dp eeee $Ep]
+set LIVE [dict create bbbb [dict create path $Bp harness claude] cccc [dict create path $Cp harness claude] \
+    dddd [dict create path $Dp harness claude] eeee [dict create path $Ep harness claude]]
 
 # The poll's job, as app.tcl does it: gather a set for each filter that has one and
 # hand the list what they jointly claim. The filters live in the base class, so

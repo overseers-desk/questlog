@@ -5,15 +5,12 @@ package require logman
 package require tallyman
 
 # ::questlog::labels - what each session waits on, as one state ordered by the
-# user's effort to move it (ready, needs_answer, blocked, handed_on, done), asked of claude from the
-# session's first prompt, its last prompts and its last reply, and kept as one
+# user's effort to move it (ready, needs_answer, blocked, handed_on, done), asked of the
+# session's harness's classifier from the session's first prompt, its last prompts and its last reply, and kept as one
 # JSON file per session uuid under the XDG state directory. Derived data: losing a file costs a re-run. The scanner never
 # reads the store, so session data keeps its one home in the list's node store.
 
 namespace eval ::questlog::labels {
-    # The test seam: a bare name is resolved on PATH at exec time.
-    variable claude_bin claude
-    variable MODEL sonnet
     variable MAX_RUNNING 4
     variable running 0
     variable queue {}
@@ -68,7 +65,7 @@ proc ::questlog::labels::stale {rec path} {
         || [dict getdef $rec src_size ""] != [file size $path]}]
 }
 
-# The fields read off the transcript without claude: title (last agentName),
+# The fields read off the transcript without the classifier: title (last agentName),
 # ctx_pct of the last request, and the size and mtime the label is valid for.
 proc ::questlog::labels::computed {path} {
     set mtime [file mtime $path]
@@ -140,11 +137,12 @@ Last assistant reply:
 "
 }
 
-# Label the session at path in the background, write its record, then call
-# done_cb uuid rec. At most MAX_RUNNING claude processes run; the rest queue.
-proc ::questlog::labels::run {path uuid done_cb} {
+# Label the session at path in the background by its harness's classify,
+# write its record, then call done_cb uuid rec. At most MAX_RUNNING
+# classifiers run; the rest queue.
+proc ::questlog::labels::run {harness path uuid done_cb} {
     variable queue
-    lappend queue [list $path $uuid $done_cb]
+    lappend queue [list $harness $path $uuid $done_cb]
     _pump
 }
 
@@ -154,20 +152,19 @@ proc ::questlog::labels::_pump {} {
     variable MAX_RUNNING
     while {$running < $MAX_RUNNING && [llength $queue]} {
         set queue [lassign $queue job]
-        lassign $job path uuid done_cb
+        lassign $job harness path uuid done_cb
         incr running
-        if {[catch {_start $path $uuid $done_cb} err]} {
+        if {[catch {_start $harness $path $uuid $done_cb} err]} {
             _finish $path $uuid $done_cb "" $err
         }
     }
 }
 
-proc ::questlog::labels::_start {path uuid done_cb} {
-    variable claude_bin
-    variable MODEL
-    set text [prompt [extract $path]]
-    set fh [open |[list $claude_bin -p --output-format stream-json --verbose \
-        --model $MODEL $text << ""] r]
+# The classifier's command is resolved on PATH at exec time, which is where
+# the suite puts a fake one.
+proc ::questlog::labels::_start {harness path uuid done_cb} {
+    set argv [::harness::${harness}::classify [prompt [extract $path]]]
+    set fh [open |[list {*}$argv << ""] r]
     chan configure $fh -blocking 0 -encoding utf-8
     set buf [namespace current]::_buf($fh)
     set $buf ""

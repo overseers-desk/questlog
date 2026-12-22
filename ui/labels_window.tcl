@@ -4,7 +4,7 @@ package require Tk
 # ::questlog::ui::LabelsWindow - the bookmarked sessions with what each waits
 # on. Rows show the stored label at once; a stale or missing one is handed to
 # labels::run and its row updates when the record comes back. Not modal: the
-# main window stays usable while claude works.
+# main window stays usable while the classifier works.
 
 oo::class create ::questlog::ui::LabelsWindow {
     variable Top Tv Detail Rows Actions Menu
@@ -84,10 +84,13 @@ oo::class create ::questlog::ui::LabelsWindow {
         raise $Top
     }
 
+    # A session whose harness has no classifier keeps its stored label.
     method label {uuid} {
+        set harness [dict get $Rows $uuid harness]
+        if {![::questlog::harness::has $harness classify]} return
         dict set Rows $uuid busy 1
         my redraw $uuid
-        ::questlog::labels::run [dict get $Rows $uuid path] $uuid \
+        ::questlog::labels::run $harness [dict get $Rows $uuid path] $uuid \
             [list [self] on_label]
     }
 
@@ -196,18 +199,24 @@ oo::class create ::questlog::ui::LabelsWindow {
         my sort
     }
 
-    # The shell command Resume runs for the selected row, "" when none.
+    # The shell command Resume runs for the selected row, "" when none or
+    # when its harness cannot resume.
     method resume_command {} {
         set uuid [$Tv selection]
         if {$uuid eq ""} { return "" }
+        set harness [dict get $Rows $uuid harness]
+        if {![::questlog::harness::has $harness resume]} { return "" }
         return [::questlog::ui::terminal::resume_command \
-            [dict get $Rows $uuid cwd] $uuid]
+            $harness $uuid [dict get $Rows $uuid cwd]]
     }
 
     method resume {} {
         set uuid [$Tv selection]
         if {$uuid eq ""} return
-        ::questlog::ui::terminal::launch_tab [dict get $Rows $uuid cwd] $uuid
+        set harness [dict get $Rows $uuid harness]
+        if {![::questlog::harness::has $harness resume]} return
+        ::questlog::ui::terminal::launch_tab {*}[::harness::${harness}::resume \
+            $uuid [dict get $Rows $uuid cwd] 0]
     }
 
     method tree {} { return $Tv }

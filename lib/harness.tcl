@@ -29,6 +29,28 @@ namespace eval ::questlog::harness {
     #   encode_segment  one path segment as folder_for_dir writes it, for a
     #                   store whose folder names cannot be decoded, only
     #                   matched against an encoded walk of the filesystem
+    #   resume          {argv dir}: the command that resumes session id in a
+    #                   terminal, fork 1 as a new session branched from it, and
+    #                   the directory it must run in, "" when it runs anywhere;
+    #                   cwd is the directory the session is filed under
+    #   oneshot         {argv dir}: the command that sends prompt as one
+    #                   headless turn of session id, with the tool access mode
+    #                   grants (readonly, edits, edits-git or full)
+    #   classify        the argv that answers prompt headlessly; lib/labels.tcl
+    #                   reads the reply off its stdout as Claude Code's
+    #                   stream-json
+    #   rename_plan     the plan that sets the session's custom title to
+    #                   custom ("" clears it) and the name it shows to name
+    #   move_plan       the plan that refiles the session at path, its
+    #                   subagents with it, under the existing directory dir
+    #   running         the sessions its registry says are running, each
+    #                   {id pid start cwd path}: start is the process start
+    #                   time as recorded, which ui/live.tcl checks against the
+    #                   process table, and path is where the session writes
+    #   bookmark        1: a session file is never replaced, so its
+    #                   owner-execute bit can hold a bookmark
+    # A plan is a list of steps that lib/path.tcl's apply_plan carries out:
+    # {append path text}, {mkdir dir}, {rename from to}.
     variable Interface {
         label          {{}     1 {}}
         root           {{}     1 {}}
@@ -42,6 +64,13 @@ namespace eval ::questlog::harness {
         folder_of      {{path} 1 {}}
         folder_for_dir {{dir}  0 {}}
         encode_segment {{name} 0 {}}
+        resume         {{id cwd fork}        0 {}}
+        oneshot        {{id cwd prompt mode} 0 {}}
+        classify       {{prompt}             0 {}}
+        rename_plan    {{path custom name}   0 {}}
+        move_plan      {{path dir}           0 {}}
+        running        {{}                   0 {}}
+        bookmark       {{}                   0 0}
     }
     # A second source (a CLI worker sources the launcher, then the prelude)
     # keeps what the first admitted.

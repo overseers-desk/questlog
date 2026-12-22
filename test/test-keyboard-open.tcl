@@ -50,7 +50,7 @@ for {set i 1} {$i <= 2} {incr i} {
 lassign $P s01 s02
 
 set ::opened ""
-proc openf {path lineno} { set ::opened [list $path $lineno] }
+proc openf {harness path lineno} { set ::opened [list $path $lineno] }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
@@ -106,7 +106,7 @@ $SL selection_set $s02
 clipboard clear
 clipboard append "sentinel"
 $SL copy_selected_resume
-set want [::questlog::ui::terminal::resume_command $SAND [file rootname [file tail $s02]]]
+set want [::questlog::ui::terminal::resume_command claude [file rootname [file tail $s02]] $SAND]
 check "copy_selected_resume puts the resume command on the clipboard" \
     [clipboard get] $want
 

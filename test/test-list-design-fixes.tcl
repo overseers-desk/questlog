@@ -87,7 +87,7 @@ proc resolvef {harness f}    { return "/tmp/proj" }
 proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set ::opened "(never)"
-proc record_open {path {lineno ""} args} { set ::opened [list $path $lineno] }
+proc record_open {harness path {lineno ""} args} { set ::opened [list $path $lineno] }
 
 set SL [::questlog::ui::SessionList new .s resolvef record_open noop noop noop noop \
             noop scanpath noop subagentsf noop noop noop]

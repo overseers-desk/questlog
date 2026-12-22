@@ -180,7 +180,7 @@ check "an idle tick redraws no headers" $::headers 0
 $SL reconcile_running [dict create]
 check "a second identical tick redraws no headers" $::headers 0
 set u [file rootname [file tail [lindex $PATHS 0]]]
-$SL reconcile_running [dict create $u [lindex $PATHS 0]]
+$SL reconcile_running [dict create $u [dict create path [lindex $PATHS 0] harness claude]]
 check "one session entering redraws exactly one header" $::headers 1
 
 # ---- rebuild_restore tolerates a missing/vanished anchor -----------------

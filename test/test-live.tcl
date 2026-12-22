@@ -39,7 +39,7 @@ check alive_match    1 [::questlog::ui::live::proc_alive_matching $me $mystart]
 check alive_mismatch 0 [::questlog::ui::live::proc_alive_matching $me 0]
 check dead_pid       0 [::questlog::ui::live::proc_alive_matching $deadpid $mystart]
 
-# ---- running_uuids over a synthetic registry -----------------------
+# ---- running_sessions over a synthetic registry -----------------------
 set LIVEHOME /tmp/questlog-test-live-home-[pid]
 set ::env(HOME) $LIVEHOME
 unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
@@ -61,13 +61,13 @@ write_rec alive.json $me      alive-uuid /home/test/code/foo $mystart
 write_rec dead.json  $deadpid dead-uuid  /home/test/code/bar 12345
 write_rec reuse.json $me      reuse-uuid /home/test/code/baz 0   ;# pid alive, wrong start
 
-set running [::questlog::ui::live::running_uuids]
+set running [::questlog::ui::live::running_sessions]
 check alive_present 1 [dict exists $running alive-uuid]
 check dead_absent   0 [dict exists $running dead-uuid]
 check reuse_absent  0 [dict exists $running reuse-uuid]
 check alive_path \
     $LIVEHOME/.claude/projects/-home-test-code-foo/alive-uuid.jsonl \
-    [dict get $running alive-uuid]
+    [dict get $running alive-uuid path]
 
 # ---- a session under another ~/.claude* profile --------------------
 # It counts as running, and its path is under the current profile's projects
@@ -75,17 +75,17 @@ check alive_path \
 set sdir $LIVEHOME/.claude-other/sessions
 ::questlog::path::_real_file mkdir $sdir
 write_rec other.json $me other-uuid /srv/code/qux $mystart
-set running [::questlog::ui::live::running_uuids]
+set running [::questlog::ui::live::running_sessions]
 check other_profile_present 1 [dict exists $running other-uuid]
 check other_profile_path \
     $LIVEHOME/.claude/projects/-srv-code-qux/other-uuid.jsonl \
-    [dict get $running other-uuid]
+    [dict get $running other-uuid path]
 check home_profile_still_present 1 [dict exists $running alive-uuid]
 
 # A profile whose registry is a symlink to another's yields each uuid once.
 ::questlog::path::_real_file mkdir $LIVEHOME/.claude-shared
 ::questlog::path::_real_file link $LIVEHOME/.claude-shared/sessions $LIVEHOME/.claude/sessions
-check shared_registry_once 2 [dict size [::questlog::ui::live::running_uuids]]
+check shared_registry_once 2 [dict size [::questlog::ui::live::running_sessions]]
 
 ::questlog::path::_real_file delete -force $LIVEHOME
 

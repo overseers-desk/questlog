@@ -59,7 +59,7 @@ proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 # The open callback is the round trip's witness: it records exactly the path
 # the fired binding delivered.
 set ::opened "(never)"
-proc record_open {path args} { set ::opened $path }
+proc record_open {harness path args} { set ::opened $path }
 
 set SL [::questlog::ui::SessionList new .s resolvef record_open noop noop noop noop \
             noop scanpath noop subagentsf noop noop noop]
