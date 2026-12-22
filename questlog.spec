@@ -64,6 +64,8 @@ install -D -m 0644 assets/questlog-512.png \
 - Rates: Claude Opus 5.6 and Claude Sonnet 5.6 are priced (released 2026-12-21; $4/$20 and $2/$10 per MTok, cache reads at $0.20 and $0.10); a session on either had shown a blank cost, or a false low where other models shared it
 - Cost: a request that ran more than one model is priced step by step, each step at the rates of the model that ran it (tallyman 2.1); an advisor's calls, and an attempt one model refused partway before another answered, had been left out of every cost, so past sessions that have them now cost more
 - Cost: the context percentage reads the last prompt sent; after an advisor's call it had added two prompts together and read too high
+- Totals: a project folder that is a symlink to another is counted once; its sessions had been listed twice, and their cost added twice to every total
+- CLI: a headless query no longer fails with "not known in dictionary" when a subagent starts while it is pricing
 - Sessions list: the cost of an unchanged transcript is kept, so changing a bound and changing it back prices without reading it again, and results that arrive together no longer freeze the window (#92)
 - Sessions list: the session menu copies a command that resumes the session as a fork, beside the resume command
 - Session viewer: a session that grows or rewinds while it is open leaves the index band as it was: the tab, each list's scroll and selected row, the current match, and a closed band closed
