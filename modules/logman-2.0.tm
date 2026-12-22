@@ -29,9 +29,9 @@ namespace eval ::logman {
 # content opens with a tool_result block is a tool result, not a typed prompt
 # (the Anthropic API rides tool_result blocks in a user-role message), so it
 # reads TOOL RESULT. The one home for the label, so the viewer and the export
-# never disagree; the parsed-record twin of the tool_result carve-out in
-# harness_claude's _is_user_turn. A notice Claude Code wrote (notice) reads
-# SYSTEM.
+# never disagree; the parsed-record twin of the tool_result carve-out a
+# harness makes when it flags a line as a turn. A notice Claude Code wrote
+# (notice) reads SYSTEM.
 proc ::logman::record_role_label {rec} {
     if {[llength [notice $rec]]} { return SYSTEM }
     switch -- [dict getdef $rec type ""] {
@@ -121,7 +121,7 @@ proc ::logman::mark_commands {recs} {
 
 # 1 iff a parsed record is a tool_result carrier: type:user with block-array
 # content whose first block type is tool_result. The parsed-dict counterpart of
-# the regex in harness_claude's _is_user_turn; reuses is_string_content to
+# a harness's line-level turn test; reuses is_string_content to
 # tell an array from a plain string, the same discrimination extract_blocks
 # makes.
 proc ::logman::is_tool_result_record {rec} {
@@ -143,12 +143,13 @@ proc ::logman::is_hidden_record {rec} {
 
 # 1 iff a parsed record starts a turn in the double-ESC-rollback sense: one
 # genuine typed prompt and everything until the next one. The turn predicate
-# for the viewer's turn model, the parsed-record twin of harness_claude's
-# _is_user_turn. It reads lower than _is_user_turn on purpose. _is_user_turn is
-# a line regex the scanner and cost pass run over every line to count nturns
-# and hold the min-turns floor, so it counts every role:user prompt shape - a
-# queued or sdk prompt among them. This one folds the viewer's turns to what the rollback list shows,
-# so a queued/sdk/system prompt injected into a running turn stays inside it and
+# for the viewer's turn model, the parsed-record twin of the turn flag a
+# harness's row_line returns. It reads lower than that flag on purpose. The
+# flag comes of a line test the scanner and cost pass run over every line to
+# count nturns and hold the min-turns floor, so it counts every role:user
+# prompt shape - a
+# queued or sdk prompt among them. This one folds the viewer's turns to what
+# the rollback list shows, so a queued/sdk/system prompt injected into a running turn stays inside it and
 # does not open one: the Turns tab can read a smaller count than the list row's
 # Turns column, by design. When the harness stamps promptSource that field is
 # the authority; origin is not consulted, because claude >=2.1.177 writes
@@ -1203,6 +1204,7 @@ proc ::logman::context_window {harness path hitline before after {dialogue 0} {r
     set out [list]
     lappend out {*}$pre
     if {$anchor ne ""} { lappend out $anchor }
+    # A line's records arrive together, so the read can pass `after`.
     lappend out {*}[lrange $post 0 [expr {$after - 1}]]
     return $out
 }

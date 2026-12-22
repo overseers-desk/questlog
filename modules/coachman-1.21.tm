@@ -33,10 +33,10 @@ package provide coachman 1.21
 # prices the running session (the parent plus its subagents) from the
 # transcripts Claude Code keeps in its store, found and read through the
 # harness_claude module, using the tallyman module and the
-# anthropic-rates.tcl table beside this file. All three are
-# dependencies of the default only: a host that overrides
-# session_cost_usd needs neither, and a zero cap needs no meter. With a
-# cap armed and either missing, call and resume refuse to run: an
+# anthropic-rates.tcl table beside this file. Each is a
+# dependency of the default only: a host that overrides
+# session_cost_usd needs none of them, and a zero cap needs no meter. With a
+# cap armed and any missing, call and resume refuse to run: an
 # unmetered cap is a promise the harness cannot keep, and refusing
 # loudly beats running unbounded behind a warning.
 #

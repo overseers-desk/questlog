@@ -373,8 +373,8 @@ $s3 destroy
 # The scanner's nturns (which the min-turns floor reads) and the cost pass's
 # turns (which the Turns column shows) must agree. A session of N typed prompts
 # plus a slash-command echo (a harness user record the user never typed) and a
-# tool_result user record (array content): is_user_turn counts only the N real
-# prompts, so the floor and the column land on the same number.
+# tool_result user record (array content): the harness's turn flag counts only
+# the N real prompts, so the floor and the column land on the same number.
 ::questlog::match::set_caps [dict create \
     content_cap     [::questlog::config::get content_cap] \
     snippet_lead    [::questlog::config::get snippet_lead] \

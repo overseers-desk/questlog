@@ -4,7 +4,7 @@ package require Tk
 # ::questlog::ui::LabelsWindow - the bookmarked sessions with what each waits
 # on. Rows show the stored label at once; a stale or missing one is handed to
 # labels::run and its row updates when the record comes back. Not modal: the
-# main window stays usable while the classifier works.
+# main window stays usable while the model works.
 
 oo::class create ::questlog::ui::LabelsWindow {
     variable Top Tv Detail Rows Actions Menu

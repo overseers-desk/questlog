@@ -38,8 +38,12 @@ namespace eval ::questlog::harness {
     #                   store whose folder names cannot be decoded, only
     #                   matched against an encoded walk of the filesystem
     #   open            {chan state}: the session at path as one channel of
-    #                   lines, and the state the line entries carry through
-    #                   one read of it; a second pass opens it again
+    #                   lines, and the state the line entries (row_line,
+    #                   tail_line, cost_line, records) carry through one read
+    #                   of it; a second pass opens it again. Each takes {line
+    #                   statevar}, statevar naming the caller's variable that
+    #                   holds the state, and the text it returns is plain, not
+    #                   JSON-escaped.
     #   row_line        what the line adds to the session's row: a dict with
     #                   any of origin (cli or sdk, from the opening line), cwd,
     #                   ts (the first timestamp that counts), assistant 1,
@@ -58,9 +62,6 @@ namespace eval ::questlog::harness {
     #   records         the line as a list of records in logman's model
     #   line_asks       the permission asks the line records, one dict per
     #                   call: {id answer by scope reason detail}
-    # row_line, tail_line, cost_line and records take {line statevar},
-    # statevar naming the caller's variable that holds open's state; the text
-    # they return is plain, not JSON-escaped.
     #   resume          {argv dir}: the command that resumes session id in a
     #                   terminal, fork 1 as a new session branched from it, and
     #                   the directory it must run in, "" when it runs anywhere;

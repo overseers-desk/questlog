@@ -1,7 +1,7 @@
 #!/usr/bin/env tclsh9.0
 # Unit tests for ::logman::context_window - the grep-style before/after
 # reader (-A/-B/-C) that pulls the reading-view turns around a search hit. It is
-# built from the same parse_line/record_role_label/extract_text primitives as the
+# built from the same records/record_role_label/extract_text primitives as the
 # whole-session markdown export, so these also guard that a windowed turn reads
 # the way `questlog show` renders it. Headless, no Tk. Run:
 #   tclsh9.0 test/test-context-window.tcl

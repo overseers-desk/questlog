@@ -37,7 +37,7 @@ proc check {name expected actual} {
 
 # transcript_step takes a PARSED record, the epoch of the previous content
 # record (0 for none), and the idle-gap threshold in minutes; it returns
-# {events new_last_ts}. Feed it literal JSON through parse_line.
+# {events new_last_ts}. Feed it literal JSON through harness_claude's _parse_line.
 proc step {json last_ts idle} {
     return [::logman::transcript_step \
         [::harness::claude::_parse_line $json] $last_ts $idle]

@@ -7,7 +7,7 @@ A *derived fact* below is a value computed from a transcript's content, such as 
 ## What pull request #94 does
 
 1. Decodes JSON with tcllib's C parser where `tcllib-critcl` is installed.
-2. Prices a transcript from a line stream, so no transcript is held whole (tallyman 2.0 reads a channel).
+2. Prices a transcript from a line stream, so no transcript is held whole (tallyman reads a channel).
 3. Adds Karlton, a cache of the cost facts derived from each transcript, and stops pricing a transcript again when only the search, the time bound or the folder bound has changed.
 4. Lets the session viewer release its decoded records once the Tools list has taken what it reads.
 5. Has the session list take cost results in batches, settling each session once per batch.

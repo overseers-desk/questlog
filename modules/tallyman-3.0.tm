@@ -7,7 +7,7 @@ package provide tallyman 3.0
 # A session transcript is a stream of lines, and what each line adds to the
 # cost facts is its harness's to say: tallyman asks the harness's cost_line of
 # every line (a harness is the agent CLI that wrote the session, a namespace
-# ::harness::<name>; see a harness module's header for the entry). From those
+# ::harness::<name>; harness_claude's header states what cost_line returns). From those
 # answers it folds the requests, deduping the several records that report one
 # request by taking the max usage across them, prices each request against a
 # time-versioned rate table, and sums per model. It also splits the wall clock
@@ -404,8 +404,9 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
 # own timestamp - the accounting unit for a windowed spend query. A separate
 # pass from parse_chan (which sums the whole transcript), over the same
 # harness's cost_line: here a request is the atomic unit of spend, anchored by
-# the earliest timestamp of its records, counted in full (max usage across all its records, regardless of each
-# record's own ts) iff that anchor falls in the window. So a streamed request
+# the earliest timestamp of its records, counted in full (max usage across all
+# its records, regardless of each record's own ts) iff that anchor falls in the
+# window. So a streamed request
 # whose final, largest-usage record lands just past hi is still counted once,
 # whole, in the window of its anchor. lo is the floor (a record at exactly lo is
 # out); hi is the inclusive ceiling, or "" for no upper edge. Returns the

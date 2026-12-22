@@ -309,7 +309,7 @@ check count_first_prompt_counts 1 [count_turns [list $U1]]
 # ---- record_role_label: the speaker heading for viewer and export ----------
 # A typed prompt (string or block-array) is USER; a tool_result record - also
 # role:user - is TOOL RESULT, not USER; assistant is ASSISTANT; anything else
-# is SYSTEM. Takes a parsed record, so route each line through parse_line.
+# is SYSTEM. Takes a parsed record, so route each line through _parse_line.
 check label_string "USER" [::logman::record_role_label \
     [::harness::claude::_parse_line \
     {{"type":"user","message":{"role":"user","content":"do the thing"}}}]]
@@ -331,7 +331,7 @@ check label_system "SYSTEM" [::logman::record_role_label \
 # ---- record_model: the model id an assistant record chips with -------------
 # An assistant record returns its message.model; a <synthetic> filler, a
 # sidechain (subagent) record and any non-assistant record return "", so none
-# of them chips in the viewer. Takes a parsed record, so route through parse_line.
+# of them chips in the viewer. Takes a parsed record, so route through _parse_line.
 check model_assistant "claude-opus-4-8" [::logman::record_model \
     [::harness::claude::_parse_line \
     {{"type":"assistant","message":{"role":"assistant","model":"claude-opus-4-8","content":[{"type":"text","text":"hi"}]}}}]]

@@ -67,7 +67,7 @@ proc ::questlog::labels::stale {rec path} {
         || [dict getdef $rec src_size ""] != [file size $path]}]
 }
 
-# The fields read off the transcript without the classifier: title (the last
+# The fields read off the transcript without asking the model: title (the last
 # name given the session), ctx_pct of the last request, and the size and mtime
 # the label is valid for.
 proc ::questlog::labels::computed {harness path} {

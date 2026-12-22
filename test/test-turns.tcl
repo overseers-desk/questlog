@@ -26,7 +26,7 @@ proc check {name expected actual} {
     }
 }
 
-# is_turn_start takes a PARSED record; feed it literal JSON through parse_line.
+# is_turn_start takes a PARSED record; feed it literal JSON through harness_claude's _parse_line.
 proc ts {json} {
     return [::logman::is_turn_start [::harness::claude::_parse_line $json]]
 }

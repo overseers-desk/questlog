@@ -349,7 +349,8 @@ proc linesman::rule {record args} {
 # and $inputfield, a dict of that input field's values to counts across
 # the tool's calls, the shape a did-it-invoke-the-skill audit reads
 # (tool Skill, field skill). Raises with -errorcode
-# {LINESMAN NO_TRANSCRIPT} when no transcript for $sid exists. Counts are returned even when the record has gaps; a caller
+# {LINESMAN NO_TRANSCRIPT} when no transcript for $sid exists. Counts are
+# returned even when the record has gaps; a caller
 # that needs the completeness verdict sweeps and rules instead.
 proc linesman::tool_counts {sid {toolname ""} {inputfield ""}} {
     set counts [dict create]
