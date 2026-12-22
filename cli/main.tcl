@@ -129,9 +129,10 @@ proc ::questlog::cli::main::local_day {ts} {
 # and cost but no time: it runs inside the tool call of its parent that
 # started it, so the parent's duration_secs already covers that clock, and its
 # own transcript holds no human turn to time (the rule the session list's
-# recompute_parent_totals keeps for a row). The cost sentinel (-1.0, no rate matched) adds nothing to
-# cost. The one contribution is built as an accumulator of its own and merged,
-# so widening a span is written once, in totals_merge.
+# recompute_parent_totals keeps for a row). The cost sentinel (-1.0, no rate
+# matched) adds nothing to cost. The one contribution is built as an
+# accumulator of its own and merged, so widening a span is written once, in
+# totals_merge.
 proc ::questlog::cli::main::totals_add {tot ci kind {ts ""}} {
     set one [totals_zero]
     dict incr one $kind

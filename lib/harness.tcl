@@ -76,7 +76,7 @@ namespace eval ::questlog::harness {
     #   records         the line as a list of records in the form logman's
     #                   header states
     #   tools           the names of the tools its records name, as they are
-    #                   spelt there, the most sought first; a record may name a
+    #                   spelt there, in the order a picker shows them; a record may name a
     #                   tool outside it, such as one a plugin or server adds
     #   cli_version     the version of the agent CLI that wrote the session
     #                   file opening with line, "" where the line names none
