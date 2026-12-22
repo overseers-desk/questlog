@@ -1,10 +1,10 @@
 # questlog
 
-In a role-playing game, the quest log is the screen you open when you cannot remember what you were doing: every quest listed with its objective, its cost, and a way to pick it back up. questlog is that screen for your Claude Code sessions.
+In a role-playing game, the quest log is the screen you open when you cannot remember what you were doing: every quest listed with its objective, its cost, and a way to pick it back up. questlog is that screen for your sessions with a coding agent: Claude Code sessions and OpenAI Codex threads.
 
-A native GUI for finding, reading, and resuming past Claude Code sessions stored under `~/.claude/projects/`, on Linux and macOS. It offers a session list grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session in its original working directory.
+A native GUI for finding, reading, and resuming past sessions, on Linux and macOS: Claude Code's, stored under `~/.claude/projects/`, and Codex's, stored under `~/.codex/sessions/`. It offers one session list across the agents, grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session in its original working directory, with `claude` or `codex` as the session requires.
 
-questlog reads `~/.claude/projects` on this machine; nothing leaves it.
+questlog reads `~/.claude/projects` and `~/.codex/sessions` on this machine; nothing leaves it.
 
 ![The main window: sessions grouped by project with size and cost, the search and restrict filters, and the docked conversation viewer](assets/screenshot.png)
 
@@ -23,9 +23,29 @@ The tool exists for the moments you go back to a session after it is finished, a
 
 ## Scope
 
-A single-user desktop tool that reads the local JSONL Claude Code already writes, and nothing more. It runs natively on Linux and macOS, with no Electron and no embedded web view, which on Linux is the gap the official Desktop app leaves. It reads files on the local machine only, and Claude Code sessions only, not other agents.
+A single-user desktop tool that reads the session files Claude Code and Codex already write on the local machine, and nothing more. Claude Code's are found under `$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects` when that is unset; Codex's under `$CODEX_HOME/sessions`, or `~/.codex/sessions`. A Codex thread is filed under the directory it recorded, beside the Claude Code sessions run there, and is searched, read, exported, priced, resumed and forked as they are. When more than one agent's store exists, an Agent column and an agent filter tell their sessions apart. Sessions of any other agent are not read.
+
+It runs natively on Linux and macOS, with no Electron and no embedded web view, which on Linux is the gap the official Desktop app leaves.
 
 Deliberately out of scope, because separate tools already serve them: exposing session history to the running agent over MCP, orchestrating parallel sessions, and unifying history across devices or across the CLI, Desktop, and web clients. questlog is a way back into a finished session, not an orchestrator.
+
+### Limits
+
+Some things questlog does for a Claude Code session it does not do for a Codex thread. Each is either something Codex has no counterpart for, or something that would mean writing into Codex's own store, which questlog only reads. Where one has a menu entry, the entry is greyed on a Codex row.
+
+- **Bookmarks.** A bookmark is the execute bit on the session's file. Codex replaces a thread's file when it compresses it and starts a new one on a rewind, so the bit would be lost without notice.
+- **Rename and move.** Codex keeps a thread's name in an index of its own and files a thread by date, not by directory. questlog shows the name and changes neither.
+- **Running markers and the Running filter.** Codex keeps no record of which threads are running.
+- **Labels, and the viewer's prompt bar** that sends a session one more prompt.
+- **`--asked`**, which keeps the tool calls an agent stopped to ask about, finds none in a Codex thread.
+
+Other limits:
+
+- A Codex thread that is being written in a terminal shows stale in the list: its row is as the last scan found it, and catches up at the next scan, at the latest the next launch. A running Claude Code session's row is kept current.
+- Archived Codex threads are not listed. questlog reads Codex's `sessions` directory, and an archived thread is no longer in it.
+- A Codex thread that was rewound is kept in several files. While one is open in the viewer and still growing, questlog reads all of them again each time it grows, so a long one is slower to follow.
+- A rewound Codex thread costs more here than Codex's own running total says, by the part the rewind abandoned. questlog counts every request that was made.
+- On a command-line run, `--subtree` given a directory's real path does not find sessions that were run from a symbolic link's spelling of it. Give the path as it was spelled when the sessions ran.
 
 ## Window layout
 
@@ -79,8 +99,14 @@ There is one command line. Write a query with it and `questlog` opens the GUI on
 
 `modules/` holds the Tcl modules whose home is this repository, reusable outside it by copying the `.tm` file (plus its companions) onto a `::tcl::tm::path`:
 
-- **coachman** drives one harnessed `claude -p` CLI session for unattended, validated agent runs: stream-json invocation, usage-limit-window recovery, session resume for fix loops, stall and cost-cap watchdogs, and a per-stage cost ledger. It needs `deadman` (from the teatotal shelf) on the module path; `harness_claude`, `tallyman`, `logman` and `anthropic-rates.tcl` alongside give its cost cap a live meter.
-- **tallyman** turns Claude Code JSONL transcript lines into per-model token tallies and prices them against a rates table. Filesystem-free: the caller does all I/O.
+- **harness_claude** and **harness_codex** hold what is known of Claude Code's and Codex's sessions, for any program that reads them: where the store is, how a session file is named and filed, what a line of it means, and the commands that resume a session. Each proc answers one question, holds no state and writes nothing. The modules below that read a transcript take one of these as the reader of its lines.
+- **logman** is the record model of a session transcript and what it means: turn starts and the turns a rewind abandoned, replies, notices, speaker labels, text, tool uses and dividers. It reads no line itself; a `harness_*` module turns a transcript's lines into logman's records.
+- **tallyman** prices a session's token usage. It asks a `harness_*` module what each transcript line adds, folds the requests, prices each against a time-versioned rate table, and sums per model; it also splits the wall clock into machine and human time and counts the turns the conversation kept. It opens no file and names no vendor's model: the caller hands in the open transcript, the rate table as a dict and the model table as a list.
+- **anthropic-rates.tcl** is Claude model token rates as a tallyman rates dict.
+- **showman** is a session transcript as a foldable, searchable Tk view, with a live turn that grows as text streams in: the base class of questlog's viewer. It is display only, and needs `logman` here and `streamdoc` and `tkdown` from `vendor/`.
+- **coachman** drives one `claude -p` CLI session for unattended, validated agent runs: stream-json invocation, usage-limit-window recovery, session resume for fix loops, stall and cost-cap watchdogs, and a per-stage cost ledger. It needs `deadman` (from the teatotal shelf) on the module path; `harness_claude`, `tallyman`, `logman` and `anthropic-rates.tcl` alongside give its cost cap a live meter.
+- **helmsman** is coachman's interactive counterpart: it runs one live `claude` session with streamed replies, typed follow-up turns and the permission and question prompts the model raises, and reports each as an event to one callback for a GUI to draw. It needs `coachman`.
+- **linesman** rules on assertions of fact about one finished Claude Code session from its transcripts: that it called a tool, wrote a path or spawned a subagent, at least once, at most N times, or never. It answers yes, no or not provable, with the evidence it found. It needs `harness_claude`.
 
 Each module documents itself in its header comment; the `test/test-coachman-*.tcl` scripts double as usage examples.
 

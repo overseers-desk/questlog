@@ -1,7 +1,7 @@
 Name:           questlog
 Version:        1.3.5
 Release:        1%{?dist}
-Summary:        GUI for finding, reading, and reopening past Claude Code sessions
+Summary:        GUI for finding, reading, and reopening past Claude Code and Codex sessions
 License:        MIT
 URL:            https://github.com/overseers-desk/questlog
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
@@ -14,12 +14,13 @@ Requires:       tcl-thread
 Requires:       hicolor-icon-theme
 
 %description
-questlog is a Tk desktop tool that browses the JSONL logs Claude Code
-writes under ~/.claude/projects/. It lists sessions grouped by project, runs
-typed searches (regex over message content, or the files a built-in
-Read/Write/Edit tool touched) that stream matches as snippets, segments long
-conversations in a docked reading view, and reopens a session in its original
-working directory.
+questlog is a Tk desktop tool that browses the session logs Claude Code
+writes under ~/.claude/projects/ and OpenAI Codex writes under
+~/.codex/sessions/. It lists their sessions together, grouped by project, runs
+typed searches (regex over message content, or the files a session read or
+changed) that stream matches as snippets, segments long conversations in a
+docked reading view, and reopens a session in its original working
+directory.
 
 %prep
 %autosetup -n %{name}-%{version}

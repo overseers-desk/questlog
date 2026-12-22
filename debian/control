@@ -18,10 +18,11 @@ Depends:
  hicolor-icon-theme,
 Recommends:
  tcllib-critcl,
-Description: GUI for finding, reading, and reopening past Claude Code sessions
- questlog is a Tk desktop tool that browses the JSONL logs Claude Code
- writes under ~/.claude/projects/. It lists sessions grouped by project, runs
- typed searches (regex over message content, or the files a built-in
- Read/Write/Edit tool touched) that stream matches as snippets, segments long
- conversations in a docked reading view, and reopens a session in its original
- working directory.
+Description: GUI for finding, reading, and reopening past Claude Code and Codex sessions
+ questlog is a Tk desktop tool that browses the session logs Claude Code
+ writes under ~/.claude/projects/ and OpenAI Codex writes under
+ ~/.codex/sessions/. It lists their sessions together, grouped by project, runs
+ typed searches (regex over message content, or the files a session read or
+ changed) that stream matches as snippets, segments long conversations in a
+ docked reading view, and reopens a session in its original working
+ directory.

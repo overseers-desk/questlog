@@ -9,6 +9,12 @@ Two kinds of artifact are published, and the difference is what the host must al
 - **A distribution package** (`.deb`, `.rpm`, the Homebrew formula) installs questlog's scripts and lets the package manager pull the Tcl 9 runtime as a dependency. Pick one where your distribution carries Tcl 9.
 - **A single-file image** carries a statically linked Tcl 9, Tk 9 and the thread extension inside the executable. Nothing is installed and nothing is required on the host beyond its window system. Pick one anywhere else, or when you want one file to drop on a machine or a USB stick, or to run without root.
 
+## Optional: zstd, for older Codex threads
+
+Codex compresses a thread's older files in place, to `rollout-*.jsonl.zst`, and questlog reads such a file through the `zstd` program. The packages do not depend on it and the single-file images do not carry it, so if you use Codex, install it from your system's package manager (the package is named `zstd` in apt, dnf and Homebrew).
+
+Without `zstd` a compressed thread is still listed, from its file's name and date, but nothing in it can be read: it shows no turns and no cost, and opens empty. Threads Codex has not compressed, and every Claude Code session, need nothing extra.
+
 ## Linux
 
 ### Debian / Ubuntu
@@ -88,4 +94,4 @@ questlog answers on the command line as well as in a window (`--json`, `--shorts
 Two things questlog does on Linux and macOS it does not do on Windows:
 
 - The Running filter is always empty. Claude Code records a live session's process id, and confirming that a process is still alive costs a console program on Windows, which would flash a console window over the app on every poll.
-- Resuming a session opens a Windows Terminal tab where Windows Terminal is installed, and a cmd window where it is not. It runs `claude`, so `claude` has to be on PATH.
+- Resuming a session opens a Windows Terminal tab where Windows Terminal is installed, and a cmd window where it is not. It runs the agent's own command, `claude` for a Claude Code session and `codex` for a Codex thread, so that command has to be on PATH.
