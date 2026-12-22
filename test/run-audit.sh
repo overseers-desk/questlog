@@ -10,9 +10,11 @@
 # runner fails the suite on a non-zero test exit OR on any INVARIANT line.
 #
 # A Tk test runs under wish9.0 on a private Xvfb on a display the server picks
-# free (never the user's :0, where its windows would land over their work). A test with no `package require Tk` is
-# a CLI test and runs under tclsh9.0: under wish it would fall off the script end
-# into the event loop and hang, since only failing CLI tests call exit.
+# free (never the user's :0, where its windows would land over their work),
+# whether it loads Tk outright or in a catch, to skip where there is no display.
+# A test with no `package require Tk` is a CLI test and runs under tclsh9.0:
+# under wish it would fall off the script end into the event loop and hang, since
+# only failing CLI tests call exit.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -30,7 +32,7 @@ export STREAMTREE_AUDIT=1
 export STREAMDOC_AUDIT=1
 fails=0
 for t in test/test-*.tcl; do
-    if grep -qE '^[[:space:]]*package require Tk' "$t"; then
+    if grep -qE '^[[:space:]]*(if \{\[catch \{)?package require Tk' "$t"; then
         err=$(DISPLAY=:$display timeout 90 wish9.0 "$t" 2>&1 >/dev/null); code=$?
     else
         err=$(timeout 90 tclsh9.0 "$t" 2>&1 >/dev/null); code=$?
