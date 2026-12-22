@@ -108,10 +108,10 @@ proc ::questlog::labels::extract {harness path} {
         last_reply [string range [::logman::last_assistant_text $harness $path] end-5999 end]]
 }
 
-proc ::questlog::labels::prompt {tail} {
+proc ::questlog::labels::prompt {harness tail} {
     set recent ""
     foreach p [dict get $tail recent] { append recent "---\n$p\n" }
-    return "Below is the start and end of a paused Claude Code session. Say what it waits on.
+    return "Below is the start and end of a paused [::harness::${harness}::label] session. Say what it waits on.
 
 Reply with one JSON object and nothing else, with exactly these keys:
 - \"state\": one of
@@ -161,7 +161,7 @@ proc ::questlog::labels::_pump {} {
 # The command ask returns is resolved on PATH at exec time, which is where the
 # suite puts a fake one.
 proc ::questlog::labels::_start {harness path uuid done_cb} {
-    set argv [::harness::${harness}::ask [prompt [extract $harness $path]]]
+    set argv [::harness::${harness}::ask [prompt $harness [extract $harness $path]]]
     set fh [open |[list {*}$argv << ""] r]
     chan configure $fh -blocking 0 -encoding utf-8
     set buf [namespace current]::_buf($fh)
