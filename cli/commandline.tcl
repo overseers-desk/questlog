@@ -245,7 +245,9 @@ $::questlog::cli::commandline::CL option --until -fold {set until $value} -secti
 $::questlog::cli::commandline::CL option --subtree -fold {set subtree [::questlog::path::canon_dir $value]; set subtree_typed [file normalize [file tildeexpand $value]]} -section bound -arg dir \
     -check {::questlog::cli::commandline::check_subtree $value} \
     -help {{Only sessions in the subtree of <dir>: the directory}
-           {itself and everything below it (~ is expanded).}}
+           {itself and everything below it (~ is expanded). A session}
+           {run through a symbolic link is found by the link's spelling}
+           {of the directory, not by the path the link resolves to.}}
 
 $::questlog::cli::commandline::CL option --accrued-cost -fold {set accrued 1} -section bound \
     -modes {json markdown shortstat} \

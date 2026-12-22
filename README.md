@@ -1,6 +1,6 @@
 # questlog
 
-In a role-playing game, the quest log is the screen you open when you cannot remember what you were doing: every quest listed with its objective, its cost, and a way to pick it back up. questlog is that screen for your sessions with a coding agent: Claude Code sessions and OpenAI Codex threads.
+In a role-playing game, the quest log is the screen you open when you cannot remember what you were doing: every quest listed with its objective, its cost, and a way to pick it back up. questlog is that screen for your sessions with a coding agent: Claude Code sessions and the threads of OpenAI's Codex CLI.
 
 A native GUI for finding, reading, and resuming past sessions, on Linux, macOS and Windows: Claude Code's, stored under `~/.claude/projects/`, and Codex's, stored under `~/.codex/sessions/`. It offers one session list across the agents, grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session in its original working directory, with `claude` or `codex` as the session requires.
 
@@ -31,21 +31,19 @@ Deliberately out of scope, because separate tools already serve them: exposing s
 
 ### Limits
 
-Some things questlog does for a Claude Code session it does not do for a Codex thread. Each is either something Codex has no counterpart for, or something that would mean writing into Codex's own store, which questlog only reads. Where one has a menu entry, the entry is greyed on a Codex row.
+Some things questlog does for a Claude Code session it does not do for a Codex thread. Each is either something Codex has no counterpart for, or something that would mean writing into Codex's own store, which questlog only reads. Where one has a menu entry, the entry is greyed in a Codex thread's right-click menu.
 
 - **Bookmarks.** A bookmark is the execute bit on the session's file. Codex replaces a thread's file when it compresses it and starts a new one on a rewind, so the bit would be lost without notice.
 - **Rename and move.** Codex keeps a thread's name in an index of its own and files a thread by date, not by directory. questlog shows the name and changes neither.
 - **Running markers and the Running filter.** Codex keeps no record of which threads are running.
-- **Labels, and the viewer's prompt bar** that sends a session one more prompt.
+- **Task labels on bookmarked sessions, and the viewer's prompt bar** that sends a session one more prompt.
 - **`--asked`**, which keeps the tool calls an agent stopped to ask about, finds none in a Codex thread.
 
 Other limits:
 
 - A Codex thread that is being written in a terminal shows stale in the list: its row is as the last scan found it, and catches up at the next scan, at the latest the next launch. A running Claude Code session's row is kept current.
 - Archived Codex threads are not listed. questlog reads Codex's `sessions` directory, and an archived thread is no longer in it.
-- A Codex thread that was rewound is kept in several files. While one is open in the viewer and still growing, questlog reads all of them again each time it grows, so a long one is slower to follow.
 - A rewound Codex thread costs more here than Codex's own running total says, by the part the rewind abandoned. questlog counts every request that was made.
-- On a command-line run, `--subtree` given a directory's real path does not find sessions that were run from a symbolic link's spelling of it. Give the path as it was spelled when the sessions ran.
 
 ## Window layout
 
@@ -65,7 +63,7 @@ Right-clicking a session offers "Open in viewer", "Copy resume command", "Copy f
 
 **Read what is needed at the moment it is needed.** The toolbar's default seven-day window covers a few thousand files. Reading each one with a line-streaming regex, stopping at the second user record, takes under a second in serial. The full corpus of ten thousand files takes two seconds. There is no work budget here that demands amortisation across launches.
 
-**Memoise within a process, not across launches.** Once a file's row has been computed in this run it is reused for subsequent toolbar window changes. Shrinking the window filters in memory; growing it scans only the new files. The accumulated state lives for the lifetime of the GUI process and is discarded on quit. A user resuming a session in another terminal sees the change on the next launch, not via a watcher or a sync protocol. This covers the session model. What questlog keeps across launches lives under `$XDG_STATE_HOME/questlog`: a flag recording that the welcome banner was dismissed, the task labels made for bookmarked sessions, and the watchdog's log.
+**Memoise within a process, not across launches.** Once a file's row has been computed in this run it is reused for subsequent toolbar window changes. Shrinking the window filters in memory; growing it scans only the new files. The accumulated state lives for the lifetime of the GUI process and is discarded on quit. A user resuming a session in another terminal sees the change on the next launch, not via a watcher or a sync protocol. This covers the session model. What questlog keeps across launches lives under `$XDG_STATE_HOME/questlog`: a flag recording that the welcome banner was dismissed, the task labels made for bookmarked sessions, and a log of stalls and memory aborts.
 
 ## Installing
 
@@ -101,7 +99,7 @@ There is one command line. Write a query with it and `questlog` opens the GUI on
 
 - **harness_claude** and **harness_codex** hold what is known of Claude Code's and Codex's sessions, for any program that reads them: where the store is, how a session file is named and filed, what a line of it means, and the commands that resume a session. Each proc answers one question, holds no state and writes nothing. The modules below that read a transcript take one of these as the reader of its lines.
 - **logman** is the record model of a session transcript and what it means: turn starts and the turns a rewind abandoned, replies, notices, speaker labels, text, tool uses and dividers. It reads no line itself; a `harness_*` module turns a transcript's lines into logman's records.
-- **tallyman** prices a session's token usage. It asks a `harness_*` module what each transcript line adds, folds the requests, prices each against a time-versioned rate table, and sums per model; it also splits the wall clock into machine and human time and counts the turns the conversation kept. It opens no file and names no vendor's model: the caller hands in the open transcript, the rate table as a dict and the model table as a list.
+- **tallyman** prices a session's token usage per model against a time-versioned rate table, and splits the wall clock into machine and human time. It asks a `harness_*` module what each transcript line adds, opens no file and names no vendor's model: the caller hands in the open transcript, the rate table as a dict and the model table as a list.
 - **anthropic-rates.tcl** is Claude model token rates as a tallyman rates dict.
 - **showman** is a session transcript as a foldable, searchable Tk view, with a live turn that grows as text streams in: the base class of questlog's viewer. It is display only, and needs `logman` here and `streamdoc` and `tkdown` from `vendor/`.
 - **coachman** drives one `claude -p` CLI session for unattended, validated agent runs: stream-json invocation, usage-limit-window recovery, session resume for fix loops, stall and cost-cap watchdogs, and a per-stage cost ledger. It needs `deadman` (from the teatotal shelf) on the module path; `harness_claude`, `tallyman`, `logman` and `anthropic-rates.tcl` alongside give its cost cap a live meter.

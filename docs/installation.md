@@ -11,9 +11,9 @@ Two kinds of artifact are published, and the difference is what the host must al
 
 ## Optional: zstd, for older Codex threads
 
-Codex compresses a thread's older files in place, to `rollout-*.jsonl.zst`, and questlog reads such a file through the `zstd` program. The packages do not depend on it and the single-file images do not carry it, so if you use Codex, install it from your system's package manager (the package is named `zstd` in apt, dnf and Homebrew).
+Codex compresses a thread's older files in place, to `rollout-*.jsonl.zst`, and questlog reads such a file through the `zstd` program. The packages only suggest it, so apt and dnf do not install it by default, and the single-file images do not carry it, so if you use Codex, install it from your system's package manager (the package is named `zstd` in apt, dnf and Homebrew).
 
-Without `zstd` a compressed thread is still listed, from its file's name and date, but nothing in it can be read: it shows no turns and no cost, and opens empty. Threads Codex has not compressed, and every Claude Code session, need nothing extra.
+Without `zstd` a compressed thread is still listed, from its file's name and date, but nothing in it can be read: it shows no turns and no cost, and opens empty. Threads Codex has not compressed, and every Claude Code session, need nothing extra. On Windows questlog runs `zstd` through `sh`, so a compressed thread reads only where both are on PATH.
 
 ## Linux
 
