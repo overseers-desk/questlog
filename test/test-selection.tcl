@@ -76,12 +76,14 @@ set b02 [write_at $DIRB b02 6]
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
 proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
-proc resolvef {harness f}    { return "/tmp/proj" }
+# No folder is placed, so each is a row of its own, keyed by its store folder.
+proc resolvef {harness f}    { return "" }
 proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 proc folderboundf {f} { set ::folder_bound_seen $f }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop noop folderboundf]
+proc fk {f} { return [$::SL folder_key claude $f] }
 pack .s -fill both -expand 1
 
 set fails 0
@@ -104,12 +106,12 @@ $::Scan extend [dict create since 30d]
 after 200 [list set ::scan_done 1]
 vwait ::scan_done
 # The first root opened on arrival; the other two are opened here.
-$SL toggle_folder $FM
-$SL toggle_folder $FB
+$SL toggle_folder [fk $FM]
+$SL toggle_folder [fk $FB]
 update
 
 check "the three folders streamed in" \
-    [lmap f [list $FA $FM $FB] { llength [$SL folder_session_paths $f] }] {3 1 2}
+    [lmap f [list $FA $FM $FB] { llength [$SL folder_session_paths [fk $f]] }] {3 1 2}
 check "every row is drawn" \
     [lmap p [list $a01 $a02 $a03 $m01 $b01 $b02] { $SL sflag $p rendered }] {1 1 1 1 1 1}
 
@@ -118,17 +120,17 @@ check "every row is drawn" \
 # highlight keys by the folder's node id (fid), the session set by sid. The two
 # selections are mutually exclusive.
 $SL selection_set $a02
-$SL folder_select $FA
-check "folder_select highlights the folder" [$SL is_folder_selected $FA] 1
+$SL folder_select [fk $FA]
+check "folder_select highlights the folder" [$SL is_folder_selected [fk $FA]] 1
 check "folder_select clears the session selection" [$SL selection_count] 0
 $SL selection_set $a01
-check "a session gesture clears the folder highlight" [$SL is_folder_selected $FA] 0
+check "a session gesture clears the folder highlight" [$SL is_folder_selected [fk $FA]] 0
 check "the session selection stands after clearing the folder" [sel] [list $a01]
 
 # ---- folder-bound invokes the owner callback --------------------------
 set ::folder_bound_seen ""
-$SL folder_bound $FB
-check "folder_bound calls OnFolderBound with the folder" $::folder_bound_seen $FB
+$SL folder_bound [fk $FB]
+check "folder_bound calls OnFolderBound with the folder" $::folder_bound_seen [fk $FB]
 
 # ---- plain select --------------------------------------------------------
 $SL selection_set $a02
@@ -158,11 +160,11 @@ $SL selection_set $a03
 $SL selection_range $b01
 check "a cross-folder shift takes the drawn sessions between" [sel] [lsort [list $a03 $m01 $b01]]
 check "the headings in the run stay apart from the selection" \
-    [list [$SL is_folder_selected $FM] [$SL selection_count]] {0 3}
+    [list [$SL is_folder_selected [fk $FM]] [$SL selection_count]] {0 3}
 
 # A shut folder in the run contributes none of its sessions: nothing undrawn
 # enters a selection.
-$SL toggle_folder $FM
+$SL toggle_folder [fk $FM]
 update
 $SL selection_set $a03
 $SL selection_range $b01
@@ -178,14 +180,14 @@ check "a hidden row still on its line is left out of the run" [sel] [lsort [list
 $SL sflagset $a02 hidden 0
 
 # An anchor whose row has gone (its folder shut since) re-anchors at the click.
-$SL toggle_folder $FM
+$SL toggle_folder [fk $FM]
 update
 $SL selection_set $m01
-$SL toggle_folder $FM
+$SL toggle_folder [fk $FM]
 update
 $SL selection_range $b01
 check "an anchor with no row re-anchors at the target alone" [sel] [list $b01]
-$SL toggle_folder $FM
+$SL toggle_folder [fk $FM]
 update
 
 # ---- selection survives a move (the set is sid-keyed; the move keeps the id) --

@@ -246,8 +246,7 @@ check "a matched row's slug and preview fill the same budget as an unmatched one
 proc folder_at {folder cwd max} {
     set ns [info object namespace $::SL]
     set ${ns}::LabelMax $max
-    $::SL ensure_folder claude $folder $cwd
-    return [$::SL folder_subject [$::SL fid $folder]]
+    return [$::SL folder_subject [$::SL ensure_folder claude $folder $cwd]]
 }
 set DEEP /home/somebody/code/a-long-organisation-name/a-long-repository-name/nested/deeper
 set res [folder_at "-deep" $DEEP 200]
@@ -266,7 +265,7 @@ check "an untrimmed folder heading wires no reveal" [reveal_entry $res] ""
 # store.
 proc folder_with {folder cwd n max} {
     folder_at $folder $cwd $max
-    set fid [$::SL fid $folder]
+    set fid [$::SL ensure_folder claude $folder $cwd]
     set kids [list]
     for {set i 0} {$i < $n} {incr i} {
         lappend kids [$::SL node_new session $fid $folder/$i [dict create size 1]]

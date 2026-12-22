@@ -72,6 +72,8 @@ proc subagent_cost_cb {path} {}
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf subagent_cost_cb]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 
 chan configure stdout -buffering line
@@ -95,7 +97,7 @@ set ::scan_done 0
 $::Scan extend [dict create since all]
 after 200 [list set ::scan_done 1]
 vwait ::scan_done
-$SL toggle_folder $FOLDER
+$SL toggle_folder [fk]
 check "a rewound session's running count passes the floor at scan" \
     [list [$SL sget $REW nturns] [$SL sflag $REW hidden]] {2 0}
 foreach path [list $ONE $THREE $REW] {
@@ -110,13 +112,13 @@ check "both sessions are in the store" \
     [list [$SL has_session $ONE] [$SL has_session $THREE]] {1 1}
 check "the one-turn session is hidden" [$SL sflag $ONE hidden] 1
 check "the three-turn session shows" [$SL sflag $THREE hidden] 0
-check "visible count excludes the hidden row" [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] count] 1
+check "visible count excludes the hidden row" [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 1
 
 set whole [expr {[$SL sget $ONE cost] + [$SL sget $THREE cost]}]
 check "the store's folder sum is whole, hidden included" \
-    [dict get [$SL node_aggregate [$SL fid $FOLDER]] cost] $whole
+    [dict get [$SL node_aggregate [$SL fid [fk]]] cost] $whole
 check "the heading's sum is what it shows" \
-    [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] cost] [$SL sget $THREE cost]
+    [dict get [$SL node_aggregate [$SL fid [fk]] 1] cost] [$SL sget $THREE cost]
 check "the grand total is the whole sum, the rewound folder's hidden row included" \
     [$SL total_cost] [expr {$whole + [$SL sget $REW cost]}]
 
@@ -126,7 +128,7 @@ $SL set_turns_view 1
 update
 check "set_turns_view 1 reveals the one-turn row" [$SL sflag $ONE hidden] 0
 check "the reveal reads no file" $::scanpath_calls $before
-check "visible count recovers" [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] count] 2
+check "visible count recovers" [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 2
 
 # Raising it again hides without forgetting: the row and its cost stay.
 $SL set_turns_view 2

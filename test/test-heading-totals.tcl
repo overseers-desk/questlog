@@ -72,6 +72,8 @@ proc subagent_cost_cb {path} {}
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf subagent_cost_cb]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 
 set fails 0
@@ -89,19 +91,19 @@ proc check {name got want} {
 # The heading through the paths the render uses: the laid cells and the
 # subject's count string.
 proc cell {col} {
-    foreach pair [$::SL cell_values [$::SL fid $::FOLDER]] {
+    foreach pair [$::SL cell_values [$::SL fid [fk]]] {
         lassign $pair id v
         if {$id eq $col} { return $v }
     }
 }
 proc counts {} {
-    set subj [dict get [$::SL folder_subject [$::SL fid $::FOLDER]] subject]
+    set subj [dict get [$::SL folder_subject [$::SL fid [fk]]] subject]
     regexp {\(([^)]*)\)} $subj -> got
     return $got
 }
 proc hidden {} {
-    return [expr {[dict get [$::SL node_aggregate [$::SL fid $::FOLDER]] count] \
-                  - [dict get [$::SL node_aggregate [$::SL fid $::FOLDER] 1] count]}]
+    return [expr {[dict get [$::SL node_aggregate [$::SL fid [fk]]] count] \
+                  - [dict get [$::SL node_aggregate [$::SL fid [fk]] 1] count]}]
 }
 
 $SL apply_filter [dict create since all]
@@ -109,7 +111,7 @@ set ::scan_done 0
 $::Scan extend [dict create since all]
 after 200 [list set ::scan_done 1]
 vwait ::scan_done
-$SL toggle_folder $FOLDER
+$SL toggle_folder [fk]
 # The cost pass is what puts a model label (and a cost) on a row; run it so
 # the model filter has labels to shut off, as the app's worker would. The
 # transcripts' stamps are too close to time, so the times are set here.
@@ -145,7 +147,7 @@ check "no filter: nothing hidden" [hidden] 0
 # --- bookmarked: only B shows, and every figure on the heading says so.
 $SL attr_filter_set bookmarked 1
 update
-check "bookmarked: visible count" [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] count] 1
+check "bookmarked: visible count" [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 1
 check "bookmarked: count reads shown of total" [counts] "1 of 3"
 check "bookmarked: size, cost and time cells sum the shown rows" [cells] [want [list $Bp]]
 check "bookmarked: hidden = model count - visible" [hidden] 2
@@ -155,7 +157,7 @@ update
 # --- model: shutting off C's label hides C; A and B are what sums.
 $SL attr_filter_set model [list [::questlog::cost::model_label claude-opus-4-8]]
 update
-check "model: visible count" [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] count] 2
+check "model: visible count" [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 2
 check "model: count reads shown of total" [counts] "2 of 3"
 check "model: size, cost and time cells sum the shown rows" [cells] [want [list $Ap $Bp]]
 check "model: hidden = model count - visible" [hidden] 1
@@ -166,7 +168,7 @@ update
 $SL reconcile_running [dict create aaaa [dict create path $Ap harness claude]]
 $SL attr_filter_set running 1
 update
-check "running: visible count" [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] count] 1
+check "running: visible count" [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 1
 check "running: count reads shown of total" [counts] "1 of 3"
 check "running: size, cost and time cells sum the shown rows" [cells] [want [list $Ap]]
 check "running: hidden = model count - visible" [hidden] 2

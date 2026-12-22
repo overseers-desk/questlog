@@ -611,10 +611,11 @@ oo::class create ::questlog::Scan {
         set ceiling [::questlog::scan::ceiling_for $snapshot]
         # `subtree` is the scan's root, not an after-the-fact cut: when it is set, walk
         # only the folders whose encoded name places them at or below a subtree
-        # directory, so sessions outside the bounds are never enumerated or opened.
-        # The name test can over-include a hyphenated sibling (the encoding is
-        # lossy); row_subtree_match confirms each kept row. An empty subtree
-        # walks every folder (the show-all path).
+        # directory, or which the resolver has already placed there (a folder
+        # named for a symlinked spelling), so sessions outside the bounds are
+        # never enumerated or opened. The name test can over-include a
+        # hyphenated sibling (the encoding is lossy); row_subtree_match confirms
+        # each kept row. An empty subtree walks every folder (the show-all path).
         set subtree [dict getdef $snapshot subtree {}]
         set pairs [list]
         foreach harness [::questlog::harness::names] {
@@ -623,7 +624,8 @@ oo::class create ::questlog::Scan {
             foreach folder [glob -nocomplain -directory $root -type d -- *] {
                 if {[llength $subtree] > 0
                     && ![::questlog::scan::folder_subtree_candidate $harness \
-                             [file tail $folder] $subtree]} continue
+                             [file tail $folder] $subtree]
+                    && ![my placed_within $harness [file tail $folder] $subtree]} continue
                 foreach f [glob -nocomplain -directory $folder -- *.jsonl] {
                     # Vanished between glob and stat (transcript pruning): skip.
                     if {[catch {file mtime $f} m]} continue
@@ -651,6 +653,16 @@ oo::class create ::questlog::Scan {
             set out $keep
         }
         return $out
+    }
+
+    # 1 iff the resolver's cache places the store folder in the subtree of a
+    # directory in subtree_list. Only the cache is read: a folder no pass has
+    # resolved is judged by its name alone.
+    method placed_within {harness folder subtree_list} {
+        set key [list $harness $folder]
+        if {![dict exists $Folders $key]} { return 0 }
+        return [::questlog::scan::in_subtree_of [file normalize [dict get $Folders $key]] \
+                    $subtree_list]
     }
 
     # The subagents of one session, as child row dicts, mtime DESC. The pool

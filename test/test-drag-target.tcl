@@ -66,7 +66,11 @@ set glaze1 [write_session $GLAZE glaze-1 2]
 set ash1   [write_session $ASH   ash-1   3 0]
 set wheel1 [write_session $WHEEL wheel-1 4]
 set kiln2  [write_session $KILN  kiln-2  5]
-foreach v {KILN GLAZE ASH WHEEL} { set F_$v [::harness::claude::folder_for_dir [set $v]] }
+# Each project's store folder, and the key of its folder row, its directory.
+foreach v {KILN GLAZE ASH WHEEL} {
+    set F_$v [::harness::claude::folder_for_dir [set $v]]
+    set K_$v [file normalize [set $v]]
+}
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]
@@ -110,34 +114,34 @@ vwait ::scan_done
 update
 
 # ---- containment ----------------------------------------------------------
-check "the root's heading targets the root" [hit_at [$SL fid $F_KILN]] $F_KILN
-check "a nested folder's heading targets the nested folder" [hit_at [$SL fid $F_GLAZE]] $F_GLAZE
+check "the root's heading targets the root" [hit_at [$SL fid $K_KILN]] $K_KILN
+check "a nested folder's heading targets the nested folder" [hit_at [$SL fid $K_GLAZE]] $K_GLAZE
 check "a session row in the root's body, below the nested headings, targets the root" \
-    [hit_at [$SL sid $kiln1]] $F_KILN
-check "the gone folder's heading is a target too" [hit_at [$SL fid $F_ASH]] $F_ASH
-check "the other root's heading targets it" [hit_at [$SL fid $F_WHEEL]] $F_WHEEL
-$SL toggle_folder $F_GLAZE
+    [hit_at [$SL sid $kiln1]] $K_KILN
+check "the gone folder's heading is a target too" [hit_at [$SL fid $K_ASH]] $K_ASH
+check "the other root's heading targets it" [hit_at [$SL fid $K_WHEEL]] $K_WHEEL
+$SL toggle_folder $K_GLAZE
 update
 check "a session row in the nested folder's body targets the nested folder, not the root" \
-    [hit_at [$SL sid $glaze1]] $F_GLAZE
+    [hit_at [$SL sid $glaze1]] $K_GLAZE
 check "below the last row there is no target" \
     [$SL drag_hit [expr {[winfo rootx $TX] + 10}] [expr {[winfo rooty $TX] + [winfo height $TX] - 3}]] ""
 
 # ---- the mark --------------------------------------------------------------
-$SL drag_paint "" $F_GLAZE
-set gm [$SL node_field [$SL fid $F_GLAZE] start]
+$SL drag_paint "" $K_GLAZE
+set gm [$SL node_field [$SL fid $K_GLAZE] start]
 check "drag_paint marks the target's heading line" \
     [$TX tag ranges drop-candidate] [list [$TX index $gm] [$TX index "$gm lineend"]]
-$SL drag_paint $F_GLAZE $F_KILN
-set km [$SL node_field [$SL fid $F_KILN] start]
+$SL drag_paint $K_GLAZE $K_KILN
+set km [$SL node_field [$SL fid $K_KILN] start]
 check "moving on clears the old mark and lays the new" \
     [$TX tag ranges drop-candidate] [list [$TX index $km] [$TX index "$km lineend"]]
-$SL drag_paint $F_KILN ""
+$SL drag_paint $K_KILN ""
 check "a release clears the mark" [$TX tag ranges drop-candidate] {}
 
 # ---- the drop ----------------------------------------------------------------
 # A gone directory refuses the move, and the file stays where it was.
-::questlog::ui::app::on_drop_move [list $kiln2] $F_ASH
+::questlog::ui::app::on_drop_move [list $kiln2] $K_ASH
 update
 check "a drop on a gone folder is refused" [string match "*no longer exists*" $::refused] 1
 check "and the session stays in its file" [file isfile $kiln2] 1
@@ -146,7 +150,7 @@ check "and in its folder" [$SL sget $kiln2 folder] $F_KILN
 # folder and the store follows.
 set ::refused ""
 set moved [file join $SAND .claude projects $F_GLAZE kiln-2.jsonl]
-::questlog::ui::app::on_drop_move [list $kiln2] $F_GLAZE
+::questlog::ui::app::on_drop_move [list $kiln2] $K_GLAZE
 update
 check "a drop on a living nested folder raises nothing" $::refused ""
 check "the file moved into the nested folder's project folder" \
@@ -154,7 +158,7 @@ check "the file moved into the nested folder's project folder" \
 check "the store holds it under the nested folder" \
     [list [$SL has_session $moved] [$SL sget $moved folder]] [list 1 $F_GLAZE]
 check "the nested folder's heading counts it" \
-    [dict get [$SL node_aggregate [$SL fid $F_GLAZE]] count] 2
+    [dict get [$SL node_aggregate [$SL fid $K_GLAZE]] count] 2
 check "the domain audit is clean" [$SL audit] {}
 check "no audit trip" [info exists ::STREAMTREE_AUDIT_TRIPPED] 0
 

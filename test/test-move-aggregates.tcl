@@ -67,7 +67,8 @@ file mtime $b1 [clock scan "2026-05-22 09:01:00" -gmt 1]
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
 proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
-proc resolvef {harness f}    { return "/tmp/proj" }
+# The app's resolver: each project folder resolves to its own directory.
+proc resolvef {harness f}    { return [$::Scan folder_cwd $harness $f] }
 proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
@@ -106,7 +107,8 @@ $::Scan extend [dict create since all]
 after 300 [list set ::scan_done 1]
 vwait ::scan_done
 update
-proc ftot {f k} { global SL; return [dict get [$SL node_aggregate [$SL fid $f]] $k] }
+proc fk {f} { return [$::SL folder_key claude $f] }
+proc ftot {f k} { global SL; return [dict get [$SL node_aggregate [$SL fid [fk $f]]] $k] }
 check "A holds two sessions" [ftot $FA count] 2
 check "B holds one session"  [ftot $FB count] 1
 check "store clean before any move" [$SL audit] {}
@@ -154,7 +156,7 @@ check "folder_cwd re-stamped for the new residence" [$SL sget $a2_new folder_cwd
 #     whole, the way forget_session drops one.
 ::questlog::ui::app::move_one $a1 $CWDB
 update
-check "A is dropped once it is empty"    [$SL has_folder $FA] 0
+check "A is dropped once it is empty"    [$SL has_folder [fk $FA]] 0
 check "B now holds all three"            [ftot $FB count] 3
 check "store clean after A empties"      [$SL audit] {}
 
@@ -207,7 +209,7 @@ check "the child node left the old path"           [$SL has_session $child_old] 
 check "the folded-up child cost survived the move" \
     [expr {abs([$SL sget $pp_new cost] - $pcost0) < 1e-6}] 1
 check "new destination folder carries a real label, not empty" \
-    [expr {[$SL folder_label [$SL fid $FD]] ne ""}] 1
+    [expr {[$SL folder_label [$SL fid [fk $FD]]] ne ""}] 1
 check "audit clean after a subagent move" [$SL audit] {}
 
 # --- A pinned session survives a move: the pin is keyed by the stable sid, which

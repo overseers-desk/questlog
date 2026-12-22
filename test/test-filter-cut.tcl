@@ -92,6 +92,8 @@ proc widen {criterion} { set ::widened $criterion }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop widen]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 
 set fails 0
@@ -124,7 +126,7 @@ set ::scan_done 0
 $::Scan extend [snap]
 after 300 [list set ::scan_done 1]
 vwait ::scan_done
-$SL toggle_folder $FOLDER
+$SL toggle_folder [fk]
 $SL reconcile_running $LIVE
 update
 check "A loaded (inside the bounds)"        [$SL has_session $Ap] 1

@@ -220,58 +220,48 @@ proc ::questlog::path::_walk {harness sep dir parts} {
     return $out
 }
 
-# Group resolved folder directories into the tree the session list draws.
-# `entries` is a list of {key dir} pairs, one per folder under the projects
-# root, dir its absolute directory. `groups` holds pairs of the same shape for
-# project folders with no sessions in view. Returns the root nodes; each node
-# is a dict {label dir keys children}, where keys names the folders at that
-# directory and children holds nodes of the same shape.
+# Group folder directories into the tree the session list draws. `dirs` lists
+# the directories that hold sessions, as the list keys its folder rows, and
+# `groups` the directories of project folders with no sessions in view. A
+# directory listed twice is one row. Returns the root nodes; each node is a
+# dict {label dir children}, children holding nodes of the same shape.
 #
-# The container rule decides which directories become rows: one that holds a
-# folder from entries, or a group folder over two or more rows. Any other is
-# not a row, and its label is pushed down into each of its children. A lone
-# child reads as a merge, "infrastructure/energy"; several read as promotion,
-# each carrying the prefix. A root's label is absolute because everything
-# above it was pushed down; a nested label is one segment.
-proc ::questlog::path::container_tree {entries {groups {}}} {
-    set trie [dict create keys {} kids {}]
-    foreach pair $entries {
-        lassign $pair key dir
+# The container rule decides which directories become rows: one in dirs, or a
+# group folder over two or more rows. Any other is not a row, and its label is
+# pushed down into each of its children. A lone child reads as a merge,
+# "infrastructure/energy"; several read as promotion, each carrying the
+# prefix. A root's label is absolute because everything above it was pushed
+# down; a nested label is one segment.
+proc ::questlog::path::container_tree {dirs {groups {}}} {
+    set trie [dict create held 0 kids {}]
+    foreach dir $dirs {
         set at {}
         foreach seg [lrange [file split $dir] 1 end] {
             lappend at kids $seg
             if {![dict exists $trie {*}$at]} {
-                dict set trie {*}$at [dict create keys {} kids {}]
+                dict set trie {*}$at [dict create held 0 kids {}]
             }
         }
-        set held [dict get $trie {*}$at keys]
-        lappend held $key
-        dict set trie {*}$at keys $held
+        dict set trie {*}$at held 1
     }
-    set gkey [dict create]
-    foreach pair $groups { dict set gkey [lindex $pair 1] [lindex $pair 0] }
-    return [_emit_nodes $trie "/" "/" $gkey]
+    return [_emit_nodes $trie "/" "/" $groups]
 }
 
 # One trie node's contribution to its parent's child list: itself when it holds
-# folders, or is a group over two or more rows; otherwise its children with its
-# label pushed into theirs.
-proc ::questlog::path::_emit_nodes {trie label dir gkey} {
+# sessions, or is a group over two or more rows; otherwise its children with
+# its label pushed into theirs.
+proc ::questlog::path::_emit_nodes {trie label dir groups} {
     set out [list]
     foreach seg [lsort -dictionary [dict keys [dict get $trie kids]]] {
         foreach node [_emit_nodes [dict get $trie kids $seg] $seg \
-                          [file join $dir $seg] $gkey] {
+                          [file join $dir $seg] $groups] {
             lappend out $node
         }
     }
-    set keys [dict get $trie keys]
-    if {[llength $keys] == 0 && [dict exists $gkey $dir] && [llength $out] >= 2} {
-        set keys [list [dict get $gkey $dir]]
-    }
-    if {[llength $keys] == 0} {
+    if {![dict get $trie held] && !($dir in $groups && [llength $out] >= 2)} {
         return [lmap node $out {
             dict set node label [file join $label [dict get $node label]]
         }]
     }
-    return [list [dict create label $label dir $dir keys $keys children $out]]
+    return [list [dict create label $label dir $dir children $out]]
 }

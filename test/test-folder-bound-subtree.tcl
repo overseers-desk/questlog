@@ -59,7 +59,8 @@ set ANVIL  [file join $SAND proj anvil]
 set press1  [write_session $PRESS  press-1  1]
 set platen1 [write_session $PLATEN platen-1 2]
 set anvil1  [write_session $ANVIL  anvil-1  3]
-foreach v {PRESS PLATEN ANVIL} { set F_$v [::harness::claude::folder_for_dir [set $v]] }
+# Each folder row's key, its directory.
+foreach v {PRESS PLATEN ANVIL} { set F_$v [file normalize [set $v]] }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]

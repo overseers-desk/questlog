@@ -95,7 +95,7 @@ proc scan_now {snap} {
 set snap7 [dict create since 7d]
 $SL apply_filter $snap7
 scan_now $snap7
-check "folder present after 7-day scan" [$SL has_folder -tmp-rc-p1] 1
+check "folder present after 7-day scan" [$SL has_folder [$SL folder_key claude -tmp-rc-p1]] 1
 check "session A present" [$SL has_session $Ap] 1
 check "session B outside 7-day window" [$SL has_session $Bp] 0
 
@@ -103,10 +103,10 @@ check "session B outside 7-day window" [$SL has_session $Bp] 0
 # alongside the node store, or extend's discovery of B crashes the coroutine.
 set snap30 [dict create since 30d]
 $SL apply_filter $snap30
-check "folder index reset on bounds switch" [$SL has_folder -tmp-rc-p1] 0
+check "folder index reset on bounds switch" [$SL has_folder [$SL folder_key claude -tmp-rc-p1]] 0
 scan_now $snap30
 check "no background error on rescan" $::bgerr ""
-check "folder re-added after bounds switch" [$SL has_folder -tmp-rc-p1] 1
+check "folder re-added after bounds switch" [$SL has_folder [$SL folder_key claude -tmp-rc-p1]] 1
 check "session A re-added" [$SL has_session $Ap] 1
 check "session B now in 30-day window" [$SL has_session $Bp] 1
 

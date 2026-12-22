@@ -513,15 +513,15 @@ proc ::questlog::ui::app::on_widen {criterion} {
 }
 
 # Bound the search to one folder (the list's folder right-click): push the
-# folder's project cwd into the toolbar's subtree facet and publish. subtree is
+# folder's directory into the toolbar's subtree facet and publish. subtree is
 # one of the keys bounds_equal reads, so the new snapshot forces the full rebuild
 # in on_filter rather than the view-only fast path. A folder whose directory is
-# gone bounds by the path it had (its sessions are stamped with it); one the
-# resolver cannot place resolves to "" and bounds nothing.
+# gone bounds by the path it had (its sessions are stamped with it); one with
+# no directory bounds nothing.
 proc ::questlog::ui::app::on_folder_bound {folder} {
     variable Toolbar
     variable SessionList
-    set cwd [folder_cwd [$SessionList folder_harness $folder] $folder]
+    set cwd [$SessionList folder_dir $folder]
     if {$cwd eq ""} return
     $Toolbar add_value subtree [::questlog::path::canon_dir $cwd]
 }
@@ -945,7 +945,7 @@ proc ::questlog::ui::app::flush_search {} {
 # Order two buffered per-file entries by their folder, so a flush updates a
 # folder's sessions as one group. An encoded name sorts before the names it
 # prefixes, so a parent's group lands before its children's when both are in
-# the buffer; the list needs no such order (ensure_folder hangs a late parent
+# the buffer; the list needs no such order (folder_node hangs a late parent
 # over the children already there), it only saves it the re-hang.
 proc ::questlog::ui::app::cmp_search_folder {a b} {
     return [string compare \
@@ -1045,7 +1045,7 @@ proc ::questlog::ui::app::on_move_request {paths} {
     if {[llength $paths] == 1} {
         set p [lindex $paths 0]
         if {[$SessionList session_node $p] eq ""} return
-        set current_folder [$SessionList sget $p folder]
+        set current_folder [$SessionList session_folder $p]
     }
     ::questlog::ui::move_dialog::open . [llength $paths] $current_folder \
         [$SessionList folder_roster] \
@@ -1075,19 +1075,17 @@ proc ::questlog::ui::app::live_move_names {paths} {
     return $out
 }
 
-# Drop-move resolves the dropped-on folder basename to its real cwd via the
-# canonical resolver. A drop onto a folder without a directory to move into
-# (its basename ambiguous, or its project directory gone: the resolver then
-# answers the path the folder had, which is no directory) is refused rather
+# Drop-move takes the dropped-on folder's directory. A drop onto a folder
+# without a directory to move into (its store folder placed nowhere, or its
+# project directory gone, which leaves the path it had) is refused rather
 # than silently moving into an orphan, each with its own reason.
-proc ::questlog::ui::app::on_drop_move {paths target_folder_basename} {
-    variable Scan
+proc ::questlog::ui::app::on_drop_move {paths target_folder} {
     variable SessionList
-    set dst_cwd [$Scan resolve_folder [$SessionList folder_harness $target_folder_basename] \
-                     $target_folder_basename]
+    set dst_cwd [$SessionList folder_dir $target_folder]
     if {![file isdirectory $dst_cwd]} {
         ::questlog::ui::error_box -title "Move session" -message [expr {$dst_cwd eq "" \
-            ? "Cannot resolve destination folder: $target_folder_basename" \
+            ? "Cannot resolve destination folder: [$SessionList folder_label \
+                  [$SessionList fid $target_folder]]" \
             : "The destination's directory no longer exists: $dst_cwd"}]
         return
     }

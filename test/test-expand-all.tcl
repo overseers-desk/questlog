@@ -60,9 +60,10 @@ set Ap [write_session $KILN  aaaa 1]
 set Bp [write_session $KILN  bbbb 2]
 set Dp [write_session $GLAZE dddd 3]
 set Cp [write_session $ANVIL cccc 4]
-set F_KILN  [::harness::claude::folder_for_dir $KILN]
-set F_GLAZE [::harness::claude::folder_for_dir $GLAZE]
-set F_ANVIL [::harness::claude::folder_for_dir $ANVIL]
+# Each folder row's key, its directory.
+set F_KILN  [file normalize $KILN]
+set F_GLAZE [file normalize $GLAZE]
+set F_ANVIL [file normalize $ANVIL]
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]

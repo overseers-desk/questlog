@@ -78,6 +78,8 @@ proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 $SL apply_filter [dict create since 30d]
 
@@ -119,7 +121,7 @@ $TX configure -height 6
 update
 
 check "all twelve sessions rendered" \
-    [expr {[llength [$SL folder_session_paths $FOLDER]]}] 12
+    [expr {[llength [$SL folder_session_paths [fk]]]}] 12
 
 # Spy on the full rebuild and the per-row header redraw.
 set ::redraws 0

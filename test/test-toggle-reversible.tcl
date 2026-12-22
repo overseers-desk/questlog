@@ -71,6 +71,8 @@ proc subagent_cost_cb {path} {}
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf subagent_cost_cb]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 
 set fails 0
@@ -97,7 +99,7 @@ check "A in model"   [$SL has_session $Ap] 1
 check "B in model"   [$SL has_session $Bp] 1
 check "A rendered"   [$SL sflag $Ap rendered] 1
 check "B rendered"   [$SL sflag $Bp rendered] 1
-check "folder count = 2 (model total)" [dict get [$SL node_aggregate [$SL fid $FOLDER]] count] 2
+check "folder count = 2 (model total)" [dict get [$SL node_aggregate [$SL fid [fk]]] count] 2
 
 # --- 2. Select the NON-bookmarked session A (the gesture the click uses).
 $SL selection_set $Ap
@@ -113,8 +115,8 @@ update
 check "A not rendered (hidden)"   [$SL sflag $Ap rendered] 0
 check "A still in model"          [$SL has_session $Ap] 1
 check "B still rendered"          [$SL sflag $Bp rendered] 1
-check "model total unchanged"     [dict get [$SL node_aggregate [$SL fid $FOLDER]] count] 2
-check "viewable count drops to 1" [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] count] 1
+check "model total unchanged"     [dict get [$SL node_aggregate [$SL fid [fk]]] count] 2
+check "viewable count drops to 1" [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 1
 check "A selection retained"      [$SL is_selected $Ap] 1
 
 # --- 4. Turn the bookmarked filter back off: A renders again, still selected

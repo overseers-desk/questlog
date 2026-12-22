@@ -69,8 +69,9 @@ set S_ORCHARD  [write_session $ORCHARD  orchard-1  2]
 set S_ESPALIER [write_session $ESPALIER espalier-1 3]
 set S_GONE     [write_session $GONE     grants-1   4 0]
 set S_ANVIL    [write_session $ANVIL    anvil-1    5]
+# Each folder row's key, its directory.
 foreach v {ORCHARD HARVEST ESPALIER GONE ANVIL} {
-    set F_$v [::harness::claude::folder_for_dir [set $v]]
+    set F_$v [file normalize [set $v]]
 }
 
 set SL ""

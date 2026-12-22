@@ -16,93 +16,93 @@ proc check {name expected actual} {
     }
 }
 
-# One line per node, depth as leading dots, keys in braces: enough to pin both
-# the shape and the labels without asserting on dict key order.
+# One line per node, depth as leading dots: enough to pin both the shape and
+# the labels without asserting on dict key order.
 proc render {nodes {depth 0}} {
     set out [list]
     foreach node $nodes {
-        lappend out "[string repeat . $depth][dict get $node label] {[dict get $node keys]}"
+        lappend out "[string repeat . $depth][dict get $node label]"
         foreach line [render [dict get $node children] [expr {$depth + 1}]] {
             lappend out $line
         }
     }
     return $out
 }
-proc tree {entries {groups {}}} {
-    return [join [render [::questlog::path::container_tree $entries $groups]] \n]
+proc tree {dirs {groups {}}} {
+    return [join [render [::questlog::path::container_tree $dirs $groups]] \n]
 }
 
 # ---- a flat corpus is the degenerate case, not a special one ---------
 
 check "flat: each folder is its own root, labelled absolutely" \
-    "/home/t/alpha {a}
-/home/t/beta {b}" \
-    [tree {{a /home/t/alpha} {b /home/t/beta}}]
+    "/home/t/alpha
+/home/t/beta" \
+    [tree {/home/t/alpha /home/t/beta}]
 
 # ---- a chain of empty directories collapses into one row -------------
 
 check "chain: a lone child merges its parents' labels" \
-    "/var/local/src/widget {w}" \
-    [tree {{w /var/local/src/widget}}]
+    "/var/local/src/widget" \
+    [tree {/var/local/src/widget}]
 
 # ---- an empty branch point promotes its children ---------------------
 
 check "promotion: a directory holding nothing is not a row" \
-    "/var/local/src/anvil {a}
-/var/local/src/cogwheel {c}
-/var/local/src/widget {w}" \
-    [tree {{w /var/local/src/widget} {a /var/local/src/anvil}
-           {c /var/local/src/cogwheel}}]
+    "/var/local/src/anvil
+/var/local/src/cogwheel
+/var/local/src/widget" \
+    [tree {/var/local/src/widget /var/local/src/anvil
+           /var/local/src/cogwheel}]
 
 # ---- a directory with its own sessions keeps its children ------------
 
 check "container: own sessions and subfolders, children named by segment" \
-    "/var/local/src/orchard {o}
-.harvest {h}
-.pruning {p}" \
-    [tree {{o /var/local/src/orchard}
-           {p /var/local/src/orchard/pruning}
-           {h /var/local/src/orchard/harvest}}]
+    "/var/local/src/orchard
+.harvest
+.pruning" \
+    [tree {/var/local/src/orchard
+           /var/local/src/orchard/pruning
+           /var/local/src/orchard/harvest}]
 
 # ---- a gone directory hangs under its longest living ancestor --------
 # Its own path no longer exists, so nothing else shares its prefix and the
 # dead remainder arrives as one merged label under the ancestor that lives.
 
 check "gone: the dead remainder is one label under the living parent" \
-    "/var/local/src/orchard {o}
-.grants/spring-2026 {g}" \
-    [tree {{o /var/local/src/orchard}
-           {g /var/local/src/orchard/grants/spring-2026}}]
+    "/var/local/src/orchard
+.grants/spring-2026" \
+    [tree {/var/local/src/orchard
+           /var/local/src/orchard/grants/spring-2026}]
 
-# ---- two folders resolving to one directory share the row ------------
+# ---- a directory listed twice is one row -----------------------------
 
-check "shared: one row carries both folder keys" \
-    "/home/t/alpha {a b}" \
-    [tree {{a /home/t/alpha} {b /home/t/alpha}}]
+check "shared: one row for a directory two folders resolve to" \
+    "/home/t/alpha" \
+    [tree {/home/t/alpha /home/t/alpha}]
 
 # ---- depth is not capped ---------------------------------------------
 
 check "depth: nesting continues past the old two levels" \
-    "/var/local/src/orchard {o}
-.trellis {t}
-..espalier {e}" \
-    [tree {{o /var/local/src/orchard}
-           {t /var/local/src/orchard/trellis}
-           {e /var/local/src/orchard/trellis/espalier}}]
+    "/var/local/src/orchard
+.trellis
+..espalier" \
+    [tree {/var/local/src/orchard
+           /var/local/src/orchard/trellis
+           /var/local/src/orchard/trellis/espalier}]
 
 # ---- a group folder over two or more rows is a row --------------------
 
 check "group: a project folder with no sessions holds the rows below it" \
-    "/var/local/src/mill {m}
-.bookish/design {d}
-.enquiries {e}" \
-    [tree {{e /var/local/src/mill/enquiries}
-           {d /var/local/src/mill/bookish/design}} \
-          {{m /var/local/src/mill} {b /var/local/src/mill/bookish}}]
+    "/var/local/src/mill
+.bookish/design
+.enquiries" \
+    [tree {/var/local/src/mill/enquiries
+           /var/local/src/mill/bookish/design} \
+          {/var/local/src/mill /var/local/src/mill/bookish}]
 
 check "group: over a single row it merges into that row's label" \
-    "/var/local/src/mill/bookish/design {d}" \
-    [tree {{d /var/local/src/mill/bookish/design}} {{m /var/local/src/mill}}]
+    "/var/local/src/mill/bookish/design" \
+    [tree {/var/local/src/mill/bookish/design} {/var/local/src/mill}]
 
 if {$fails > 0} {
     puts "$fails failures"

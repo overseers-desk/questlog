@@ -62,11 +62,13 @@ file mtime $Cp [clock scan "2026-05-22 09:01:00" -gmt 1]
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop]
 proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
-proc resolvef {harness f}    { return "/tmp/proj" }
+# No folder is placed, so each is a row of its own, keyed by its store folder.
+proc resolvef {harness f}    { return "" }
 proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
+proc fk {f} { return [$::SL folder_key claude $f] }
 pack .s -fill both -expand 1
 
 set ns [info object namespace $SL]
@@ -78,14 +80,14 @@ proc check {name got want} {
         puts "FAIL - $name"; puts "       got:  $got"; puts "       want: $want"; incr ::fails
     }
 }
-# Folders actually drawn, in document order (by heading position in the text).
+# Labels of the folders actually drawn, in document order (by heading position in the text).
 proc rendered_order {} {
     global SL ns TX
     set out [list]
     foreach fid [set ${ns}::Roots] {
         set f [$SL node_field $fid key]
         if {![$SL folder_attached $f]} continue
-        lappend out [list [$TX index [$SL node_field $fid start]] $f]
+        lappend out [list [$TX index [$SL node_field $fid start]] [$SL folder_label $fid]]
     }
     return [lmap e [lsort -real -index 0 $out] { lindex $e 1 }]
 }
@@ -98,8 +100,8 @@ after 200 [list set ::scan_done 1]
 vwait ::scan_done
 update
 check "three folders, in arrival order" [rendered_order] {-tmp-fd-p1 -tmp-fd-p2 -tmp-fd-p3}
-check "P1 count = 1 viewable" [dict get [$SL node_aggregate [$SL fid -tmp-fd-p1] 1] count] 1
-check "P2 count = 1 viewable" [dict get [$SL node_aggregate [$SL fid -tmp-fd-p2] 1] count] 1
+check "P1 count = 1 viewable" [dict get [$SL node_aggregate [$SL fid [fk -tmp-fd-p1]] 1] count] 1
+check "P2 count = 1 viewable" [dict get [$SL node_aggregate [$SL fid [fk -tmp-fd-p2]] 1] count] 1
 
 # --- 2. Turn running-only ON. The base class holds the filter; the running poll settles
 #        the view each tick, so mark only P2's session running and let a poll pass:
@@ -107,19 +109,19 @@ check "P2 count = 1 viewable" [dict get [$SL node_aggregate [$SL fid -tmp-fd-p2]
 $SL attr_filter_set running 1
 $SL reconcile_running [dict create bbbb [dict create path $Bp harness claude]]
 update
-check "P1 detached (no running session)"  [$SL folder_attached -tmp-fd-p1] 0
-check "P3 detached (no running session)"  [$SL folder_attached -tmp-fd-p3] 0
-check "P2 stays attached (has a running session)" [$SL folder_attached -tmp-fd-p2] 1
-check "P1 still in the model"              [$SL has_folder -tmp-fd-p1] 1
+check "P1 detached (no running session)"  [$SL folder_attached [fk -tmp-fd-p1]] 0
+check "P3 detached (no running session)"  [$SL folder_attached [fk -tmp-fd-p3]] 0
+check "P2 stays attached (has a running session)" [$SL folder_attached [fk -tmp-fd-p2]] 1
+check "P1 still in the model"              [$SL has_folder [fk -tmp-fd-p1]] 1
 check "only P2 is drawn"                   [rendered_order] {-tmp-fd-p2}
-check "P2 heading shows 1 viewable"        [dict get [$SL node_aggregate [$SL fid -tmp-fd-p2] 1] count] 1
+check "P2 heading shows 1 viewable"        [dict get [$SL node_aggregate [$SL fid [fk -tmp-fd-p2]] 1] count] 1
 
 # --- 3. Turn running-only OFF. P1 and P3 re-attach AROUND P2, order intact.
 $SL attr_filter_set running 0
 update
-check "all three drawn again"             [$SL folder_attached -tmp-fd-p1] 1
+check "all three drawn again"             [$SL folder_attached [fk -tmp-fd-p1]] 1
 check "order preserved across mass re-attach" [rendered_order] {-tmp-fd-p1 -tmp-fd-p2 -tmp-fd-p3}
-check "P2 count back to 1"                 [dict get [$SL node_aggregate [$SL fid -tmp-fd-p2] 1] count] 1
+check "P2 count back to 1"                 [dict get [$SL node_aggregate [$SL fid [fk -tmp-fd-p2]] 1] count] 1
 
 # --- 4. A filter with no poll behind it detaches folders on the toggle alone.
 #        Running rides the liveness reconcile; bookmarked has no such follow-up,
@@ -128,9 +130,9 @@ check "P2 count back to 1"                 [dict get [$SL node_aggregate [$SL fi
 #        attr_filter_set has already updated, so it sees the new state at once.
 $SL attr_filter_set bookmarked 1
 update
-check "bookmarked toggle alone detaches P1" [$SL folder_attached -tmp-fd-p1] 0
-check "bookmarked toggle alone detaches P3" [$SL folder_attached -tmp-fd-p3] 0
-check "the bookmarked folder stays"         [$SL folder_attached -tmp-fd-p2] 1
+check "bookmarked toggle alone detaches P1" [$SL folder_attached [fk -tmp-fd-p1]] 0
+check "bookmarked toggle alone detaches P3" [$SL folder_attached [fk -tmp-fd-p3]] 0
+check "the bookmarked folder stays"         [$SL folder_attached [fk -tmp-fd-p2]] 1
 $SL attr_filter_set bookmarked 0
 update
 check "releasing the filter re-attaches all"  [rendered_order] {-tmp-fd-p1 -tmp-fd-p2 -tmp-fd-p3}

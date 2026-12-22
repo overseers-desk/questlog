@@ -74,6 +74,7 @@ proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef openf noop noop noop noop noop \
             scanpath noop subagentsf noop]
+proc fk {f} { return [$::SL folder_key claude $f] }
 pack .s -fill both -expand 1
 
 set fails 0
@@ -97,7 +98,7 @@ update
 
 set TX [set [info object namespace $SL]::Text]
 proc open_folder {f open} {
-    if {[$::SL node_field [$::SL fid $f] expanded] != $open} { $::SL toggle_folder $f }
+    if {[$::SL node_field [$::SL fid [fk $f]] expanded] != $open} { $::SL toggle_folder [fk $f] }
     update
 }
 proc row_start {id} { return [$::TX index [$::SL node_field $id start]] }
@@ -121,17 +122,17 @@ proc line_has {path tag} {
 
 open_folder $FA 1
 open_folder $FB 0
-check "FB nests under FA" [$SL node_field [$SL fid $FB] parent] [$SL fid $FA]
+check "FB nests under FA" [$SL node_field [$SL fid [fk $FB]] parent] [$SL fid [fk $FA]]
 
 # ---- a session's title starts where its sibling folder's label does --------
-set fbs [row_start [$SL fid $FB]]
+set fbs [row_start [$SL fid [fk $FB]]]
 set marker [lindex [$TX tag nextrange foldchevron $fbs "$fbs lineend"] 0]
 set label_x [lindex [$TX bbox "$marker +2c"] 0]
 check "FA's own session title starts at FB's label x" [title_x $SA1] $label_x
 
 # ---- depth guides --------------------------------------------------------
-check "FA's heading carries no rule (a root)" [rule_at [line_img [$SL fid $FA]] 0] 0
-check "FB's heading carries FA's rule" [rule_at [line_img [$SL fid $FB]] 0] 1
+check "FA's heading carries no rule (a root)" [rule_at [line_img [$SL fid [fk $FA]]] 0] 0
+check "FB's heading carries FA's rule" [rule_at [line_img [$SL fid [fk $FB]]] 0] 1
 check "FA's own session carries FA's rule" [rule_at [line_img [$SL sid $SA1]] 0] 1
 check "FA's own session carries no rule for shut FB" [rule_at [line_img [$SL sid $SA1]] 1] 0
 open_folder $FB 1

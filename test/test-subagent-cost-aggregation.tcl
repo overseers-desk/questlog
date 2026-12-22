@@ -72,6 +72,8 @@ proc subagent_cost_cb {path} {
 }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop noop scanpath noop subagentsf subagent_cost_cb]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 $SL apply_filter [dict create since 7d]
 
@@ -130,7 +132,7 @@ check "parent human time stays own, subagent human time not summed" [dict get $s
 check "derived total cost summed up" [$SL total_cost] 0.00285
 
 # Check folder cost
-check "folder cost summed up" [dict get [$SL node_aggregate [$SL fid $FOLDER]] cost] 0.00285
+check "folder cost summed up" [dict get [$SL node_aggregate [$SL fid [fk]]] cost] 0.00285
 
 # 4. One batch carrying a session's own result and all its subagents' settles
 # the session once, from one fresh sum, and its drawn rows show it.
@@ -159,7 +161,7 @@ check "the session's cost is its own plus its subagents'" [dict get $s cost] 2.5
 check "and so are its turns" [dict get $s turns] 9
 check "its duration stays its own" [dict get $s duration_secs] 7
 check "the folder heading sums both sessions" \
-    [format %.5f [dict get [$SL node_aggregate [$SL fid $FOLDER]] cost]] 2.50285
+    [format %.5f [dict get [$SL node_aggregate [$SL fid [fk]]] cost]] 2.50285
 check "the derived total sums both sessions" [format %.5f [$SL total_cost]] 2.50285
 check "the session's row shows its sum" [shows $G 2.5] 1
 check "each drawn subagent row shows its own cost" \
@@ -192,13 +194,13 @@ check "and on the rest when they follow" [list [dict get [$SL session_payload $G
 # 7. Under a cost sort, a batch of subagent results reorders the sessions.
 $SL set_sort cost
 update
-check "cost-desc puts G above F" [$SL folder_session_paths $FOLDER] [list $G $F]
+check "cost-desc puts G above F" [$SL folder_session_paths [fk]] [list $G $F]
 $SL refresh_cost_batch [dict create $child_path \
     [dict create cost_usd 10.0 turns 1 duration_secs 5 human_secs 0 model_breakdown {}]]
 after [expr {[::questlog::config::get resort_debounce_ms] + 100}] [list set ::resorted 1]
 vwait ::resorted
 check "F's subagent result lifts F above G once the resort fires" \
-    [$SL folder_session_paths $FOLDER] [list $F $G]
+    [$SL folder_session_paths [fk]] [list $F $G]
 
 ::questlog::path::_real_file delete -force $SAND
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]

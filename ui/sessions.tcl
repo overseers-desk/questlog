@@ -44,7 +44,7 @@ proc ::questlog::ui::session_columns {} {
 # a StreamTree (the generic tree-in-a-text-widget base class) specialised for
 # the session domain: a folder holds the folders and sessions beneath its
 # directory, a session holds its subagents. A folder's node sits under the
-# folder whose directory most closely contains its own (ensure_folder), so a
+# folder whose directory most closely contains its own (folder_node), so a
 # project's subdirectories nest under it, a corpus of unrelated directories is
 # a row of roots, and a folder whose directory is gone hangs under its nearest
 # living ancestor. SessionList supplies the content, the ordering and what a
@@ -134,9 +134,9 @@ oo::class create ::questlog::ui::SessionList {
     variable ContentCol       ;# a snippet's content tab stop at the root
     variable Guides           ;# {width height folders} -> depth-guide photo
     variable HitTags
-    # Domain indices into the node store: a folder name or a session/subagent
+    # Domain indices into the node store: a folder key or a session/subagent
     # path to its node id.
-    variable FolderNode       ;# folder name -> node id
+    variable FolderNode       ;# folder key (ensure_folder) -> node id
     variable PathNode         ;# session path OR subagent path -> node id
     variable SelectedSet      ;# ordered set (dict sid->1) of selected sessions
     variable SelectAnchor     ;# sid a Shift-range extends from, or ""
@@ -303,12 +303,14 @@ oo::class create ::questlog::ui::SessionList {
     #       and FolderNode likewise over folder keys: every registered key
     #       resolves to a node carrying it, and every keyed node is registered
     #       under that key. The half-done move's fault - two nodes under one key -
-    #       shows here as a node absent from its own reverse index.
+    #       shows here as a node absent from its own reverse index. A folder's
+    #       key is its directory, or the {harness name} pair of a store folder
+    #       placed nowhere, so two rows for one directory show here too.
     #   (b) no node's children list names a child twice, the fault that paints a
     #       row twice when sort_siblings maps a repeated key back through sid.
     #   (c) every folder sits under the folder whose directory most closely
     #       contains its own (a placeless one at the root), the shape
-    #       ensure_folder builds and folder_after_leave keeps: a folder left at
+    #       folder_node builds and folder_after_leave keeps: a folder left at
     #       the root after its parent arrived, or under a parent whose last
     #       session left, shows here.
     #   (d) the mutable view-state sets (selection, pin, anchor, folder highlight)
@@ -350,6 +352,11 @@ oo::class create ::questlog::ui::SessionList {
                     } elseif {[dict get $FolderNode $key] ne $id} {
                         lappend probs "folder $key -> $id but FolderNode holds [dict get $FolderNode $key]"
                     }
+                    set dir [my node_pget $id dir]
+                    if {$dir eq "" ? $key ne [list [my node_pget $id harness] \
+                            [my node_pget $id name]] : $key ne $dir} {
+                        lappend probs "folder $key holds directory '$dir'"
+                    }
                 }
             }
         }
@@ -363,15 +370,12 @@ oo::class create ::questlog::ui::SessionList {
                 dict set seen $c 1
             }
         }
-        # (c) each folder hangs where its directory puts it. Two folders can
-        # share a directory (one spelled through a symlink), so the parent is
-        # checked by directory, not by id.
+        # (c) each folder hangs where its directory puts it.
         foreach id [my all_node_ids] {
             if {[my node_field $id kind] ne "folder"} continue
             set want [my folder_parent_for [my node_pget $id dir]]
             set have [my node_field $id parent]
-            if {$want ne $have && ($want eq "" || $have eq "" \
-                    || [my node_pget $want dir] ne [my node_pget $have dir])} {
+            if {$want ne $have} {
                 lappend probs "folder [my node_field $id key] sits under '$have', its directory says '$want'"
             }
         }
@@ -435,7 +439,8 @@ oo::class create ::questlog::ui::SessionList {
         return $id
     }
     method fid {folder} { return [dict get $FolderNode $folder] }
-    method folder_harness {folder} { return [my node_pget [my fid $folder] harness] }
+    # The key of the folder a session sits under.
+    method session_folder {path} { return [my node_field [my node_field [my sid $path] parent] key] }
 
     method sget {path key {dflt ""}} { my node_pget [my sid $path] $key $dflt }
     method sset {path key value} { my node_pset [my sid $path] $key $value }
@@ -1001,7 +1006,6 @@ oo::class create ::questlog::ui::SessionList {
     method freshen_attached {path row} {
         if {[dict getdef $row mtime 0] == [my sget $path mtime 0]} return
         set sid [my sid $path]
-        set folder [my sget $path folder]
         set payload [my row_payload $path $row]
         # A running session freshens on every poll tick, and a costless payload
         # would queue a whole-transcript re-parse through the app's cost gate
@@ -1021,7 +1025,7 @@ oo::class create ::questlog::ui::SessionList {
         my node_set $sid expanded 0
         my drop_child_nodes $sid
         dict set Nodes $sid payload $payload
-        my mark_heading_dirty $folder
+        my mark_heading_dirty [my session_folder $path]
         my node_set $sid hidden [expr {![my attr_admits $sid]}]
         if {[my sflag $path hidden]} {
             my schedule_view_rebuild
@@ -1164,7 +1168,7 @@ oo::class create ::questlog::ui::SessionList {
     # text index. Deferring both, the rebuild lays the heading and the row
     # together; under a shut ancestor, its expand draws the subtree.
     method draw_arrival {path} {
-        set folder [my sget $path folder]
+        set folder [my session_folder $path]
         if {[my sflag $path hidden] || ![my folder_attached $folder]} {
             my schedule_view_rebuild
         } elseif {[my folder_expanded $folder] && ![my sflag $path rendered]} {
@@ -1285,9 +1289,9 @@ oo::class create ::questlog::ui::SessionList {
     # holds its sessions here only; they are drawn lazily on expand. This is
     # what keeps a folded list cheap and free of hidden (elided) lines.
     method model_add_session {path row} {
-        set folder [dict get $row folder]
-        my ensure_folder [dict get $row harness] $folder
-        set fid [my fid $folder]
+        set fid [my ensure_folder [dict get $row harness] [dict get $row folder] \
+                     [dict getdef $row folder_cwd ""]]
+        set folder [my node_field $fid key]
         set sid [my node_new session $fid $path [my row_payload $path $row]]
         dict set PathNode $path $sid
         my node_set $fid children [linsert [my node_field $fid children] end $sid]
@@ -2276,9 +2280,34 @@ oo::class create ::questlog::ui::SessionList {
         }
     }
 
-    # The one creator of folder nodes. A folder hangs under the folder whose
-    # directory most closely contains its own, or at the root when none does;
-    # a folder the resolver cannot place (dir "") is a root and never a parent.
+    # The key of the folder row a harness's store folder puts its sessions
+    # under: the directory, so store folders of any harness that resolve to one
+    # directory share a row. cwd is the directory when the caller already holds
+    # it (a row's folder_cwd, or a move into an as-yet-unscanned folder, where
+    # ResolveFolder would walk the filesystem and find nothing); left "" the
+    # resolver answers. A store folder placed nowhere is keyed {harness folder},
+    # which no directory equals, and keeps that key after the resolver learns
+    # its directory, so its sessions are never split between two rows.
+    method folder_key {harness folder {cwd ""}} {
+        set raw [list $harness $folder]
+        if {[my has_folder $raw]} { return $raw }
+        if {$cwd eq ""} { set cwd [{*}$ResolveFolder $harness $folder] }
+        return [expr {$cwd eq "" ? $raw : [file normalize $cwd]}]
+    }
+
+    # The node of folder_key's folder, created when absent; returns its id.
+    method ensure_folder {harness folder {cwd ""}} {
+        set key [my folder_key $harness $folder $cwd]
+        if {$key eq [list $harness $folder]} {
+            return [my folder_node $key "" [dict create harness $harness name $folder]]
+        }
+        return [my folder_node $key $key]
+    }
+
+    # The one creator of folder nodes, returning the id of the node at key. A
+    # folder hangs under the folder whose directory most closely contains its
+    # own, or at the root when none does; a folder with no directory (dir "")
+    # is a root and never a parent.
     # A folder exists while it holds a session, or while it groups two or more
     # folders beneath it though none of its own sessions is in view (group_over).
     # This is the rule ::questlog::path::container_tree states over a whole
@@ -2288,18 +2317,13 @@ oo::class create ::questlog::ui::SessionList {
     # it, and takes the sibling's place among the siblings: the sibling's
     # newest session is now its own, so the place is its by recency. The same
     # step hangs a folder recreated after its last session left back over the
-    # folders it held. cwd is the folder's working directory when the caller
-    # already holds it (a move into an as-yet-unscanned folder, where
-    # ResolveFolder would walk the filesystem and find nothing); left "" the
-    # resolver answers, as browse does.
-    method ensure_folder {harness folder {cwd ""}} {
-        if {[my has_folder $folder]} return
-        if {$cwd eq ""} { set cwd [{*}$ResolveFolder $harness $folder] }
-        set dir [expr {$cwd eq "" ? "" : [file normalize $cwd]}]
+    # folders it held.
+    method folder_node {key dir {payload {}}} {
+        if {[my has_folder $key]} { return [my fid $key] }
         set parent [my folder_parent_for $dir]
         set held [my folders_within $parent $dir]
         set at [expr {[llength $held] ? [lindex $held 0] : [my first_session_child $parent]}]
-        set fid [my insert $parent folder $folder [dict create dir $dir harness $harness] \
+        set fid [my insert $parent folder $key [dict merge $payload [dict create dir $dir]] \
             -pos [list before $at]]
         # A search opens every folder, so the matches under each are in view.
         # Browsing opens the first root alone, the project with the newest
@@ -2316,6 +2340,7 @@ oo::class create ::questlog::ui::SessionList {
             my batch { foreach id $held { my move $id $fid } }
         }
         my group_over $fid $dir
+        return $fid
     }
 
     # Raise the project folder of the nearest directory that holds both this
@@ -2324,23 +2349,32 @@ oo::class create ::questlog::ui::SessionList {
     # of their sessions are in view. Its arrival runs this again a level up.
     method group_over {fid dir} {
         if {$dir eq ""} return
-        set harness [my node_pget $fid harness]
         set parent [my node_field $fid parent]
         set top [expr {$parent eq "" ? "" : [my node_pget $parent dir]}]
         set sibs [expr {$parent eq "" ? [my roots] : [my node_field $parent children]}]
         for {set a [file dirname $dir]} {$a ne $top && $a ne [file dirname $a]} \
                 {set a [file dirname $a]} {
-            set g [::harness::${harness}::folder_for_dir $a]
-            if {$g eq ""
-                || ![file isdirectory [file join [::harness::${harness}::root] $g]]} continue
+            if {![my store_files $a]} continue
             foreach s $sibs {
                 if {$s ne $fid && [my node_field $s kind] eq "folder" \
                         && [my dir_within [my node_pget $s dir] $a]} {
-                    my ensure_folder $harness $g $a
+                    my folder_node $a $a
                     return
                 }
             }
         }
+    }
+
+    # 1 iff some harness that files sessions by directory has a store folder
+    # for dir.
+    method store_files {dir} {
+        foreach harness [::questlog::harness::names] {
+            set g [::harness::${harness}::folder_for_dir $dir]
+            if {$g ne "" && [file isdirectory [file join [::harness::${harness}::root] $g]]} {
+                return 1
+            }
+        }
+        return 0
     }
 
     # The first session among a folder's children ("" with none, or at the
@@ -2368,8 +2402,7 @@ oo::class create ::questlog::ui::SessionList {
     }
 
     # The folder whose directory most closely contains dir, the parent a folder
-    # at dir takes; "" when no folder's does. Two folders can share a directory
-    # (one spelled through a symlink), and the first in store order wins.
+    # at dir takes; "" when no folder's does.
     method folder_parent_for {dir} {
         set best ""
         set depth -1
@@ -2398,7 +2431,7 @@ oo::class create ::questlog::ui::SessionList {
     method folder_label {fid} {
         set parent [my node_field $fid parent]
         return [::questlog::path::display_label [my node_pget $fid dir] \
-                    [my node_field $fid key] \
+                    [my node_pget $fid name] \
                     [expr {$parent eq "" ? "" : [my node_pget $parent dir]}]]
     }
 
@@ -2545,7 +2578,7 @@ oo::class create ::questlog::ui::SessionList {
     method on_folder_right {folder X Y} {
         if {![my has_folder $folder]} return
         my folder_select $folder
-        set cwd [{*}$ResolveFolder [my folder_harness $folder] $folder]
+        set cwd [my folder_dir $folder]
         $FMenu delete 0 end
         $FMenu add command -label "Search within this folder" \
             -command [list [self] folder_bound $folder] \
@@ -2562,9 +2595,20 @@ oo::class create ::questlog::ui::SessionList {
     }
 
     method folder_reveal {folder} {
-        set cwd [{*}$ResolveFolder [my folder_harness $folder] $folder]
+        set cwd [my folder_dir $folder]
         if {![file isdirectory $cwd]} return
         ::questlog::ui::session_actions::reveal_dir $cwd
+    }
+
+    # The directory a folder row stands for, "" when it has none. A store folder
+    # placed nowhere at its arrival is asked of the resolver again, which may
+    # have learnt its directory since.
+    method folder_dir {folder} {
+        set fid [my fid $folder]
+        set dir [my node_pget $fid dir]
+        if {$dir ne "" || [my node_pget $fid name] eq ""} { return $dir }
+        set cwd [{*}$ResolveFolder [my node_pget $fid harness] [my node_pget $fid name]]
+        return [expr {$cwd eq "" ? "" : [file normalize $cwd]}]
     }
 
     # Open or shut a folder: the base class's expand draws what is due under it,
@@ -2649,17 +2693,19 @@ oo::class create ::questlog::ui::SessionList {
                     parent [expr {$p eq "" ? "" : [my node_field $p key]}]]
             }
         }
-        set rest [list]
+        set rest [dict create]
         foreach harness [::questlog::harness::names] {
             foreach folder [::questlog::path::list_all_projects $harness] {
-                if {[my has_folder $folder]} continue
+                if {[my has_folder [list $harness $folder]]} continue
                 set cwd [{*}$ResolveFolder $harness $folder]
                 if {$cwd eq ""} continue
-                lappend rest [dict create key $folder dir [file normalize $cwd] \
-                    label [::questlog::path::pretty_home $cwd] parent ""]
+                set dir [file normalize $cwd]
+                if {[my has_folder $dir] || [dict exists $rest $dir]} continue
+                dict set rest $dir [dict create key $dir dir $dir \
+                    label [::questlog::path::pretty_home $dir] parent ""]
             }
         }
-        return [concat $out [lsort -dictionary -index 5 $rest]]
+        return [concat $out [lsort -dictionary -index 5 [dict values $rest]]]
     }
 
     # True while a filter is narrowing the view, so some loaded sessions may be
@@ -2803,7 +2849,7 @@ oo::class create ::questlog::ui::SessionList {
         if {![my has_session $path]} return
         set old [my sget $path cost]
         my recompute_parent_totals $path
-        if {[my sget $path cost] != $old} { my mark_heading_dirty [my sget $path folder] }
+        if {[my sget $path cost] != $old} { my mark_heading_dirty [my session_folder $path] }
         if {[my sflag $path rendered]} { my redraw_header $path }
     }
 
@@ -3687,7 +3733,7 @@ oo::class create ::questlog::ui::SessionList {
         my node_pset $sid bookmarked [file executable $new_path]
         my node_pset $sid mtime [file mtime $new_path]
         my node_pset $sid size [file size $new_path]
-        my node_pset $sid folder_cwd $new_cwd
+        my node_pset $sid folder_cwd [file normalize $new_cwd]
         # The subagent transcripts moved with the session (path::move_session),
         # each keeping its place relative to the session's folder: re-key its
         # PathNode entry, node key, folder and parent_path so apply_child_cost's
@@ -3708,15 +3754,15 @@ oo::class create ::questlog::ui::SessionList {
             lappend new_cps $new_cp
         }
         my node_pset $sid all_child_paths $new_cps
-        # Create the destination folder through the single creator, placed by
-        # the cwd move_one holds (the resolver would not answer for a folder the
-        # scan has not touched). No draw needed; the move's rebuild re-lays it.
-        my ensure_folder [my node_pget $sid harness] $new_folder $new_cwd
+        # The destination folder, placed by the cwd move_one holds (the
+        # resolver would not answer for a folder the scan has not touched). No
+        # draw needed; the move's rebuild re-lays it.
+        set fid [my ensure_folder [my node_pget $sid harness] $new_folder $new_cwd]
         # Selection, pin and anchor key by the stable sid, which the move keeps, so
         # a re-parent carries them for free - nothing to re-key here.
         # The move's rebuild re-lays both headings from the derived totals; the
         # source folder settles as after any other leave.
-        my move $sid [my fid $new_folder]
+        my move $sid $fid
         my folder_after_leave $src_fid $src_folder
     }
 
@@ -3800,10 +3846,12 @@ oo::class create ::questlog::ui::SessionList {
             if {[my node_field $id rendered]} {
                 set m [my node_field $id start]
             } else {
-                set folder [my node_pget $id folder ""]
-                if {$folder ne "" && [my has_folder $folder] \
-                    && [my node_field [my fid $folder] rendered]} {
-                    set m [my node_field [my fid $folder] start]
+                set f [my node_field $id parent]
+                while {$f ne "" && [my node_field $f kind] ne "folder"} {
+                    set f [my node_field $f parent]
+                }
+                if {$f ne "" && [my node_field $f rendered]} {
+                    set m [my node_field $f start]
                 }
             }
         }

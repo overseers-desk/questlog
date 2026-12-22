@@ -59,6 +59,8 @@ proc scanpath {harness path} { return [$::Scan scan_path $harness $path] }
 proc resolvef {harness f}    { return "/tmp/proj" }
 proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop noop scanpath noop subagentsf noop]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 $SL apply_filter [dict create since 7d min_turns 2]
 
@@ -67,12 +69,12 @@ proc check {label expected} {
     global SL FOLDER fails
     # The folder's session paths come from its node's children (the public
     # folder_session_paths accessor); its count from the derived totals.
-    set l [$SL folder_session_paths $FOLDER]
+    set l [$SL folder_session_paths [fk]]
     set n [llength $l]
     set d [llength [lsort -unique $l]]
     set c 0
-    if {[$SL has_folder $FOLDER]} {
-        set c [dict get [$SL node_aggregate [$SL fid $FOLDER]] count]
+    if {[$SL has_folder [fk]]} {
+        set c [dict get [$SL node_aggregate [$SL fid [fk]]] count]
     }
     set ok [expr {$n == $d && $d == $c && $c == $expected}]
     if {!$ok} { incr fails }

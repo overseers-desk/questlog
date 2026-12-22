@@ -68,6 +68,8 @@ proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 
 set fails 0
@@ -78,7 +80,7 @@ proc check {name got want} {
     }
 }
 proc counts {} {
-    set subj [dict get [$::SL folder_subject [$::SL fid $::FOLDER]] subject]
+    set subj [dict get [$::SL folder_subject [$::SL fid [fk]]] subject]
     regexp {\(([^)]*)\)} $subj -> got
     return $got
 }
@@ -99,7 +101,7 @@ update
 
 $SL attr_filter_set bookmarked 1
 update
-check "bookmarked only: two rows shown" [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] count] 2
+check "bookmarked only: two rows shown" [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 2
 check "bookmarked only: heading reads 2 of 3" [counts] "2 of 3"
 check "B is rendered" [$SL sflag $Bp rendered] 1
 
@@ -113,7 +115,7 @@ $SL reconcile_one $Bp
 check "hidden re-derived at the toggle itself" [$SL sflag $Bp hidden] 1
 settle
 check "B left the view"                 [$SL sflag $Bp rendered] 0
-check "one shown row remains"           [dict get [$SL node_aggregate [$SL fid $FOLDER] 1] count] 1
+check "one shown row remains"           [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 1
 check "heading recounts to 1 of 3"      [counts] "1 of 3"
 check "no apply_attr_filters pass ran"  $::applies 0
 

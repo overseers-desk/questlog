@@ -70,7 +70,8 @@ write_session $SLAG    slag-1    3 0
 write_session $ANVIL   anvil-1   4
 write_session $QUENCH  quench-1  60
 write_session $CINDER  cinder-1  60 0
-foreach v {FORGE BELLOWS SLAG ANVIL QUENCH CINDER} { set F_$v [::harness::claude::folder_for_dir [set $v]] }
+# Each folder row's key, its directory.
+foreach v {FORGE BELLOWS SLAG ANVIL QUENCH CINDER} { set F_$v [file normalize [set $v]] }
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]

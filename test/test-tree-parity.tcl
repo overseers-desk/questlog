@@ -1,13 +1,14 @@
 #!/usr/bin/env wish9.0
 # The live list hangs each folder where the container rule would: one
 # corpus fed to ::questlog::path::container_tree (the rule as a pure
-# function over {folder dir} pairs) and streamed into a SessionList gives
+# function over directories) and streamed into a SessionList gives
 # the same parent for every folder, and the same label. The corpus mixes
 # the cases the rule decides: a root with sessions of its own, a child
 # folder, a chain of directories holding no folder, a branch point holding
 # none (whose children step up), a project whose sessions all fall outside
-# the window over several folders (a group row), a directory that is gone, and an
-# unrelated root. Every name fictional.
+# the window over several folders (a group row), a directory that is gone, an
+# unrelated root, and a directory reached through a symlink, whose two store
+# folders are one row. Every name fictional.
 
 package require Tcl 9
 package require Tk
@@ -32,10 +33,11 @@ unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
 
 proc noop {args} {}
 
-# A session that ran in cwd, filed under the folder Claude Code names for it.
+# A session that ran in cwd, filed under the folder Claude Code names for it:
+# the cwd as spelled, a symlink in it unresolved.
 proc write_session {cwd name ago {mkdir 1}} {
     if {$mkdir} { ::questlog::path::_real_file mkdir $cwd }
-    set folder [::harness::claude::folder_for_dir $cwd]
+    set folder [::harness::claude::encode_segment $cwd]
     set dir [file join $::SAND .claude projects $folder]
     ::questlog::path::_real_file mkdir $dir
     set path [file join $dir $name.jsonl]
@@ -63,23 +65,27 @@ set CORPUS {
     {proj/forge/bellows                9 1}
     {proj/forge/tongs/pliers          10 1}
     {proj/forge/quench                11 1}
+    {alias/quench                     12 1}
 }
-set entries [list]
+::questlog::path::_real_file mkdir [file join $SAND proj forge]
+::questlog::path::_real_file link -symbolic [file join $SAND alias] [file join $SAND proj forge]
+set dirs [list]
 set groups [list]
 set i 0
 foreach row $CORPUS {
     lassign $row rel ago exists
     set cwd [file join $SAND $rel]
-    set folder [write_session $cwd s[incr i] $ago $exists]
-    if {$ago > 30} { lappend groups [list $folder $cwd] } else { lappend entries [list $folder $cwd] }
-    dict set rel_of $folder $rel
+    write_session $cwd s[incr i] $ago $exists
+    set dir [file normalize $cwd]
+    if {$ago > 30} { lappend groups $dir } else { lappend dirs $dir }
+    dict set rel_of $dir $rel
 }
 
 # The rule's answer: for every folder, its parent folder ("" at a root) and
 # its label, root labels through the same home abbreviation the list uses.
 proc rule_of {nodes {parent ""} {dict {}}} {
     foreach node $nodes {
-        set key [lindex [dict get $node keys] 0]
+        set key [dict get $node dir]
         set label [dict get $node label]
         if {$parent eq ""} { set label [::questlog::path::pretty_home $label] }
         dict set dict $key [list $parent $label]
@@ -87,7 +93,7 @@ proc rule_of {nodes {parent ""} {dict {}}} {
     }
     return $dict
 }
-set rule [rule_of [::questlog::path::container_tree $entries $groups]]
+set rule [rule_of [::questlog::path::container_tree $dirs $groups]]
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]

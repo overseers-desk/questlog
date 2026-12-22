@@ -75,6 +75,8 @@ proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 
 set SL [::questlog::ui::SessionList new .s resolvef noop noop noop noop noop \
             noop scanpath noop subagentsf noop]
+# The key of the folder row FOLDER's sessions sit under.
+proc fk {} { return [$::SL folder_key claude $::FOLDER] }
 pack .s -fill both -expand 1
 
 set fails 0
@@ -110,12 +112,12 @@ check "the turns floor hides it" [$SL sflag $THIN hidden] 1
 after 600 [list set ::settled 1]
 vwait ::settled
 update
-check "the folder with nothing visible is detached" [$SL folder_attached $FOLDER] 0
+check "the folder with nothing visible is detached" [$SL folder_attached [fk]] 0
 
 # The admitted session now arrives into that detached folder. This is the flush
 # that threw.
 set ::bgerr ""
-check "the detached folder is still expanded" [$SL folder_expanded $FOLDER] 1
+check "the detached folder is still expanded" [$SL folder_expanded [fk]] 1
 $SL begin_batch
 if {[catch {$SL render_session_matches [match_for $THICK] [$::Scan scan_path claude $THICK]} err]} {
     set ::bgerr $err
@@ -129,7 +131,7 @@ check "the admitted session is in the model" [$SL has_session $THICK] 1
 after 600 [list set ::settled2 1]
 vwait ::settled2
 update
-check "the folder is drawn again" [$SL folder_attached $FOLDER] 1
+check "the folder is drawn again" [$SL folder_attached [fk]] 1
 check "the admitted session is drawn" [$SL sflag $THICK rendered] 1
 
 
@@ -150,7 +152,7 @@ proc settle {tag} {
 # lowering it rebuilds and re-attaches the folder before the arrival lands.
 $SL set_turns_view 5
 settle d1
-check "the folder detaches with every drawn row hidden" [$SL folder_attached $FOLDER] 0
+check "the folder detaches with every drawn row hidden" [$SL folder_attached [fk]] 0
 
 # A subagent match whose parent the floor admits. The parent is not in the
 # model yet, so it hydrates here, unrendered, into a detached folder - the
@@ -185,11 +187,11 @@ $SL add_scan_row [$::Scan scan_path claude $PARENT]
 update
 update
 check "the browsed folder is expanded and drawn" \
-    [expr {[$SL folder_expanded $FOLDER] && [$SL folder_attached $FOLDER]}] 1
+    [expr {[$SL folder_expanded [fk]] && [$SL folder_attached [fk]]}] 1
 $SL set_turns_view 7
 settle d2
 check "the browsed folder detaches when the floor empties it" \
-    [$SL folder_attached $FOLDER] 0
+    [$SL folder_attached [fk]] 0
 set ::bgerr ""
 if {[catch {$SL add_scan_row [$::Scan scan_path claude $FRESH]} err]} { set ::bgerr $err }
 update
@@ -200,10 +202,10 @@ check "a scan row into a detached folder raises nothing" $::bgerr ""
 # with the detached folder selected: the selection is model state and survives
 # the rebuild that dropped the heading.
 settle d3
-$SL folder_select $FOLDER
+$SL folder_select [fk]
 $SL set_turns_view 99
 settle d4
-check "the selected folder is detached" [$SL folder_attached $FOLDER] 0
+check "the selected folder is detached" [$SL folder_attached [fk]] 0
 set ::bgerr ""
 if {[catch {$SL relayout_content} err]} { set ::bgerr $err }
 update

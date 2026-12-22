@@ -124,10 +124,10 @@ check "three folders rendered" [llength [rootkeys]] 3
 
 # Arrival order is the mtime-descending stream order.
 set arrival [rootkeys]
-check "folders arrive newest-first" $arrival {proj-1 proj-2 proj-3}
+check "folders arrive newest-first" $arrival [lmap f {proj-1 proj-2 proj-3} { $SL folder_key claude $f }]
 
 # proj-1's sessions, captured under the default sort, are date-descending.
-set p1_date_order [$SL folder_session_paths proj-1]
+set p1_date_order [$SL folder_session_paths [$SL folder_key claude proj-1]]
 check "sessions stream date-descending within a folder" $p1_date_order $P1PATHS
 
 # Expected folder orders, derived from the live labels (not hard-coded), so the
@@ -152,7 +152,7 @@ check "labels are in ascending dictionary order" \
 
 # ---- 4: sessions within a folder keep date-descending order --------------
 check "a path sort leaves within-folder session order date-descending" \
-    [$SL folder_session_paths proj-1] $p1_date_order
+    [$SL folder_session_paths [$SL folder_key claude proj-1]] $p1_date_order
 
 # ---- 3: a second click flips to descending -------------------------------
 $SL set_sort path

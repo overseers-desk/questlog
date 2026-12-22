@@ -61,8 +61,9 @@ set SHUTTLE [file join $LOOM shuttle]
 set loom1    [write_session $LOOM    loom-1    1]
 set shuttle1 [write_session $SHUTTLE shuttle-1 2]
 set shuttle2 [write_session $SHUTTLE shuttle-2 3]
-set F_LOOM    [::harness::claude::folder_for_dir $LOOM]
-set F_SHUTTLE [::harness::claude::folder_for_dir $SHUTTLE]
+# Each folder row's key, its directory.
+set F_LOOM    [file normalize $LOOM]
+set F_SHUTTLE [file normalize $SHUTTLE]
 
 set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop {} {} {} 0]
