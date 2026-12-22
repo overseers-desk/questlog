@@ -990,8 +990,8 @@ oo::class create ::questlog::ui::SessionList {
 
     # A re-scanned row arriving for an attached path: the file changed on disk
     # (an unchanged mtime is a no-op), so replace the payload in place and
-    # settle what depends on it. The enumerated children are dropped for
-    # re-enumeration - a changed transcript may have grown or lost subagents.
+    # settle what depends on it. The enumerated children are dropped and listed
+    # again - a changed transcript may have grown or lost subagents.
     # Cost fields do not ride a scan row, so the freshened payload is costless
     # and the app's cost gate re-prices it - correct for a file whose spend
     # just changed, except while the session runs (the carry below). Selection,
@@ -1004,9 +1004,16 @@ oo::class create ::questlog::ui::SessionList {
         # A running session freshens on every poll tick, and a costless payload
         # would queue a whole-transcript re-parse through the app's cost gate
         # each time: while it runs the priced fields carry over, lagged, and
-        # the quit tick (reconcile_running) settles the one re-price.
+        # the quit tick (reconcile_running) settles the one re-price. A subagent
+        # already priced keeps its figures the same way.
+        set held [dict create]
         if {![dict exists $row cost_usd]
             && [my is_running [file rootname [file tail $path]]]} {
+            foreach cp [my sget $path all_child_paths] {
+                if {[my sget $cp cost] eq ""} continue
+                dict set held $cp [dict filter [my node_payload [my sid $cp]] key \
+                    cost turns duration_secs human_secs model context_pct]
+            }
             foreach k {cost turns duration_secs human_secs model context_pct
                        own_cost own_turns own_duration_secs own_human_secs
                        own_model own_context_pct input_tokens output_tokens
@@ -1019,6 +1026,10 @@ oo::class create ::questlog::ui::SessionList {
         my node_set $sid expanded 0
         my drop_child_nodes $sid
         dict set Nodes $sid payload $payload
+        if {[dict getdef $row has_subagents 0]} {
+            my ensure_children_enumerated $path [dict getdef $row children ""] $held
+            my recompute_parent_totals $path
+        }
         my mark_heading_dirty $folder
         my node_set $sid hidden [expr {![my attr_admits $sid]}]
         if {[my sflag $path hidden]} {
@@ -1644,13 +1655,15 @@ oo::class create ::questlog::ui::SessionList {
     # matches arrive. A pool-scanned row carries its children with it, already
     # enumerated in the worker; a caller without them in hand (a search-attached
     # row, the reconcile paths) passes "" and the scanner seam enumerates here.
-    method ensure_children_enumerated {path {children ""}} {
+    # held maps a child's path to the priced figures it keeps.
+    method ensure_children_enumerated {path {children ""} {held {}}} {
         if {[my sget $path children_listed]} return
         if {$children eq ""} { set children [{*}$OnSubagents $path] }
         set listed [list]
         foreach crow $children {
-            my child_add_model $path $crow
-            lappend listed [dict get $crow path]
+            set cp [dict get $crow path]
+            my child_add_model $path $crow [dict getdef $held $cp {}]
+            lappend listed $cp
         }
         my sset $path all_child_paths $listed
         my sset $path children_listed 1
@@ -1660,7 +1673,7 @@ oo::class create ::questlog::ui::SessionList {
     # meta only, parented to its session node but not yet attached to the
     # rendered subset (that is the session node's children). Guarded so a later
     # re-enumeration cannot wipe hits already attached from a match.
-    method child_add_model {parent crow} {
+    method child_add_model {parent crow {priced {}}} {
         set cp [dict get $crow path]
         if {[my has_session $cp]} return
         set label [dict getdef $crow description ""]
@@ -1668,7 +1681,7 @@ oo::class create ::questlog::ui::SessionList {
         if {$label eq ""} {
             set label [dict getdef $crow agent_id [file rootname [file tail $cp]]]
         }
-        set cid [my node_new subagent [my sid $parent] $cp [dict create \
+        set cid [my node_new subagent [my sid $parent] $cp [dict merge [dict create \
             parent_path [dict getdef $crow parent_path ""] \
             folder [dict getdef $crow folder ""] \
             when [my fmt_time [dict getdef $crow mtime 0]] \
@@ -1678,10 +1691,11 @@ oo::class create ::questlog::ui::SessionList {
             context_pct "" \
             agent_type [dict getdef $crow agent_type ""] \
             agent_id [dict getdef $crow agent_id [file rootname [file tail $cp]]] \
-            label $label hits [list] count 0 open_lineoff 0]]
+            label $label hits [list] count 0 open_lineoff 0] $priced]]
         dict set PathNode $cp $cid
-        # Trigger the cost pass for the subagent immediately.
-        {*}$OnSubagentCost $cp
+        # Trigger the cost pass for the subagent immediately, unless it came
+        # with its figures.
+        if {$priced eq ""} { {*}$OnSubagentCost $cp }
     }
 
     # Base-class override for a rebuild's recursion. A session's subagents are drawn
@@ -3402,7 +3416,11 @@ oo::class create ::questlog::ui::SessionList {
                 if {![catch {file mtime $path} m] && $m != [my sget $path mtime 0]} {
                     {*}$OnScanPath $path
                 }
-                if {[my sget $path cost] ne ""} { {*}$OnSubagentCost $path }
+                if {[my sget $path cost] ne ""} {
+                    foreach p [list $path {*}[my sget $path all_child_paths]] {
+                        {*}$OnSubagentCost $p
+                    }
+                }
             }
         }
         # The subtree bound is hard, even for a running session: a live session in

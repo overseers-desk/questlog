@@ -188,6 +188,48 @@ check "A retained after quitting" [$SL has_session $Ap] 1
 check "unchanged quit asked for the completion re-price" [expr {$Ap in $::COSTQ}] 1
 check "lagged cost still shown until the re-price lands" [$SL sget $Ap cost] 1.23
 
+# --- 4b. A session's figures take in its subagents, and a refresh keeps them: it
+# lists them again, one already priced keeps its price while the session runs,
+# and one that has just started is asked for. When the session ends, they are
+# all priced again with it.
+proc price {path usd turns} {
+    $::SL refresh_cost $path [dict create cost_usd $usd turns $turns]
+    update
+}
+proc figures {} { return [list [$::SL sget $::Sp cost] [$::SL sget $::Sp turns]] }
+proc rewrite {prompts secs} {
+    write_session $::Sp $::cwdA $prompts $secs
+    file mtime $::Sp $secs
+}
+set Sp [file join $dirA ssss.jsonl]
+set sub1 [file join $dirA ssss subagents agent-one.jsonl]
+set sub2 [file join $dirA ssss subagents agent-two.jsonl]
+rewrite {s-first s-second} [expr {$NOW - 60}]
+write_session $sub1 $cwdA {one} [expr {$NOW - 60}]
+set_running s.json ssss $cwdA
+tick
+price $Sp 1.0 2
+price $sub1 2.0 1
+check "a session's figures take in its subagent" [figures] {3.0 3}
+write_session $sub2 $cwdA {two} [expr {$NOW - 50}]
+rewrite {s-first s-second s-third} [expr {$NOW - 40}]
+set ::COSTQ [list]
+tick
+check "a refresh while it runs keeps the subagent's part" [figures] {3.0 3}
+check "and asks for the price of the new subagent alone" $::COSTQ [list $sub2]
+price $sub2 0.5 1
+check "which then joins the figures" [figures] {3.5 4}
+rewrite {s-first s-second s-third s-fourth} [expr {$NOW - 30}]
+set_quit s.json
+set ::COSTQ [list]
+tick
+check "the quit tick asks for every subagent again" \
+    [lmap p [list $sub1 $sub2] {expr {$p in $::COSTQ}}] {1 1}
+price $Sp 1.5 4
+price $sub1 2.0 1
+price $sub2 0.75 1
+check "and the finished session's figures have them all" [figures] {4.25 6}
+
 # --- 5. No background error the whole way through.
 check "no background error" $::bgerr ""
 
