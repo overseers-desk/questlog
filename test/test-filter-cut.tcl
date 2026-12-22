@@ -108,7 +108,7 @@ proc banner {} {
 }
 proc settle {} { update; after 400; update }
 
-# What the live registry reports (ui/live.tcl's shape: uuid -> {path cwd}), and
+# What the live registry reports (ui/live.tcl's shape: {harness id} -> {path cwd}), and
 # the running set the list already takes each tick. B is running; no search the
 # list ran would have loaded it.
 set MEMBERS [dict create {claude bbbb} [dict create harness claude path $Bp cwd $OUTSIDE]]

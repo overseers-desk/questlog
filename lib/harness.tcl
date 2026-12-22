@@ -60,10 +60,10 @@ namespace eval ::questlog::harness {
     #                   holds the state, and the text it returns is plain, not
     #                   JSON-escaped.
     #   row_line        what the line adds to the session's row: a dict with
-    #                   any of origin (interactive or headless, from the
-    #                   opening line), cwd, ts (the first timestamp that
-    #                   counts), assistant 1,
-    #                   turn 1 (a prompt of any kind, typed or queued) with prompt <text> on
+    #                   any of origin (interactive, or headless for a run
+    #                   nobody typed into; from the opening line), cwd, ts
+    #                   (the first timestamp that counts), assistant 1, turn 1
+    #                   (a prompt of any kind, typed or queued) with prompt <text> on
     #                   the session's first, name (one given to the session)
     #                   and title (one the harness generated)
     #   tail_line       what the line says of where the session ended up: any

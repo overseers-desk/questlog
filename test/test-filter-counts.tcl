@@ -7,9 +7,9 @@
 #
 # A filter filters loaded rows only, so a true member the search never loaded is
 # invisible; filter_cut is the arithmetic that surfaces that cut. The caller hands
-# it the membership the filters jointly claim (full_set, uuid-keyed) gathered
+# it the membership the filters jointly claim (full_set, keyed by session) gathered
 # outside the search, which with two filters on is the intersection of their sets
-# (filter_members), and the uuids the list has loaded. The cut is a member absent
+# (filter_members), and the sessions the list has loaded. The cut is a member absent
 # from the loaded set, never a loaded row a filter merely hides. No filter on, or
 # no membership context, means no cut reported.
 # Tk-free: hand-built state, loaded-uuid and set dicts drive the procs directly.

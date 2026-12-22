@@ -29,7 +29,7 @@ namespace eval ::questlog::ui {
 #
 # Agent names the harness that wrote the session, and on a folder row every
 # harness whose sessions it holds, each by its tag; it sorts as text. It sits
-# right of Date, so it is the second last column a narrowing pane drops, and a
+# right of Date, so a narrowing pane drops it only after every column but Date, and a
 # folder heading's name still runs across its own empty Date cell. It is laid only
 # for a non-empty `agents`, the harness tags a folder row can hold (the list's
 # Agents), and its sample is a folder holding them all.

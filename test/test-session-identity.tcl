@@ -169,13 +169,15 @@ check "read from the newer file" [$SL sget $y2 first_user] "the newer one"
 
 # ---- an idle rollout compressed to .jsonl.zst --------------------------------
 
-set z [rollout $WIDGETS 3 0 04 "to be compressed" 12]
-arrive $z
-exec zstd -q --rm -- $z
-arrive $z.zst
-check "a rollout renamed to .jsonl.zst: the row follows" [thread_paths 3] [list $z.zst]
-check "the compressed file is read" [$SL sget $z.zst first_user] "to be compressed"
-check "the store audit is clean after the compression" [$SL audit] {}
+if {[auto_execok zstd] ne ""} {
+    set z [rollout $WIDGETS 3 0 04 "to be compressed" 12]
+    arrive $z
+    exec zstd -q --rm -- $z
+    arrive $z.zst
+    check "a rollout renamed to .jsonl.zst: the row follows" [thread_paths 3] [list $z.zst]
+    check "the compressed file is read" [$SL sget $z.zst first_user] "to be compressed"
+    check "the store audit is clean after the compression" [$SL audit] {}
+}
 
 # ---- a Claude Code session and a Codex thread given one id ------------------
 

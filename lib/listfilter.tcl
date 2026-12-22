@@ -8,10 +8,10 @@ package require Tcl 9
 # state, attr_admits answers whether a node passes. This namespace holds only
 # the pure arithmetic the base class does not do: which filters are active,
 # which of them can name what the search left on disk, the membership two
-# filters jointly claim, and the cut - the members no loaded row carries. Each reads the base class's filter state
-# dict (attr_filter_all shape: one entry per filterable attribute in the order
-# the list declares them, a bool's flag 0|1 or an enum's excluded values) and
-# answers without touching Tk or a node.
+# filters jointly claim, and the cut - the members no loaded row carries. Each
+# reads the base class's filter state dict (attr_filter_all shape: one entry per
+# filterable attribute in the order the list declares them, a bool's flag 0|1 or
+# an enum's excluded values) and answers without touching Tk or a node.
 #
 # A namespace of pure functions over that state, not a class: the same issue-67
 # reasoning as ::questlog::scan - no joint state, no named global, tell-don't-ask
