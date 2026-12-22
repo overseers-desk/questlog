@@ -77,7 +77,7 @@ questlog --markdown -C 3 --since 7d --keyword "race condition"
 questlog show <id|session file>
 ```
 
-Prints a session as a readable transcript, each turn anchored by its record number so a conclusion can be quoted and cited. The argument is a `uuid` from a prior `--json` hit, or a path. This is how to recall what was said or decided in an earlier session, rather than reading the raw JSONL.
+Prints a session as a readable transcript, each turn anchored by its record number so a conclusion can be quoted and cited. The argument is a session's id (the `uuid` of a prior `--json` hit) or a path. This is how to recall what was said or decided in an earlier session, rather than reading the raw JSONL.
 
 `--dialogue` drops the machinery - tool calls, their results, thinking - and leaves the conversation. A `:roles` suffix of `user` or `assistant` keeps one side of it alone. On a query it thins the hits shown, not the sessions returned; a region on the clause, such as `--keyword:user`, confines the match itself. The replies outweigh the prompts by an order of magnitude. A session too large to read whole is read as its prompts first: they say what the human wanted and where the work turned. The anchors are then the way back in for the few replies worth the tokens.
 
