@@ -47,7 +47,7 @@ proc ::harness::claude::layout {} {
 }
 
 proc ::harness::claude::owns_line {line} {
-    return [expr {[string first {"sessionId":"} $line] >= 0}]
+    return [regexp {"sessionId":\s*"} $line]
 }
 
 # CLAUDE_CONFIG_DIR moves the directory wherever the user points it; "" when

@@ -164,6 +164,10 @@ check "each owns its own opening lines and not the other's" \
     [list [::questlog::harness::of_file $typed] [::questlog::harness::of_file $claude] \
           [::harness::claude::owns_line [gets [set fh [open $typed]]][close $fh]]] \
     [list codex claude 0]
+set spaced {{"type": "session-owner", "sessionId": "a6f49207"}}
+check "an opening line with a space after each colon is still Claude Code's" \
+    [list [::harness::claude::owns_line $spaced] [::harness::codex::owns_line $spaced]] \
+    {1 0}
 
 # ---- rows ------------------------------------------------------------------------
 
