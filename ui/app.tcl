@@ -804,9 +804,12 @@ proc ::questlog::ui::app::update_spinner {} {
 # the list comes from. A noun phrase, not a verb, so the resting bar does not
 # read as work in progress (the spinner, not the wording, signals activity). The
 # browse default behind refresh_status. (No "this Mac": the design's wording is
-# from a macOS mock; questlog is the native Linux tool.)
+# from a macOS mock; questlog is the native Linux tool.) It names the stores on
+# disk, or, with none, every place it looked.
 proc ::questlog::ui::app::bounds_status {} {
-    set pretty [join [lmap harness [::questlog::harness::names] {
+    set stores [::questlog::harness::stored]
+    if {![llength $stores]} { set stores [::questlog::harness::names] }
+    set pretty [join [lmap harness $stores {
         ::questlog::path::pretty_home [::harness::${harness}::root]
     }] ", "]
     return "$pretty · Claude Code CLI sessions · [corpus_count] total"

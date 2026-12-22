@@ -1,8 +1,8 @@
 #!/usr/bin/env wish9.0
 # The Agent column and filter of the session list. With a Claude Code store and
-# a Codex store on disk the list lays an Agent column left of Ctx%: a session
+# a Codex store on disk the list lays an Agent column ahead of Date: a session
 # row shows its harness's label, a folder row holding both harnesses' sessions
-# shows both labels, and the column sorts as text. The strip carries an agent
+# shows both labels, the column leads the metadata strip, and it sorts as text. The strip carries an agent
 # filter that narrows the list to one harness and back. With one store on disk
 # the list has neither the column nor the filter. The corpus, under a sandbox
 # $HOME, is invented.
@@ -122,8 +122,10 @@ update
 set WFID [$SL fid [::questlog::path::resolved $WIDGETS]]
 set GFID [$SL fid [::questlog::path::resolved $GEARS]]
 set ids [column_ids $SL]
-check "the Agent column is laid, left of Ctx%" \
-    [lrange $ids [lsearch $ids ah] [lsearch $ids context]] {ah agent context}
+check "the Agent column leads the strip, left of Date" [lrange $ids 0 1] {agent date}
+check "it is the last column a narrow pane keeps" \
+    [apply {{sl} { wm geometry . 360x600; update; lmap c [$sl laid_columns] { lindex $c 0 } }} $SL] agent
+wm geometry . 1400x800; update
 check "its header reads Agent" [lindex [lsearch -inline -index 0 [$SL column_spec] agent] 1] Agent
 check "a Claude Code session shows its harness" [cell $SL [$SL sid $c1] agent] "Claude Code"
 check "a Codex thread shows its harness" [cell $SL [$SL sid $x1] agent] Codex

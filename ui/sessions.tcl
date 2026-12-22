@@ -28,9 +28,10 @@ namespace eval ::questlog::ui {
 # row's "⋯" overflow control and is not sortable.
 #
 # Agent names the harness that wrote the session, and on a folder row every
-# harness whose sessions it holds; it sorts as text. It is laid only for a
-# non-empty `agents`, the harness labels a folder row can hold (the list's
-# Agents), and its sample is a folder holding them all.
+# harness whose sessions it holds; it sorts as text. It leads the strip, so it
+# is the last column a narrowing pane drops. It is laid only for a non-empty
+# `agents`, the harness labels a folder row can hold (the list's Agents), and
+# its sample is a folder holding them all.
 proc ::questlog::ui::session_columns {{agents {}}} {
     set cols {
         {date     Date     {Wed 30 May 12:30} right 1}
@@ -44,7 +45,7 @@ proc ::questlog::ui::session_columns {{agents {}}} {
         {actions  {}       {⋯}                right 0}
     }
     if {[llength $agents]} {
-        set cols [linsert $cols 6 [list agent Agent [join $agents ", "] right 1]]
+        set cols [linsert $cols 0 [list agent Agent [join $agents ", "] right 1]]
     }
     return $cols
 }
@@ -2157,8 +2158,8 @@ oo::class create ::questlog::ui::SessionList {
     # A folder heading carries the sums of what it shows, formatted as the rows
     # format their own, through the date cell (empty, so its sums tab under
     # the rows' columns) to A/H; a sum with nothing in it is blank rather
-    # than "$0.00" or "00:00". Agent, which follows A/H, names the harnesses
-    # of the sessions it shows.
+    # than "$0.00" or "00:00". Agent, which leads the strip, names the
+    # harnesses of the sessions it shows.
     method cell_values {node} {
         set kind [my node_field $node kind]
         if {$kind eq "folder"} {
@@ -2169,7 +2170,9 @@ oo::class create ::questlog::ui::SessionList {
             set out [lmap col {date size cost turns duration ah} {
                 list $col [dict get $cells $col]
             }]
-            if {[llength $Agents]} { lappend out [list agent [my agent_text $harnesses]] }
+            if {[llength $Agents]} {
+                set out [linsert $out 0 [list agent [my agent_text $harnesses]]]
+            }
             return $out
         }
         set cells [my meta_cells [my node_payload $node]]
