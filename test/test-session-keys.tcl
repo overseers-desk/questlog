@@ -8,7 +8,7 @@
 # has B selected, so a leak shows as B opened or B's command on the clipboard.
 #
 # Runs under wish (it builds the list, toolbar and viewer). Standalone:
-# DISPLAY=:95 wish9.0 test-session-keys.tcl
+# DISPLAY=:99 wish9.0 test-session-keys.tcl
 
 package require Tcl 9
 package require Tk

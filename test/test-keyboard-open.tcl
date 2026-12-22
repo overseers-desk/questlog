@@ -1,6 +1,6 @@
 #!/usr/bin/env wish9.0
 # The keyboard verbs the context menu advertises (issue #53). Return opens the
-# selected session and Ctrl+R copies its resume command; the app binds both to
+# selected session and Ctrl+R copies its resume command; the app's keys call
 # SessionList open_selected / copy_selected_resume. Each acts on a lone
 # selection and no-ops otherwise, so the -accelerator hints never lie. This
 # drives those two methods directly.
