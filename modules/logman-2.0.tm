@@ -29,7 +29,9 @@
 #   cwd          the working directory
 #   isSidechain  true on a subagent's record held in its parent's file
 # A tool_use block also carries paths, the files the use touches (possibly
-# none), and its input's keys come in the order a reader is shown them.
+# none), and ops, what it did to each, in the same order: read, write (made
+# it new, or wrote it whole), edit, delete, or "" where the harness cannot
+# say; its input's keys come in the order a reader is shown them.
 # On top of the shape, the stamps logman reads, each absent where it does not
 # hold:
 #   _turn 1      it opens a turn: a prompt the user wrote, as against one
@@ -782,10 +784,10 @@ proc ::logman::dialogue_body {rec {roles {}}} {
 }
 
 # Walk an assistant record's tool_use blocks. Returns one dict per block:
-#   {id <tool_use id>  name <tool>  path <the first of its paths, or "">
+#   {id <tool_use id>  name <tool>  files <{op path} for each of its paths>
 #    rendered <NAME(args)>  text <uncapped argument values, whitespace-collapsed>}
 # The id is the key the call's tool_result, and a harness's line_asks, answer
-# to. The `file` criterion matches path by suffix. `text` is the uncapped join
+# to. The `file` criterion matches a path by suffix. `text` is the uncapped join
 # of the input values, which the `tool` criterion matches a key against by
 # substring, so a path inside a shell redirect (`gen.py > out.json`) is
 # caught. `rendered` is the format_tool_use_full display form. Empty for
@@ -810,7 +812,9 @@ proc ::logman::record_tool_uses {rec} {
             }
         }
         lappend out [dict create id [dict getdef $blk id ""] name $name \
-                         path [lindex [dict getdef $blk paths {}] 0] \
+                         files [lmap p [dict getdef $blk paths {}] o [dict getdef $blk ops {}] {
+                             list $o $p
+                         }] \
                          rendered [format_tool_use_full $name $input] \
                          text [string trim [join $vals " "]]]
     }

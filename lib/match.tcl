@@ -135,17 +135,15 @@ proc ::questlog::match::window_at {s a b lead trail} {
     return $win
 }
 
-# op_toolset op - the tool names a file `op` matches. `wrote` is the created-
-# or-edited merge the GUI presents; the finer `write` and `edit` are the ops the
-# CLI keeps; `either` is the union. An unknown op falls back to the union, the
-# widest set.
-proc ::questlog::match::op_toolset {op} {
+# 1 iff a file leaf's op admits a tool use that did use_op to a file (an op
+# of logman's record form). `wrote` is the created-or-edited merge the GUI
+# presents; the finer `write` and `edit` are the ops the CLI keeps; `either`,
+# and an op not known here, admit any use the harness could name an op for.
+proc ::questlog::match::op_admits {op use_op} {
     switch -- $op {
-        read    { return {Read} }
-        write   { return {Write} }
-        edit    { return {Edit MultiEdit NotebookEdit} }
-        wrote   { return {Write Edit MultiEdit NotebookEdit} }
-        default { return {Read Write Edit MultiEdit NotebookEdit} }
+        read - write - edit { return [expr {$use_op eq $op}] }
+        wrote               { return [expr {$use_op in {write edit}}] }
+        default             { return [expr {$use_op ne ""}] }
     }
 }
 
@@ -204,16 +202,17 @@ proc ::questlog::match::eval_tree {node effsat} {
 }
 
 # leaf_record_hit leaf rec nocase - the evidence one parsed record gives for one
-# leaf clause. Returns {sat hits pending}: sat is 1 iff the leaf matches somewhere in
-# this record, and hits is the list of {btype content} snippets it would
-# contribute. A keyword or regex leaf walks the record's content blocks narrowed
-# by its region set (empty = anywhere); a tool leaf walks the record's tool_uses
-# - a file leaf by the op's tool set and a path tail, a tool leaf by name with
-# an empty or substring key. nocase governs keyword matching only; a regex
-# carries its own case (folding someone's pattern would be wrong). An asked tool
-# leaf cannot settle on the call alone, since whether Claude Code asked is
-# recorded on the call's result: its matching calls come back as pending, a list
-# of {tool_use_id content}, for scan_file to settle when their results arrive.
+# leaf clause. Returns {sat hits pending}: sat is 1 iff the leaf matches
+# somewhere in this record, and hits is the list of {btype content} snippets it
+# would contribute. A keyword or regex leaf walks the record's content blocks
+# narrowed by its region set (empty = anywhere); a tool leaf walks the record's
+# tool_uses - a file leaf by what each use did to a file and a path tail, a tool
+# leaf by name with an empty or substring key. nocase governs keyword matching
+# only; a regex carries its own case (folding someone's pattern would be wrong).
+# An asked tool leaf cannot settle on the call alone, since whether Claude Code
+# asked is recorded on the call's result: its matching calls come back as
+# pending, a list of {tool_use_id content}, for scan_file to settle when their
+# results arrive.
 proc ::questlog::match::leaf_record_hit {leaf rec nocase} {
     set hits [list]
     set pending [list]
@@ -252,19 +251,26 @@ proc ::questlog::match::leaf_record_hit {leaf rec nocase} {
             foreach t [::logman::record_tool_uses $rec] {
                 if {$sel eq "file"} {
                     # The path is matched from the right, so a bare filename
-                    # finds it in any directory; `file` rides only on the
-                    # file-touching tools the op selects. The tail must sit on a
-                    # name boundary - the whole path, or preceded by "/" or "." -
-                    # so main.tcl never matches domain.tcl mid-word, while a
-                    # dotted partial (spar-dispatcher-initcmd.tcl inside
+                    # finds it in any directory, on a file the use did what the
+                    # op admits to. The tail must sit on a name boundary - the
+                    # whole path, or preceded by "/" or "." - so main.tcl never
+                    # matches domain.tcl mid-word, while a dotted partial
+                    # (spar-dispatcher-initcmd.tcl inside
                     # spar-manager.spar-dispatcher-initcmd.tcl) and a needle
                     # opening with "." (an extension search) still land.
-                    if {[dict get $t name] ni [::questlog::match::op_toolset $spec]} continue
-                    set tp [dict get $t path]
-                    set off [expr {[string length $tp] - [string length $val]}]
-                    if {!($off >= 0 && [string range $tp $off end] eq $val
-                        && ($off == 0 || [string index $tp $off-1] in {/ .}
-                            || [string index $val 0] eq "."))} continue
+                    set touched 0
+                    foreach f [dict get $t files] {
+                        lassign $f op tp
+                        if {![::questlog::match::op_admits $spec $op]} continue
+                        set off [expr {[string length $tp] - [string length $val]}]
+                        if {$off >= 0 && [string range $tp $off end] eq $val
+                            && ($off == 0 || [string index $tp $off-1] in {/ .}
+                                || [string index $val 0] eq ".")} {
+                            set touched 1
+                            break
+                        }
+                    }
+                    if {!$touched} continue
                 } else {
                     # A use of the named tool whose invocation text contains the
                     # key (an empty key = any use of that tool).

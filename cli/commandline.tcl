@@ -139,23 +139,44 @@ $::questlog::cli::commandline::CL option --dialogue -section dialogue \
 
 # ---- clauses ---------------------------------------------------------------
 
-$::questlog::cli::commandline::CL section clause {clauses:} -note {
-    {}
-    {A tool selector is read, write, edit or file for a file the session touched,}
-    {or the name of a tool (Bash, Grep, ...) it used, whose value is then a key its}
-    {invocation contains (an empty key = any use).}
-    {}
-    {A path-tail is matched from the right, as a literal, not a glob: 'scan.tcl' finds}
-    {the file in any directory, and 'lib/scan.tcl' any path ending that way. The tail}
-    {starts at a '/' or a '.', so '.tcl' and 'tcl' both find every Tcl file, while}
-    {'an.tcl' finds none.}
-    {}
-    {A region-list confines a needle to part of the transcript: user, assistant,}
-    {tool-use, tool-result, any (the default). names is not a transcript slice but}
-    {the session's name history - every title it has worn - so --keyword:names finds}
-    {a session by a name it once bore. Unambiguous prefixes are accepted, and a comma}
-    {joins them for OR, e.g. --keyword:user,assi <needle>.}
+# The tools each harness's records name, a block of lines per harness that
+# names any, for the clause section's note.
+proc ::questlog::cli::commandline::tool_lines {} {
+    set out [list]
+    foreach h [::questlog::harness::names] {
+        set names [::harness::${h}::tools]
+        if {![llength $names]} continue
+        set line "  [::harness::${h}::label]:"
+        foreach name $names {
+            if {[string length "$line $name,"] > 84} {
+                lappend out $line
+                set line "   "
+            }
+            append line " $name,"
+        }
+        lappend out [string trimright $line ,]
+    }
+    return $out
 }
+
+$::questlog::cli::commandline::CL section clause {clauses:} -note [list \
+    {} \
+    {A tool selector is read, write, edit or file for a file the session touched,} \
+    {and otherwise the name of a tool it used, in any case, whose value is then a key} \
+    {its invocation contains (an empty key = any use). The tools a harness names,} \
+    {beside any a plugin or server adds:} \
+    {*}[::questlog::cli::commandline::tool_lines] \
+    {} \
+    {A path-tail is matched from the right, as a literal, not a glob: 'scan.tcl' finds} \
+    {the file in any directory, and 'lib/scan.tcl' any path ending that way. The tail} \
+    {starts at a '/' or a '.', so '.tcl' and 'tcl' both find every Tcl file, while} \
+    {'an.tcl' finds none.} \
+    {} \
+    {A region-list confines a needle to part of the transcript: user, assistant,} \
+    {tool-use, tool-result, any (the default). names is not a transcript slice but} \
+    {the session's name history - every title it has worn - so --keyword:names finds} \
+    {a session by a name it once bore. Unambiguous prefixes are accepted, and a comma} \
+    {joins them for OR, e.g. --keyword:user,assi <needle>.}]
 
 # The GUI's search box splits its text on space and quotes a phrase with '"', and
 # its regions selector is one setting for the whole box, so a needle carrying a

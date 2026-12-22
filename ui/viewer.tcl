@@ -1930,7 +1930,7 @@ oo::class create ::questlog::ui::Viewer {
         } else {
             # A hit on a record's first line would excerpt the role label too,
             # and the row already leads with the role - "ASSISTANT ·
-            # ...ASSISTANT Write(" read twice. Start the excerpt where the
+            # ...ASSISTANT Tool(" read twice. Start the excerpt where the
             # content does: past the fold glyph and the label, when the line
             # opens with them. modelchip trails the role label on an assistant
             # header line, and editchip does the same on a user one, so both
@@ -2230,7 +2230,7 @@ oo::class create ::questlog::ui::Viewer {
             foreach use [::logman::record_tool_uses $rec] {
                 lappend ToolLines [list [dict get $rec _line] [incr k] \
                     [::logman::record_timestamp $rec] [dict get $use name] \
-                    [dict get $use path] [dict getdef $rec _branch_depth 0]]
+                    [lindex [dict get $use files] 0 1] [dict getdef $rec _branch_depth 0]]
             }
         }
         set Records [list]

@@ -1108,12 +1108,23 @@ oo::class create ::questlog::ui::Toolbar {
         }
     }
 
+    # The picker offers the tools of each harness with a store, under the
+    # harness's label when there is more than one.
     method build_tool_menu {w commit} {
         ttk::menubutton $w -text "pick ▾" -menu $w.m -direction below
         menu $w.m -tearoff 0
-        foreach name {Bash Read Edit Write Grep Glob WebSearch WebFetch Task} {
-            $w.m add command -label $name \
-                -command [list [self] commit_tool_add $commit $name]
+        set tools [::questlog::search::tool_names]
+        set first 1
+        dict for {harness names} $tools {
+            if {[dict size $tools] > 1} {
+                if {!$first} { $w.m add separator }
+                $w.m add command -label [::harness::${harness}::label] -state disabled
+            }
+            set first 0
+            foreach name $names {
+                $w.m add command -label $name \
+                    -command [list [self] commit_tool_add $commit $name]
+            }
         }
     }
 }

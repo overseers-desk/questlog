@@ -220,6 +220,11 @@ proc ::harness::claude::running {} {
 
 proc ::harness::claude::keeps_file {} { return 1 }
 
+proc ::harness::claude::tools {} {
+    return {Bash Read Edit Write Grep Glob WebSearch WebFetch Agent Task Skill
+        MultiEdit NotebookEdit TaskCreate TaskUpdate TaskGet TaskList TodoWrite}
+}
+
 # ── reading ────────────────────────────────────────────────────────────────
 
 # {chan state}: the transcript at path open for one read, and the state its
@@ -615,12 +620,14 @@ proc ::harness::claude::_command_text {content} {
     return [string trim "[string trim $name] [string trim $args]"]
 }
 
-# A tool_use block with the paths it touches and its input keys in display
-# order: the identifying argument first, the rest as written.
+# A tool_use block with the paths it touches, what it did to them, and its
+# input keys in display order: the identifying argument first, the rest as
+# written.
 proc ::harness::claude::_tool_use {blk} {
     set input [dict getdef $blk input {}]
     if {[catch {dict size $input}]} {
         dict set blk paths {}
+        dict set blk ops {}
         return $blk
     }
     set paths {}
@@ -629,7 +636,10 @@ proc ::harness::claude::_tool_use {blk} {
     } elseif {[dict exists $input notebook_path]} {
         lappend paths [dict get $input notebook_path]
     }
+    set op [dict getdef {Read read  Write write  Edit edit  MultiEdit edit  NotebookEdit edit} \
+        [dict getdef $blk name ""] ""]
     dict set blk paths $paths
+    dict set blk ops [lmap p $paths { set op }]
     switch -- [dict getdef $blk name ""] {
         Bash        { set lead {command} }
         Read        { set lead {file_path} }

@@ -204,23 +204,36 @@ proc ::questlog::search::trim_pairs {pairs keep} {
     return $out
 }
 
+# The tools each harness's records name, as a dict harness -> names in the
+# order its `tools` entry gives: the harnesses with a store on disk, or every
+# harness while none has one.
+proc ::questlog::search::tool_names {} {
+    set harnesses [::questlog::harness::stored]
+    if {![llength $harnesses]} { set harnesses [::questlog::harness::names] }
+    set out [dict create]
+    foreach h $harnesses {
+        set names [::harness::${h}::tools]
+        if {[llength $names]} { dict set out $h $names }
+    }
+    return $out
+}
+
 # Map a CLI / launcher `tool:<selector>` token to a clause. Returns {file <op>}
-# when the selector is a file op (read / write / edit / file), else {tool <name>}
-# with the tool name canonicalised - the known built-ins title-cased, an unknown
-# selector (an MCP tool, or an exact name) passing through verbatim. The caller
-# appends the user's value: a path tail for file, a key for tool. One home for
-# the selector vocabulary the headless CLI and the GUI launcher both parse.
+# when the selector is a file op (read / write / edit / file), else {tool
+# <name>}: the tool of a tool_names harness whose name the selector spells in
+# any case, or the selector verbatim (a tool no harness lists, such as an MCP
+# server's). The caller appends the user's value: a path tail for file, a key
+# for tool.
 proc ::questlog::search::tool_selector {selector} {
     set file_ops {read read  write write  edit edit  file either}
-    set tool_names {bash Bash  grep Grep  glob Glob  read Read  write Write \
-        edit Edit  multiedit MultiEdit  notebookedit NotebookEdit \
-        websearch WebSearch  webfetch WebFetch  task Task  agent Agent \
-        taskcreate TaskCreate  taskupdate TaskUpdate  taskget TaskGet \
-        tasklist TaskList  todowrite TodoWrite  skill Skill}
     if {[dict exists $file_ops $selector]} {
         return [list file [dict get $file_ops $selector]]
     }
-    return [list tool [dict getdef $tool_names [string tolower $selector] $selector]]
+    dict for {h names} [tool_names] {
+        set i [lsearch -exact -nocase $names $selector]
+        if {$i >= 0} { return [list tool [lindex $names $i]] }
+    }
+    return [list tool $selector]
 }
 
 # clauses_any clauses - 1 iff there is at least one leaf clause. Used by the
@@ -279,8 +292,8 @@ set ::questlog::search::WorkerScript {
 # or {name key} tool value. Each leaf is session-satisfied once a record matches
 # it; a session qualifies when the tree (adjacency AND, --or, --not) holds over
 # those per-leaf truths. A regex matches a content block in its regions; a file
-# value matches a tool_use whose tool name is in the op's set and whose path ends
-# with the value, so a bare filename matches that file in any directory; a tool
+# value matches a tool_use that did what the op admits to a path ending with
+# the value, so a bare filename matches that file in any directory; a tool
 # value matches a use of the named tool whose invocation text contains the key
 # (empty key = any use).
 #

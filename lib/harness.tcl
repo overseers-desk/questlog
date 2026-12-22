@@ -75,6 +75,9 @@ namespace eval ::questlog::harness {
     #                   tallyman's header states them
     #   records         the line as a list of records in the form logman's
     #                   header states
+    #   tools           the names of the tools its records name, as they are
+    #                   spelt there, the most sought first; a record may name a
+    #                   tool outside it, such as one a plugin or server adds
     #   cli_version     the version of the agent CLI that wrote the session
     #                   file opening with line, "" where the line names none
     #   line_asks       the permission asks the line records, one dict per
@@ -122,6 +125,7 @@ namespace eval ::questlog::harness {
         tail_line      {{line statevar}  1 {}}
         cost_line      {{line statevar}  1 {}}
         records        {{line statevar}  1 {}}
+        tools          {{}               0 {return {}}}
         cli_version    {{line}           0 {return {}}}
         line_asks      {{line}           0 {return {}}}
         resume         {{id cwd fork}        0 {return {}}}

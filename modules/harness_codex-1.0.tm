@@ -126,6 +126,11 @@ namespace eval ::harness::codex {}
 
 proc ::harness::codex::label {} { return Codex }
 
+proc ::harness::codex::tools {} {
+    return {CommandExecution FileChange web.search ImageView image_gen.generation
+        clock.sleep WebSearch ImageGeneration}
+}
+
 proc ::harness::codex::_home {} {
     if {[info exists ::env(CODEX_HOME)] && $::env(CODEX_HOME) ne ""} {
         return $::env(CODEX_HOME)
@@ -803,23 +808,26 @@ proc ::harness::codex::_item_records {it base written statevar} {
             return [list [_system $base $note _notice $note]]
         }
     }
-    lassign [_tool $type $it [dict get $st cwd]] name input paths outcome result failed
+    lassign [_tool $type $it [dict get $st cwd]] name input paths ops outcome result failed
     set use [dict replace [_assistant $base [list [dict create type tool_use id $id \
-        name $name input $input paths $paths]] st] _final 0]
+        name $name input $input paths $paths ops $ops]] st] _final 0]
     if {!$outcome && !$failed} { return [list $use] }
     return [list $use [dict merge $base [dict create type user message [dict create \
         role user content [list [dict create type tool_result tool_use_id $id \
             content [list [_textblk $result]] is_error $failed]]]]]]
 }
 
-# {name input paths outcome result failed} for a tool item: the name the line
-# holds verbatim, the input as a reader is shown it, the files it names, 1 iff
-# the item has an outcome to show, its text, and 1 iff it failed. cwd is the
-# thread's directory, shown on a command only where the command ran elsewhere.
+# {name input paths ops outcome result failed} for a tool item: the name the
+# line holds verbatim, the input as a reader is shown it, the files it names
+# and what it did to each (an update that moves a file edits it under both
+# names), 1 iff the item has an outcome to show, its text, and 1 iff it
+# failed. cwd is the thread's directory, shown on a command only where the
+# command ran elsewhere.
 proc ::harness::codex::_tool {type it cwd} {
     set name $type
     set input [dict create]
     set paths [list]
+    set ops [list]
     set outcome 1
     set result ""
     set failed [expr {[dict getdef $it status completed] ni {completed null}}]
@@ -838,7 +846,10 @@ proc ::harness::codex::_tool {type it cwd} {
             if {$where ne "" && $where ne $cwd} { dict set input cwd $where }
             foreach pc [dict getdef $it parsed_cmd {}] {
                 set f [_null [dict getdef $pc path ""]]
-                if {$f ne "" && [dict getdef $pc type ""] eq "read"} { lappend paths $f }
+                if {$f ne "" && [dict getdef $pc type ""] eq "read"} {
+                    lappend paths $f
+                    lappend ops read
+                }
             }
             set result [_null [dict getdef $it aggregated_output ""]]
             set code [_null [dict getdef $it exit_code ""]]
@@ -852,10 +863,13 @@ proc ::harness::codex::_tool {type it cwd} {
             dict for {f ch} [dict getdef $it changes {}] {
                 set kind [dict getdef $ch type ""]
                 set to [_null [dict getdef $ch move_path ""]]
+                set op [dict getdef {add write  update edit  delete delete} $kind ""]
                 lappend paths $f
+                lappend ops $op
                 set head "$kind $f"
                 if {$to ne ""} {
                     lappend paths $to
+                    lappend ops $op
                     append head " -> $to"
                 }
                 set body [_null [dict getdef $ch unified_diff [dict getdef $ch content ""]]]
@@ -897,6 +911,7 @@ proc ::harness::codex::_tool {type it cwd} {
             set f [_file_path [dict getdef $it path ""]]
             dict set input path $f
             lappend paths $f
+            lappend ops read
             set outcome 0
         }
         WebSearch - Extension {
@@ -953,7 +968,7 @@ proc ::harness::codex::_tool {type it cwd} {
             set outcome 0
         }
     }
-    return [list $name $input $paths $outcome $result $failed]
+    return [list $name $input $paths $ops $outcome $result $failed]
 }
 
 # An assistant record holding blocks, written by the model the turn runs.

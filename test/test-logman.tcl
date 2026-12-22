@@ -131,12 +131,15 @@ check notice_command_pair {{{}} {{/model · Set model to Opus}} {}} [lmap r $cmd
 check notice_label {SYSTEM SYSTEM USER} [lmap r $cmds {::logman::record_role_label $r}]
 
 # record_tool_uses: structural tool/path extraction for read/write/edit
-# criteria. Assert name:path pairs; the rendered string is exercised by
-# the extract_blocks tests above. NotebookEdit carries notebook_path.
+# criteria. Assert name:op:path for each file a use touched; the rendered
+# string is exercised by the extract_blocks tests above. NotebookEdit carries
+# notebook_path.
 proc np {rec} {
     set out [list]
     foreach t [::logman::record_tool_uses $rec] {
-        lappend out "[dict get $t name]:[dict get $t path]"
+        foreach f [dict get $t files] {
+            lappend out "[dict get $t name]:[join $f :]"
+        }
     }
     return $out
 }
@@ -147,12 +150,12 @@ set r_write [::harness::claude::_parse_line {{"type":"assistant","message":{"con
 set r_read  [::harness::claude::_parse_line {{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/a/r.tcl"}}]}}}]
 set r_mixed [::harness::claude::_parse_line {{"type":"assistant","message":{"content":[{"type":"text","text":"first"},{"type":"tool_use","name":"Edit","input":{"file_path":"/a/b.tcl","old_string":"x","new_string":"y"}},{"type":"tool_use","name":"Read","input":{"file_path":"/a/r.tcl"}},{"type":"text","text":"second"}]}}}]
 
-check tools_edit         {Edit:/a/b.tcl}            [np $r_edit]
-check tools_multiedit    {MultiEdit:/a/c.tcl}       [np $r_multi]
-check tools_notebookedit {NotebookEdit:/a/n.ipynb}  [np $r_nb]
-check tools_write        {Write:/a/w.tcl}           [np $r_write]
-check tools_read         {Read:/a/r.tcl}            [np $r_read]
-check tools_mixed        {Edit:/a/b.tcl Read:/a/r.tcl} [np $r_mixed]
+check tools_edit         {Edit:edit:/a/b.tcl}       [np $r_edit]
+check tools_multiedit    {MultiEdit:edit:/a/c.tcl}  [np $r_multi]
+check tools_notebookedit {NotebookEdit:edit:/a/n.ipynb} [np $r_nb]
+check tools_write        {Write:write:/a/w.tcl}     [np $r_write]
+check tools_read         {Read:read:/a/r.tcl}       [np $r_read]
+check tools_mixed        {Edit:edit:/a/b.tcl Read:read:/a/r.tcl} [np $r_mixed]
 check tools_user_empty   {}                         [np $user_str]
 check tools_id {toolu_1} [lmap t [::logman::record_tool_uses [::harness::claude::_parse_line \
     {{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}}]] \
@@ -203,6 +206,12 @@ check hits_either_read    1 [sat [fl either /a/r.tcl] $r_read]
 check hits_either_edit    1 [sat [fl either /a/b.tcl] $r_edit]
 check hits_write_not_edit 0 [sat [fl write /a/b.tcl] $r_edit]
 check hits_edit_not_write 0 [sat [fl edit /a/w.tcl] $r_write]
+
+# A use whose harness names no op for its path, such as a server's tool taking
+# a file_path, is no file the session touched.
+set r_mcp [::harness::claude::_parse_line {{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__x__y","input":{"file_path":"/a/m.tcl"}}]}}}]
+check tools_no_op         {mcp__x__y::/a/m.tcl} [np $r_mcp]
+check hits_either_no_op   0 [sat [fl either /a/m.tcl] $r_mcp]
 
 # tool values match by tool name; an empty key means any use, a non-empty key
 # is a substring of the invocation text - which catches a Bash redirect target.

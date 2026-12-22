@@ -217,13 +217,13 @@ check "a failed command's result is an error with its exit code" \
     [::logman::extract_text [lindex [lmap r $recs { expr {[string match *boom* [::logman::extract_text $r]] ? $r : [continue]} }] 0]] \
     "ERROR: exit code 2\nboom failed"
 set fc [lindex [lmap r $recs { expr {[string match *FileChange* [::logman::extract_text $r]] ? $r : [continue]} }] 0]
-check "a file change carries every path it touched" \
-    [dict get [lindex [dict get $fc message content] 0] paths] \
-    [list $DIR/src/a.tcl $DIR/doc/b.md]
+check "a file change carries every path it touched, an update edited, an add written" \
+    [dict get [lindex [::logman::record_tool_uses $fc] 0] files] \
+    [list [list edit $DIR/src/a.tcl] [list write $DIR/doc/b.md]]
 check "a command carries the file it reads, an image viewed its decoded path" \
-    [list [dict get [lindex [dict get [lindex $recs 3] message content] 0] paths] \
-          [dict get [use_of ImageView] path]] \
-    [list src/w.tcl "/tmp/shot one.png"]
+    [list [dict get [lindex [::logman::record_tool_uses [lindex $recs 3]] 0] files] \
+          [dict get [use_of ImageView] files]] \
+    [list {{read src/w.tcl}} {{read {/tmp/shot one.png}}}]
 check "the notices read as one line each" \
     [lmap r $recs { expr {[dict exists $r _notice] ? [dict get $r _notice] : [continue]} }] \
     [list "turn interrupted by the user" "voice delegation · make it blue" \
