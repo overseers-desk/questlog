@@ -30,7 +30,8 @@ proc ::questlog::rename::current_ai_title {harness path} {
     set tail_line ::harness::${harness}::tail_line
     if {[catch {file size $path} fsz]} { set fsz 0 }
     set tail_start [expr {$fsz - [::questlog::config::get tail_window_bytes]}]
-    if {$tail_start > 0} {
+    # A channel that cannot seek is read through.
+    if {$tail_start > 0 && [chan tell $fh] >= 0} {
         chan seek $fh $tail_start
         chan gets $fh _
     }

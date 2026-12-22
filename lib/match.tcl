@@ -340,6 +340,19 @@ proc ::questlog::match::leaf_name_hit {leaf names nocase} {
 #           a hit an asked leaf found, empty otherwise.
 #
 
+# The names each harness keeps outside its transcripts, harness -> {id ->
+# name}, for the titles key of a clause dict: the one read of them a scan or
+# search job makes, carried to every file it reads and dropped with the job.
+proc ::questlog::match::store_titles {} {
+    set out [dict create]
+    foreach harness [::questlog::harness::names] {
+        if {[::questlog::harness::has $harness titles]} {
+            dict set out $harness [::harness::${harness}::titles]
+        }
+    }
+    return $out
+}
+
 # A `*<needle>*` glob for a single fold literal's match -nocase fast path. One
 # string map escapes the five glob metacharacters (backslash, *, ?, [, ]) in a
 # single pass, which cannot double-escape. match -nocase and string tolower
@@ -366,7 +379,8 @@ proc ::questlog::match::gate_pat {needle} {
 # turn_count_cap and tail_window_bytes ride in on the clauses dict, built in the
 # main interp where config is reachable, so a search worker - which cannot read
 # config - caps nturns identically. An absent cap (a hand-built empty clauses)
-# means no cap and no early break.
+# means no cap and no early break. titles, where present, is store_titles'
+# answer, read once by the caller for a whole job.
 #
 # tick is an optional command prefix invoked every yield_lines lines with the
 # current line number appended; if it returns truthy the scan aborts and returns
@@ -521,6 +535,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set row_line  ::harness::${harness}::row_line
     set records   ::harness::${harness}::records
     set line_asks ::harness::${harness}::line_asks
+    set tail_line ::harness::${harness}::tail_line
     set users 0
     set turnstate 1          ;# count_turn's run state, one file's worth
     set first_user ""
@@ -552,6 +567,11 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set pending [dict create]
     if {[catch {$hopen $path} opened]} { return [list "" {}] }
     lassign $opened fh st
+    # A channel that cannot seek (a decompressing pipe) cannot jump to the tail
+    # window below, so the row pass reads it through to the end and gathers
+    # the end state on the way.
+    set seekable [expr {[chan tell $fh] >= 0}]
+    set seen [dict create name "" title "" prompt "" reply ""]
     # The row work and the leaf work share one loop body, driven by do_row /
     # do_leaves. One combined pass is the norm; under the file gate the row
     # pass runs first alone, noting which gate literals the file holds, and
@@ -570,6 +590,10 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                 if {[dict exists $r origin]} { set kind [dict get $r origin] }
                 if {[dict exists $r cwd]} { set cwd_hint [dict get $r cwd] }
                 if {[dict exists $r ts]} { set first_ts [dict get $r ts] }
+            }
+            if {!$seekable && $do_row} {
+                set t [$tail_line $line st]
+                if {$t ne ""} { set seen [dict merge $seen $t] }
             }
             if {$do_row && $gate_on && $gremain > 0} {
                 set lhay ""
@@ -615,7 +639,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                 # Browse: the early break scan_one relied on - once turn_count_cap
                 # turns, the cwd and the first timestamp are known, the tail read
                 # below supplies the title, so the middle of a big file is skipped.
-                if {$cap > 0 && $users >= $cap && $cwd_hint ne "" && $first_ts ne ""} break
+                if {$seekable && $cap > 0 && $users >= $cap && $cwd_hint ne "" && $first_ts ne ""} break
                 continue
             }
             if {$do_leaves} {
@@ -745,41 +769,45 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     }
     # The session's end state: its title, and the exchange it ended on. The
     # browse pass early-broke on the turn cap, so it reads both from a tail
-    # window (with a whole-file fallback when the latest title sits further back
-    # than tail_window_bytes or before the forward break). Slug priority is
-    # the name given over the title generated.
-    if {!$matching} {
-        if {[catch {file size $path} fsz]} { set fsz 0 }
-        set tail_start [expr {$fsz - [dict getdef $clauses tail_window_bytes 0]}]
-        set pos [chan tell $fh]
-        if {$tail_start > $pos} {
-            chan seek $fh $tail_start
-            chan gets $fh _
-        }
-        lassign [::questlog::match::last_seen $harness $fh st] \
-            agent_name ai_title last_user last_reply
-        if {$agent_name eq "" && $ai_title eq ""} {
-            close $fh
-            if {[catch {$hopen $path} opened]} { return [list "" {}] }
-            lassign $opened fh st
-            lassign [::questlog::match::last_seen $harness $fh st] \
-                agent_name ai_title last_user last_reply
-        }
+    # window; the search pass swept the whole file forward and holds the
+    # titles, but kept no exchange, which it reads off the tail likewise. A
+    # window can begin inside a line of any length, and then gives nothing.
+    # Where the tail falls short the whole file is read: for a harness keeping
+    # names in its transcripts, when a browse tail held no name; for one
+    # keeping them outside, when the tail held no prompt. A transcript's last
+    # prompt often lies beyond the window, and rereading for it on a store of
+    # large transcripts that name themselves would read a tenth of its files
+    # whole again. Slug priority is the name given over the title generated.
+    set outside [::questlog::harness::has $harness titles]
+    if {!$seekable} {
+        set end [lmap k {name title prompt reply} { dict get $seen $k }]
     } else {
-        # The search pass swept the whole file forward and holds the titles, but
-        # it kept no exchange (the row fields it gathers are the ones every row
-        # needs, and the reveal's are read off the tail like the browse pass's).
         if {[catch {file size $path} fsz]} { set fsz 0 }
         set tail_start [expr {$fsz - [dict getdef $clauses tail_window_bytes 0]}]
-        if {$tail_start > 0} {
+        set whole 0
+        if {$tail_start > ($matching ? 0 : [chan tell $fh])} {
             chan seek $fh $tail_start
             chan gets $fh _
-        } else {
+        } elseif {$matching} {
             close $fh
             if {[catch {$hopen $path} opened]} { return [list "" {}] }
             lassign $opened fh st
+            set whole 1
         }
-        lassign [::questlog::match::last_seen $harness $fh st] _ _ last_user last_reply
+        set end [::questlog::match::last_seen $harness $fh st]
+        lassign $end tname ttitle tprompt
+        if {!$whole && ($outside ? $tprompt eq ""
+                : !$matching && $tname eq "" && $ttitle eq "")} {
+            close $fh
+            if {[catch {$hopen $path} opened]} { return [list "" {}] }
+            lassign $opened fh st
+            set end [::questlog::match::last_seen $harness $fh st]
+        }
+    }
+    lassign $end tname ttitle last_user last_reply
+    if {!$matching} {
+        set agent_name $tname
+        set ai_title $ttitle
     }
     close $fh
     if {[catch {file mtime $path} mt]} { set mt 0 }
@@ -791,6 +819,21 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     if {!$is_child} {
         set has_sub [expr {[llength [::harness::${harness}::children $path]] > 0}]
     }
+    # A session the harness files in no store folder is filed under its
+    # recorded directory. A name the harness keeps outside its transcripts
+    # comes from the clause dict's titles, read once for the whole job by
+    # whoever started it, or here for a single file.
+    if {$folder eq ""} { set folder $cwd_hint }
+    set uuid [::harness::${harness}::session_id $path]
+    if {$outside && $agent_name eq ""} {
+        set titles [expr {[dict exists $clauses titles]
+            ? [dict getdef [dict get $clauses titles] $harness {}]
+            : [::harness::${harness}::titles]}]
+        if {[dict exists $titles $uuid]} {
+            set agent_name [dict get $titles $uuid]
+            if {![dict exists $names $agent_name]} { dict set names $agent_name 1 }
+        }
+    }
     set slug [expr {$agent_name ne "" ? $agent_name : $ai_title}]
     set row [dict create \
         harness $harness \
@@ -798,7 +841,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
         mtime $mt \
         size $sz \
         folder $folder \
-        uuid [::harness::${harness}::session_id $path] \
+        uuid $uuid \
         first_ts $first_ts \
         nturns [expr {$cap > 0 ? min($users, $cap) : $users}] \
         kind [expr {$kind eq "" ? "cli" : $kind}] \
@@ -853,7 +896,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     }
     set matches [list]
     if {[::questlog::match::eval_tree $tree $effsat] && [llength $buffer] > 0} {
-        set agent_id [::harness::${harness}::session_id $path]
+        set agent_id $uuid
         foreach ev $buffer {
             lassign $ev evlineno evbtype evcontent evts evcwd evasked
             lappend matches [dict create harness $harness path $path lineoff $evlineno \

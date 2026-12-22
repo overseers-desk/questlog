@@ -17,7 +17,7 @@
 # entry would otherwise read as an absent one); a helper of its own starts
 # with an underscore. An optional entry a module leaves out is defined here
 # with the answer of a harness that has no such thing, so a caller never tests
-# for the proc.
+# for the proc; the table holds that answer as the body of its proc.
 namespace eval ::questlog::harness {
     # entry -> {argument names, required, the answer of a harness without it}
     #   label           the name a reader knows the harness by
@@ -30,13 +30,22 @@ namespace eval ::questlog::harness {
     #   config_dir      the directory it keeps its own settings in
     #   session_id      the id of the session whose transcript is at path
     #   find            the transcript paths of the session with this id
+    #   heads           of paths, files of its store, those that stand for a
+    #                   session, in the order given: a harness that writes a
+    #                   session's history across several files names the one a
+    #                   listing shows
+    #   titles          the session names the harness keeps outside its
+    #                   transcripts, as a dict id -> name; a harness that
+    #                   defines it keeps none in them
     #   children        the transcripts of the subagents the session at path ran
     #   parent          the session transcript a subagent's transcript belongs
     #                   to, "" for a transcript that is not a subagent's
     #   child_info      what the harness records beside a subagent's
     #                   transcript: {agent_type <t> description <d>
     #                   tool_use_id <id of the tool call that started it>}
-    #   folder_of       the store folder a session (or its subagent) is filed in
+    #   folder_of       the store folder a session (or its subagent) is filed
+    #                   in, "" for a harness that files no session by folder,
+    #                   whose sessions are filed under their recorded directory
     #   folder_for_dir  the store folder for sessions run in a directory
     #   encode_segment  one path segment as folder_for_dir writes it, for a
     #                   store whose folder names cannot be decoded, only
@@ -87,33 +96,35 @@ namespace eval ::questlog::harness {
     #   keeps_file      1 iff the harness keeps one file for a session's life,
     #                   appending to it and never replacing it
     variable Interface {
-        label          {{}     1 {}}
-        root           {{}     1 {}}
-        layout         {{}     1 {}}
-        owns_line      {{line} 1 {}}
-        config_dir     {{}     0 {}}
-        session_id     {{path} 1 {}}
-        find           {{id}   1 {}}
-        children       {{path} 0 {}}
-        parent         {{path} 0 {}}
-        child_info     {{path} 0 {}}
-        folder_of      {{path} 1 {}}
-        folder_for_dir {{dir}  0 {}}
-        encode_segment {{name} 0 {}}
+        label          {{}       1 {}}
+        root           {{}       1 {}}
+        layout         {{}       1 {}}
+        owns_line      {{line}   1 {}}
+        config_dir     {{}       0 {return {}}}
+        session_id     {{path}   1 {}}
+        find           {{id}     1 {}}
+        heads          {{paths}  0 {return $paths}}
+        titles         {{}       0 {return {}}}
+        children       {{path}   0 {return {}}}
+        parent         {{path}   0 {return {}}}
+        child_info     {{path}   0 {return {}}}
+        folder_of      {{path}   0 {return {}}}
+        folder_for_dir {{dir}    0 {return {}}}
+        encode_segment {{name}   0 {return {}}}
         open           {{path}           1 {}}
         row_line       {{line statevar}  1 {}}
         tail_line      {{line statevar}  1 {}}
         cost_line      {{line statevar}  1 {}}
         records        {{line statevar}  1 {}}
-        line_asks      {{line}           0 {}}
-        resume        {{id cwd fork}        0 {}}
-        oneshot        {{id cwd prompt mode} 0 {}}
-        ask            {{prompt}             0 {}}
-        answer         {{output}             0 {}}
-        rename_plan    {{path custom name}   0 {}}
-        move_plan      {{path dir}           0 {}}
-        running        {{}                   0 {}}
-        keeps_file     {{}                   0 0}
+        line_asks      {{line}           0 {return {}}}
+        resume         {{id cwd fork}        0 {return {}}}
+        oneshot        {{id cwd prompt mode} 0 {return {}}}
+        ask            {{prompt}             0 {return {}}}
+        answer         {{output}             0 {return {}}}
+        rename_plan    {{path custom name}   0 {return {}}}
+        move_plan      {{path dir}           0 {return {}}}
+        running        {{}                   0 {return {}}}
+        keeps_file     {{}                   0 {return 0}}
     }
     # A second source (a CLI worker sources the launcher, then the prelude)
     # keeps what the first admitted.
@@ -151,7 +162,7 @@ proc ::questlog::harness::admit {name} {
         lappend defined $entry
     }
     dict for {entry spec} $Interface {
-        lassign $spec params required none
+        lassign $spec params required body
         if {$entry in $defined} {
             if {[info args ${ns}::$entry] ne $params} {
                 error "harness $name: $entry takes {$params}, not {[info args ${ns}::$entry]}"
@@ -159,7 +170,7 @@ proc ::questlog::harness::admit {name} {
         } elseif {$required} {
             error "harness $name: required entry $entry is missing"
         } else {
-            proc ${ns}::$entry $params [list return $none]
+            proc ${ns}::$entry $params $body
             dict set Filled ${ns}::$entry 1
         }
     }
@@ -202,8 +213,9 @@ proc ::questlog::harness::of_file {path} {
 }
 
 # A harness's store walked by its layout, as a dict:
-#   files   path mtime path mtime ..., a flat list of each session file,
-#           directory by directory in glob order; mtime "" when stat is 0
+#   files   path mtime path mtime ..., a flat list of each session file that
+#           heads keeps of those the walk lists, directory by directory in
+#           glob order; mtime "" when stat is 0
 #   leaves  the directories of the last level the walk reached
 #   dirs    with a memo, directory -> mtime for each directory reached, root
 #           included
@@ -278,6 +290,16 @@ proc ::questlog::harness::walk {harness {opts {}}} {
         foreach f $found {
             if {[catch {file mtime $f} fm]} continue
             lappend files $f $fm
+        }
+    }
+    set heads [::harness::${harness}::heads [dict keys $files]]
+    if {[llength $heads] * 2 != [llength $files]} {
+        set kept [dict create]
+        foreach f $heads { dict set kept $f 1 }
+        set all $files
+        set files [list]
+        foreach {f m} $all {
+            if {[dict exists $kept $f]} { lappend files $f $m }
         }
     }
     return [dict create files $files leaves $level dirs $dirs]

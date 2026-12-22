@@ -22,6 +22,7 @@ source [file join $ROOT lib scan.tcl]
 
 set SUBROOT /tmp/questlog-subtree-test-[pid]
 proc ::harness::claude::root {} { return $::SUBROOT }
+set ::env(CODEX_HOME) "${::SUBROOT}-codex"
 
 set fails 0
 proc check {name expected actual} {

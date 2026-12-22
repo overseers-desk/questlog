@@ -28,6 +28,7 @@ source [file join $ROOT lib cost.tcl]
 
 set PROOT /tmp/questlog-negmemo-projects-[pid]
 proc ::harness::claude::root {} { return $::PROOT }
+set ::env(CODEX_HOME) "${::PROOT}-codex"
 
 set fails 0
 proc check {name expected actual} {

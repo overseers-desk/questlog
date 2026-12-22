@@ -48,7 +48,7 @@ check "COMMAND ends with a single trailing newline" \
 set base [file join /tmp questlog-claude-test-[pid]]
 file delete -force $base
 set saved_home [expr {[info exists ::env(HOME)] ? $::env(HOME) : ""}]
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 
 proc use_home {dir} {
     set ::env(HOME) $dir

@@ -190,7 +190,7 @@ check "markdown: the caveat closes the document once" \
 set TMP /tmp/questlog-totals-test-[pid]
 set CORPUS [file join $TMP .claude projects]
 set ::env(HOME) $TMP
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 file delete -force $TMP
 proc write_session {path lines} {
     file mkdir [file dirname $path]

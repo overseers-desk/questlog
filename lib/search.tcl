@@ -242,8 +242,10 @@ set ::questlog::search::WorkerScript {
     # Scan each file in the slice with the shared ::questlog::match::scan_file
     # (sourced via worker_prelude) and fan its row and full match list back to
     # the main thread in one message per file, so a session's matches arrive
-    # together and render in a single pass.
+    # together and render in a single pass. The names harnesses keep outside
+    # their transcripts are read once for the slice.
     proc worker_run {main_tid obj_cmd epoch items clauses} {
+        dict set clauses titles [::questlog::match::store_titles]
         set matches_in_slice 0
         foreach item $items {
             lassign $item harness path
@@ -419,7 +421,8 @@ oo::class create ::questlog::Search {
         yield
         if {$my_epoch != $Epoch} return
 
-        set clauses [::questlog::search::build_clauses $snapshot]
+        set clauses [dict replace [::questlog::search::build_clauses $snapshot] \
+            titles [::questlog::match::store_titles]]
         # The search corpus is the browse corpus plus each session's subagent
         # transcripts: whatever the list can show, a search can find (sdk-cli
         # automation runs included - they are browse rows too), and a phrase

@@ -112,7 +112,7 @@ check "a memo walk lists only what changed below it" \
 
 # An optional entry a module leaves out answers as the table says, and is not
 # one the harness has.
-dict set ::questlog::harness::Interface nickname {{id} 0 none}
+dict set ::questlog::harness::Interface nickname {{id} 0 {return none}}
 check "reload with an optional entry in the table" [::questlog::harness::load] toy
 check "a left-out optional entry answers the table's default" \
     [::harness::toy::nickname 7] none

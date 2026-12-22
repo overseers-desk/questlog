@@ -15,6 +15,7 @@ source [file join $ROOT lib scan.tcl]
 
 set CORO /tmp/questlog-test-coro-[pid]
 proc ::harness::claude::root {} { return $::CORO }
+set ::env(CODEX_HOME) "${::CORO}-codex"
 
 set fails 0
 proc check {name expected actual} {

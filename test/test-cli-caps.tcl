@@ -18,7 +18,7 @@ set ROOT [file dirname [file dirname [file normalize [info script]]]]
 set TMP /tmp/questlog-caps-test-[pid]
 set CORPUS [file join $TMP .claude projects]
 set ::env(HOME) $TMP
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 file delete -force $TMP
 set FOLDER [file join $CORPUS -home-test-code-proj]
 file mkdir $FOLDER

@@ -5,8 +5,8 @@
 # folders. A bound typed in the symlink's spelling walks both folders and
 # admits both sessions, since a row is judged by its resolved directory. A
 # bound typed in the real spelling walks only the real spelling's folder:
-# nothing on a fresh run names the other one. Unbounded, each store folder is
-# its own folder object. Run:
+# nothing on a fresh run names the other one. Unbounded, the two store folders
+# are one folder object, as they are one folder row in the list. Run:
 #   tclsh9.0 test/test-cli-subtree-symlink.tcl
 package require Tcl 9
 package require json
@@ -26,7 +26,7 @@ proc check {name got want} {
 
 set TMP /tmp/ql-subtree-symlink-[pid]
 set ::env(HOME) $TMP
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 file delete -force $TMP
 
 set REAL [file join $TMP srv src widgets]
@@ -63,8 +63,9 @@ check "a bound in the symlink's spelling admits both spellings' sessions" \
 check "a bound in the real spelling admits the real spelling's session alone" \
     [sessions_of [run_cli --subtree $REAL]] [list $S_REAL]
 set all [run_cli]
-check "unbounded, each store folder is a folder object of its own" \
-    [list [llength $all] [sessions_of $all]] [list 2 [lsort [list $S_REAL $S_LINK]]]
+check "unbounded, the two store folders are one folder object, named by the directory" \
+    [list [llength $all] [dict get [lindex $all 0] folder] [sessions_of $all]] \
+    [list 1 [file normalize $REAL] [lsort [list $S_REAL $S_LINK]]]
 
 file delete -force $TMP
 if {$failures} { puts "FAILED ($failures)"; exit $failures }

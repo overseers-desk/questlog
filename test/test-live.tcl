@@ -42,7 +42,7 @@ check dead_pid       0 [::questlog::ui::live::proc_alive_matching $deadpid $myst
 # ---- running_sessions over a synthetic registry -----------------------
 set LIVEHOME /tmp/questlog-test-live-home-[pid]
 set ::env(HOME) $LIVEHOME
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 ::questlog::path::_real_file delete -force $LIVEHOME
 set sdir $LIVEHOME/.claude/sessions
 ::questlog::path::_real_file mkdir $sdir

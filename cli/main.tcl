@@ -259,8 +259,9 @@ proc ::questlog::cli::main::format_json {folders_dict} {
                     [format_matches [dict get $sub matches]]]
             }
             
-            lappend session_parts [format {{"uuid":"%s","path":"%s","title":"%s","first_ts":"%s","cost_usd":%s,"turns":%d,"asks":%s,"duration_secs":%s,"human_secs":%s,"matches":[%s],"subagents":[%s]}} \
+            lappend session_parts [format {{"uuid":"%s","harness":"%s","path":"%s","title":"%s","first_ts":"%s","cost_usd":%s,"turns":%d,"asks":%s,"duration_secs":%s,"human_secs":%s,"matches":[%s],"subagents":[%s]}} \
                 [escape_json [dict get $sess uuid]] \
+                [escape_json [dict getdef $sess harness ""]] \
                 [escape_json [dict get $sess path]] \
                 [escape_json [dict get $sess title]] \
                 [escape_json [dict get $sess first_ts]] \
@@ -549,6 +550,19 @@ proc ::questlog::cli::main::show {argv} {
         exit 1
     }
     set md [::questlog::markdown::export_session $harness $path 1 $dialogue $roles]
+    if {$md eq "" && ![catch {::harness::${harness}::open $path} opened]} {
+        lassign $opened fh st
+        set readable 0
+        while {!$readable && [chan gets $fh line] >= 0} {
+            if {$line ne "" && [llength [::harness::${harness}::records $line st]]} { set readable 1 }
+        }
+        close $fh
+        if {!$readable} {
+            puts stderr "questlog: cannot read this [::harness::${harness}::label] session:\
+                no line of it is a record questlog can read yet: $path"
+            exit 1
+        }
+    }
     if {$md eq ""} {
         puts stderr "questlog: could not read session: $path"
         exit 1
@@ -714,6 +728,7 @@ proc ::questlog::cli::main::run {q} {
         dict set clauses snippet_cap $sess_limit
         dict set clauses snippet_cap_child $sub_limit
     }
+    dict set clauses titles [::questlog::match::store_titles]
 
     # 2. The row-level bounds snapshot: since, until, subtree. These ride outside
     # the boolean algebra as global bounds. The CLI has no session-list view, so
@@ -854,8 +869,11 @@ proc ::questlog::cli::main::run {q} {
     set costs [::questlog::cli::main::run_jobs $pool $cost_jobs]
     if {$pool ne ""} { tpool::release $pool }
 
-    # 4. Construct JSON Model
-    set output_folders [dict create]
+    # 4. Construct JSON Model. Sessions are grouped by the directory they are
+    # filed under, as the list groups them, so the sessions of every harness
+    # run in one directory share a folder object; a store folder placed
+    # nowhere is a group of its own, keyed {harness folder}.
+    set groups [dict create]
 
     # Totals, accumulated per folder over the same result set --json emits and
     # merged into the whole below. The result-wide figure --shortstat prints is
@@ -875,6 +893,12 @@ proc ::questlog::cli::main::run {q} {
         # emitted title is the session's real name without a second read.
 
         set folder [dict get $parent_row folder]
+        set dir [dict getdef $parent_row folder_cwd ""]
+        if {$dir eq ""} {
+            set dir [$scan resolve_folder $harness $folder]
+            if {$dir ne ""} { set dir [::questlog::path::resolved $dir] }
+        }
+        set key [expr {$dir eq "" ? [list $harness $folder] : $dir}]
         set parent_uuid [dict get $parent_row uuid]
 
         # Parent cost: whole-transcript by default, windowed under --accrued-cost;
@@ -930,14 +954,15 @@ proc ::questlog::cli::main::run {q} {
         # span and the day set follow the session, so its subagents (which carry
         # no first timestamp of their own) neither widen nor re-count a day.
         incr n_sessions
-        set ftot [dict getdef $folder_totals $folder [::questlog::cli::main::totals_zero]]
+        set ftot [dict getdef $folder_totals $key [::questlog::cli::main::totals_zero]]
         set ftot [::questlog::cli::main::totals_add \
             $ftot $cost_info sessions [dict get $parent_row first_ts]]
-        dict set folder_totals $folder \
+        dict set folder_totals $key \
             [::questlog::cli::main::totals_merge $ftot $sub_totals]
 
         set session_json [dict create \
             "uuid" $parent_uuid \
+            "harness" $harness \
             "path" $parent_path \
             "title" [expr {[dict getdef $parent_row slug ""] ne "" \
                 ? [dict get $parent_row slug] : "Unnamed Session"}] \
@@ -950,24 +975,44 @@ proc ::questlog::cli::main::run {q} {
             "matches" $limited_sess_matches \
             "subagents" $subagents_list]
 
-        if {![dict exists $output_folders $folder]} {
-            # The published contract: the directory to cd into, empty when it
-            # no longer exists (the resolver still names a gone one by its path).
-            set project_path [$scan resolve_folder $harness $folder]
-            if {![file isdirectory $project_path]} { set project_path "" }
-            dict set output_folders $folder [dict create \
-                "project_path" $project_path \
-                "sessions" {}]
+        if {![dict exists $groups $key]} {
+            dict set groups $key [dict create dir $dir sources {} sessions {}]
         }
-        set folder_data [dict get $output_folders $folder]
-        dict lappend folder_data sessions $session_json
-        dict set output_folders $folder $folder_data
+        set g [dict get $groups $key]
+        if {[list $harness $folder] ni [dict get $g sources]} {
+            dict lappend g sources [list $harness $folder]
+        }
+        dict lappend g sessions $session_json
+        dict set groups $key $g
+    }
+
+    # A folder object's folder is the store folder its sessions came from
+    # where they all came from one, and else the directory. Its project_path
+    # is the directory to cd into, empty when it no longer exists (the
+    # resolver still names a gone one by its path).
+    set output_folders [dict create]
+    set folder_of_key [dict create]
+    dict for {key g} $groups {
+        set dir [dict get $g dir]
+        set sources [dict get $g sources]
+        lassign [lindex $sources 0] h f
+        if {$dir eq "" || ([llength $sources] == 1
+                && [::questlog::harness::has $h folder_of])} {
+            set folder $f
+        } else {
+            set folder $dir
+        }
+        dict set folder_of_key $key $folder
+        dict set output_folders $folder [dict create \
+            "project_path" [expr {$dir ne "" && [file isdirectory $dir] ? $dir : ""}] \
+            "sessions" [dict get $g sessions]]
     }
 
     # Hang each folder's totals on its object, and fold them into the whole.
     set whole [::questlog::cli::main::totals_zero]
     set breakdown [list]
-    dict for {folder ftot} $folder_totals {
+    dict for {key ftot} $folder_totals {
+        set folder [dict get $folder_of_key $key]
         set whole [::questlog::cli::main::totals_merge $whole $ftot]
         dict set output_folders $folder totals $ftot
         set path [dict get $output_folders $folder project_path]

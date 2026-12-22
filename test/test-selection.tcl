@@ -40,7 +40,7 @@ set DIRB [file join $SAND .claude projects $FB]
 ::questlog::path::_real_file mkdir $DIRM
 ::questlog::path::_real_file mkdir $DIRB
 set ::env(HOME) $SAND
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 
 proc noop {args} {}
 

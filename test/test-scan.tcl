@@ -15,6 +15,7 @@ source [file join $ROOT lib cost.tcl]
 
 # Synthetic projects tree under /tmp/questlog-test-projects.
 proc ::harness::claude::root {} { return /tmp/questlog-test-projects }
+set ::env(CODEX_HOME) /tmp/questlog-test-projects-codex
 
 set fails 0
 proc check {name expected actual} {

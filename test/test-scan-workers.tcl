@@ -26,6 +26,7 @@ if {[catch {package require Thread}]} {
 
 set FIX /tmp/questlog-test-workers-[pid]
 proc ::harness::claude::root {} { return $::FIX }
+set ::env(CODEX_HOME) "${::FIX}-codex"
 
 set fails 0
 proc check {name expected actual} {

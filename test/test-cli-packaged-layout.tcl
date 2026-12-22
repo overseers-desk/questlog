@@ -29,7 +29,7 @@ proc check {name got want} {
 set TMP /tmp/questlog-packaged-test-[pid]
 file delete -force $TMP
 set ::env(HOME) $TMP
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 
 # The share tree: the checkout's directories, with no launcher among them.
 set share [file join $TMP share]

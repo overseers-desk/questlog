@@ -47,7 +47,7 @@ set TMP /tmp/questlog-diff-test-[pid]
 set CORPUS [file join $TMP .claude projects]
 proc ::harness::claude::root {} { return $::CORPUS }
 set ::env(HOME) $TMP
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 
 set fails 0
 proc check {name expected actual} {

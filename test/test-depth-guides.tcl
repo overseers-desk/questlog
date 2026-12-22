@@ -37,7 +37,7 @@ foreach f [list $FA $FB] {
     ::questlog::path::_real_file mkdir [dict get $CWD $f]
 }
 set ::env(HOME) $SAND
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 
 proc noop {args} {}
 proc write_session {path days_ago} {

@@ -32,7 +32,7 @@ foreach f {lib/cost.tcl ui/theme.tcl lib/path.tcl lib/listfilter.tcl \
 
 ::questlog::path::_real_file delete -force $SAND
 set ::env(HOME) $SAND
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 
 set ::bgerr ""
 proc bgerror {msg} { set ::bgerr $msg }
@@ -83,7 +83,7 @@ set SL ""
 set ::Scan [::questlog::Scan new [list apply {{r} { $::SL on_scan_row $r }}] noop \
     {} {} [list apply {{p} { $::SL stored_mtime $p }}]]
 set ::SCANS 0
-oo::objdefine $::Scan method scan_one {harness path} { incr ::SCANS; next $harness $path }
+oo::objdefine $::Scan method scan_one {harness path args} { incr ::SCANS; next $harness $path {*}$args }
 proc scanpath {harness path}   { return [$::Scan scan_path $harness $path] }
 proc subagentsf {harness path} { return [$::Scan subagents_for $harness $path] }
 proc resolvef {harness f}      { return "" }

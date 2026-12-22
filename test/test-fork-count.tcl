@@ -21,7 +21,7 @@ set FOLDER "-tmp-proj"
 set PROJDIR [file join $SAND .claude projects $FOLDER]
 ::file mkdir $PROJDIR
 set ::env(HOME) $SAND
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 
 set ROOT [file dirname [file dirname [file normalize [info script]]]]
 ::tcl::tm::path add [file join $ROOT modules]

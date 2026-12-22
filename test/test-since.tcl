@@ -14,6 +14,7 @@ source [file join $ROOT lib scan.tcl]
 # Synthetic projects tree under a per-process /tmp directory.
 set SINCEROOT /tmp/questlog-test-since-[pid]
 proc ::harness::claude::root {} { return $::SINCEROOT }
+set ::env(CODEX_HOME) "${::SINCEROOT}-codex"
 
 set fails 0
 proc check {name expected actual} {

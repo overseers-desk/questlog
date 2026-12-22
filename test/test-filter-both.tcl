@@ -70,7 +70,7 @@ set THIRDDIR [file join $SAND .claude projects $THIRD]
 ::questlog::path::_real_file mkdir $OTHERDIR
 ::questlog::path::_real_file mkdir $THIRDDIR
 set ::env(HOME) $SAND
-unset -nocomplain ::env(CLAUDE_CONFIG_DIR)
+unset -nocomplain ::env(CLAUDE_CONFIG_DIR) ::env(CODEX_HOME)
 
 proc noop {args} {}
 

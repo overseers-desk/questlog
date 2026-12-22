@@ -44,8 +44,9 @@ proc ::questlog::scan::dispatch {obj_cmd args} {
 }
 
 # The pool worker's chunk job, evaluated in each jobpool worker interp (the
-# prelude has loaded match.tcl there). Reads every {harness path} item in its
-# slice with the same extractor the coroutine path uses and sends the rows home
+# prelude has loaded match.tcl there). Reads the names harnesses keep outside
+# their transcripts once for the chunk, then every {harness path} item in its
+# slice with the same extractor the coroutine path uses, and sends the rows home
 # in one async message. Exactly one message per chunk, sent on the abort path too, so the
 # main thread's in-order chunk accounting can never wait on a hole. The shared
 # tsv epoch is checked before each file: a cancelled pass stops reading within
@@ -53,6 +54,7 @@ proc ::questlog::scan::dispatch {obj_cmd args} {
 # epoch gate drops them).
 set ::questlog::scan::WorkerScript {
     proc scan_rows {epoch items clauses} {
+        dict set clauses titles [::questlog::match::store_titles]
         set rows [list]
         foreach item $items {
             lassign $item harness path
@@ -508,6 +510,7 @@ oo::class create ::questlog::Scan {
             first_user_cap  [::questlog::config::get first_user_cap]]
     }
 
+
     # Arrival rows from a poll's chunk job: publish straight through - no
     # in-order accounting, a poll is one chunk. Gated on the live tsv epoch,
     # so arrivals queued before an extend's bump die on the doorstep (the new
@@ -531,6 +534,8 @@ oo::class create ::questlog::Scan {
         # a folder restored between passes is peeked afresh.
         set NegFolders [dict create]
         set scanned 0
+        set clauses [dict replace [my browse_clauses] \
+            titles [::questlog::match::store_titles]]
         set pairs [my list_pairs_for $Snapshot]
         set total [llength $pairs]
         set count 0
@@ -550,7 +555,7 @@ oo::class create ::questlog::Scan {
             # delete sessions); a dead path is skipped, not fatal to the scan.
             if {[catch {file mtime $path} live_mtime]} { incr count; continue }
             if {$existing_mtime ne $live_mtime} {
-                set row [my scan_one $harness $path]
+                set row [my scan_one $harness $path $clauses]
                 if {[dict size $row] > 0} {
                     my publish_row $row
                     incr scanned
@@ -690,8 +695,9 @@ oo::class create ::questlog::Scan {
     # so a large transcript is not read end to end just to list it. The caps
     # ride in on the clause dict (browse_clauses) because scan_file reads them
     # from there (a search worker cannot reach config).
-    method scan_one {harness path} {
-        lassign [::questlog::match::scan_file $harness $path [my browse_clauses]] row _
+    method scan_one {harness path {clauses ""}} {
+        if {$clauses eq ""} { set clauses [my browse_clauses] }
+        lassign [::questlog::match::scan_file $harness $path $clauses] row _
         if {$row eq ""} { return [dict create] }
         return $row
     }
@@ -756,7 +762,8 @@ oo::class create ::questlog::Scan {
     # admits its sessions; a caller that needs the directory itself asks
     # `file isdirectory`. Returns "" when the folder cannot be placed (the
     # basename is genuinely ambiguous and no transcript names it). Never
-    # returns a fictional path.
+    # returns a fictional path. A harness that files no session by folder
+    # files it under its recorded directory, which is the folder's name.
     #
     #   1. Folders cache - already resolved this process.
     #   2. NegFolders memo - already failed this pass; "" without re-peeking.
@@ -771,6 +778,7 @@ oo::class create ::questlog::Scan {
     #      the next pass boundary, so a directory created later still gets a
     #      fresh chance.
     method resolve_folder {harness folder} {
+        if {![::questlog::harness::has $harness folder_of]} { return $folder }
         set key [list $harness $folder]
         if {[dict exists $Folders $key]} { return [dict get $Folders $key] }
         if {[dict exists $NegFolders $key]} { return "" }
@@ -798,6 +806,7 @@ oo::class create ::questlog::Scan {
     # there, a folder the scan has touched already has its peeked answer sitting in
     # the cache, so the label is the same either way.
     method folder_cwd {harness folder} {
+        if {![::questlog::harness::has $harness folder_of]} { return $folder }
         set key [list $harness $folder]
         if {[dict exists $Folders $key]} { return [dict get $Folders $key] }
         set cands [::questlog::path::candidate_cwds_for $harness $folder]
