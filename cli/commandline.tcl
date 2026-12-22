@@ -221,7 +221,7 @@ $::questlog::cli::commandline::CL option --until -fold {set until $value} -secti
     -help {{Older bound: a window ago (7d), a date (covers the whole day),}
            {a precise instant, or 'all' (no bound).}}
 
-$::questlog::cli::commandline::CL option --subtree -fold {set subtree [::questlog::path::canon_dir $value]} -section bound -arg dir \
+$::questlog::cli::commandline::CL option --subtree -fold {set subtree [::questlog::path::canon_dir $value]; set subtree_typed [file normalize [file tildeexpand $value]]} -section bound -arg dir \
     -check {::questlog::cli::commandline::check_subtree $value} \
     -help {{Only sessions in the subtree of <dir>: the directory}
            {itself and everything below it (~ is expanded).}}
@@ -368,6 +368,8 @@ proc ::questlog::cli::commandline::keyword_restriction {value suffix} {
 #                  dicts {kind keyword|regex|tool, ..., neg 0|1}, a tool clause
 #                  also carrying asked 0|1
 #   since until subtree limit limit_matches accrued nocase ctx_before ctx_after
+#   subtree_typed  the --subtree directory as typed, symlinks unresolved, for
+#                  the scan's prune by store folder name alone
 #   dialogue dialogue_roles font debug
 #   human_gap      {threshold credit} in minutes, the config default unless
 #                  --human-gap moved it
@@ -383,6 +385,7 @@ proc ::questlog::cli::commandline::parse {argv} {
     set limit 0
     set limit_matches -1
     set subtree ""
+    set subtree_typed ""
     set since ""
     set until ""
     set font ""
@@ -449,6 +452,7 @@ proc ::questlog::cli::commandline::parse {argv} {
 
     return [dict create mode $mode groups $groups \
         limit $limit limit_matches $limit_matches subtree $subtree \
+        subtree_typed $subtree_typed \
         since $since until $until accrued $accrued nocase $nocase \
         ctx_before $ctx_before ctx_after $ctx_after \
         dialogue $dialogue dialogue_roles $dialogue_roles \

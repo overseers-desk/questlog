@@ -611,12 +611,15 @@ oo::class create ::questlog::Scan {
         set ceiling [::questlog::scan::ceiling_for $snapshot]
         # `subtree` is the scan's root, not an after-the-fact cut: when it is set, walk
         # only the folders whose encoded name places them at or below a subtree
-        # directory, or which the resolver has already placed there (a folder
-        # named for a symlinked spelling), so sessions outside the bounds are
+        # directory, resolved or as the reader typed it (subtree_typed, read
+        # here alone: a folder named for a symlinked spelling), or which the
+        # resolver has already placed there, so sessions outside the bounds are
         # never enumerated or opened. The name test can over-include a
         # hyphenated sibling (the encoding is lossy); row_subtree_match confirms
-        # each kept row. An empty subtree walks every folder (the show-all path).
+        # each kept row against the resolved bound. An empty subtree walks every
+        # folder (the show-all path).
         set subtree [dict getdef $snapshot subtree {}]
+        set named [concat $subtree [dict getdef $snapshot subtree_typed {}]]
         set pairs [list]
         foreach harness [::questlog::harness::names] {
             set root [::harness::${harness}::root]
@@ -624,7 +627,7 @@ oo::class create ::questlog::Scan {
             foreach folder [glob -nocomplain -directory $root -type d -- *] {
                 if {[llength $subtree] > 0
                     && ![::questlog::scan::folder_subtree_candidate $harness \
-                             [file tail $folder] $subtree]
+                             [file tail $folder] $named]
                     && ![my placed_within $harness [file tail $folder] $subtree]} continue
                 foreach f [glob -nocomplain -directory $folder -- *.jsonl] {
                     # Vanished between glob and stat (transcript pruning): skip.

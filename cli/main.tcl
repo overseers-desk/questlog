@@ -720,6 +720,7 @@ proc ::questlog::cli::main::run {q} {
     # it carries no view filters; row_in_bounds applies bounds only.
     set snapshot [dict create \
         subtree [expr {$subtree eq "" ? {} : [list $subtree]}] \
+        subtree_typed [expr {$subtree eq "" ? {} : [list [dict get $q subtree_typed]]}] \
         since $since \
         until $until]
 
