@@ -7,8 +7,8 @@ package provide tallyman 3.0
 # A session transcript is a stream of lines, and what each line adds to the
 # cost facts is its harness's to say: tallyman asks the harness's cost_line of
 # every line (a harness is the agent CLI that wrote the session, a namespace
-# ::harness::<name>; what cost_line returns is below). From those
-# answers it folds the requests, deduping the several records that report one
+# ::harness::<name>; what cost_line returns is below). From those answers it
+# folds the requests, deduping the several records that report one
 # request by taking the max usage across them, prices each request against a
 # time-versioned rate table, and sums per model. It also splits the wall clock
 # into machine and human time, counts the turns the conversation kept, reads

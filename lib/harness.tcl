@@ -47,7 +47,7 @@ namespace eval ::questlog::harness {
     #   row_line        what the line adds to the session's row: a dict with
     #                   any of origin (cli or sdk, from the opening line), cwd,
     #                   ts (the first timestamp that counts), assistant 1,
-    #                   turn 1 (a prompt the user wrote) with prompt <text> on
+    #                   turn 1 (a prompt of any kind, typed or queued) with prompt <text> on
     #                   the session's first, name (one given to the session)
     #                   and title (one the harness generated)
     #   tail_line       what the line says of where the session ended up: any

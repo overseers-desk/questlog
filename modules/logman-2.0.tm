@@ -150,7 +150,7 @@ proc ::logman::is_hidden_record {rec} {
     return [dict exists $rec _hidden]
 }
 
-# 1 iff a record starts a turn in the double-ESC-rollback sense: one genuine
+# 1 iff a record starts a turn in the sense a rewind works in: one genuine
 # typed prompt and everything until the next one. The turn predicate for the
 # viewer's turn model, the record twin of the turn flag a harness's row_line
 # returns. It reads lower than that flag on purpose. The flag comes of a line
@@ -306,8 +306,9 @@ proc ::logman::record_parent {rec} {
 
 # Stamp the branches a rewind left behind.
 #
-# A rewind abandons the turns after the chosen point, and the model never sees them again. The file keeps them: the next record
-# continues from the record before them, so they stand as a side branch of the
+# A rewind abandons the turns after the chosen point, and the model never sees
+# them again. The file keeps them: the next record continues from the record
+# before them, so they stand as a side branch of the
 # uuid tree, written before the path that replaced them. The surviving path is
 # the chain from the file's last record back to the root. A child of a record
 # on it is a rolled-back branch when it is off the path and its subtree holds
@@ -998,9 +999,9 @@ proc ::logman::first_cwd {harness path} {
 
 # One {line role text match} turn dict for a record, or "" when it renders to
 # an empty body. An empty body is a record extract_text draws no text from,
-# which the reading-view export skips too, so it is not a context "message". match is 0 for a
-# neighbour; the hit's own record is built inline in context_window with
-# match 1.
+# which the reading-view export skips too, so it is not a context "message".
+# match is 0 for a neighbour; the hit's own record is built inline in
+# context_window with match 1.
 proc ::logman::turn_at {rec lineno match {dialogue 0} {roles {}}} {
     set body [expr {$dialogue ? [dialogue_body $rec $roles] : [extract_text $rec]}]
     if {$body eq ""} { return "" }
