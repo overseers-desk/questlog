@@ -51,7 +51,10 @@ namespace eval ::questlog::harness {
     #   folder_for_dir  the store folder for sessions run in a directory
     #   encode_segment  one path segment as folder_for_dir writes it, for a
     #                   store whose folder names cannot be decoded, only
-    #                   matched against an encoded walk of the filesystem
+    #                   matched against an encoded walk of the filesystem.
+    #                   folder_of, folder_for_dir and encode_segment are one
+    #                   capability, a store filed by folders named for the
+    #                   directory: a harness defines all three or none
     #   open            {chan state}: the session at path as one channel of
     #                   lines, and the state the line entries (row_line,
     #                   tail_line, cost_line, records) carry through one read

@@ -530,7 +530,7 @@ proc ::questlog::cli::main::rename {argv} {
 }
 
 # Print a finished session as the reading-view transcript:
-# `questlog show <session.jsonl|uuid>`. The headless twin of the GUI reading
+# `questlog show <session file|id>`. The headless twin of the GUI reading
 # view: it reuses the same emitter (::questlog::markdown::export_session) the
 # viewer's copy/export-markdown actions use, so the two never drift, and asks it
 # for record-number anchors so each turn can be cited. Runs with no GUI and no

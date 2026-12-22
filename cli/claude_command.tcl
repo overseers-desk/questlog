@@ -74,7 +74,7 @@ questlog --markdown -C 3 --since 7d --keyword "race condition"
 ## Reading a session
 
 ```bash
-questlog show <uuid|session.jsonl>
+questlog show <id|session file>
 ```
 
 Prints a session as a readable transcript, each turn anchored by its record number so a conclusion can be quoted and cited. The argument is a `uuid` from a prior `--json` hit, or a path. This is how to recall what was said or decided in an earlier session, rather than reading the raw JSONL.

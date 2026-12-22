@@ -34,7 +34,7 @@ $::questlog::cli::commandline::CL preamble {
 
 $::questlog::cli::commandline::CL subcommand rename {<session.jsonl> [title]} \
     {Set the session's custom title; an empty or omitted title reverts to the auto title.}
-$::questlog::cli::commandline::CL subcommand show {<session.jsonl|uuid> [--dialogue[:roles]]} \
+$::questlog::cli::commandline::CL subcommand show {<session file|id> [--dialogue[:roles]]} \
     {Print the session as a readable transcript; --dialogue keeps only the user and assistant conversation, dropping tool calls, and a :roles suffix of user or assistant keeps that side alone.}
 $::questlog::cli::commandline::CL subcommand install-claude-command {} \
     {Register questlog as a Claude Code command.}
