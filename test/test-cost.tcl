@@ -225,6 +225,47 @@ set a [over_lines {
 check "accrue_chan: the record's own time anchors it, and hour-kept writes pay the hour rate" \
     [format %.4f [dict get $a cost_usd]] 0.0042
 
+# A request can run more than one model, and its usage block then counts only
+# the one that answered; `iterations` lists every step. An advisor's call is
+# billed at the advisor's rates: here the answering model m costs $0.013504 and
+# the advisor $1.00. The block's own counts add m's two prompts together, so the
+# context is read off the last step it ran, 3 + 2000.
+set stepped [dict create m {{2026-01-01 1 10 2 0.5}} adv {{2026-01-01 8 40 10 0.2}} \
+    old {{2026-01-01 10 50 12.5 1 0 20}}]
+set advised {
+    {{"type":"assistant","requestId":"r1","timestamp":"2026-01-15T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":4,"output_tokens":1200,"cache_creation_input_tokens":0,"cache_read_input_tokens":3000,"iterations":[{"type":"message","input_tokens":1,"output_tokens":400,"cache_read_input_tokens":1000},{"type":"advisor_message","model":"adv","input_tokens":100000,"output_tokens":5000,"cache_read_input_tokens":0},{"type":"message","input_tokens":3,"output_tokens":800,"cache_read_input_tokens":2000}]}}}}
+    {{"type":"assistant","requestId":"r1","timestamp":"2026-01-15T10:00:05.000Z","message":{"model":"m","usage":{"input_tokens":4,"output_tokens":1200,"cache_creation_input_tokens":0,"cache_read_input_tokens":3000,"iterations":[{"type":"message","input_tokens":1,"output_tokens":400,"cache_read_input_tokens":1000},{"type":"advisor_message","model":"adv","input_tokens":100000,"output_tokens":5000,"cache_read_input_tokens":0},{"type":"message","input_tokens":3,"output_tokens":800,"cache_read_input_tokens":2000}]}}}}
+}
+set r [over_lines $advised tallyman::parse_chan]
+check "parse_chan: an advisor's call is priced at its own rates, once per request" \
+    [format %.6f [tallyman::compute_usd [dict get $r requests] $stepped 2026-01-15]] 1.013504
+check "parse_chan: the advisor's tokens are summed under its own model" \
+    [dict get $r per_model] {m {4 1200 0 3000} adv {100000 5000 0 0}}
+check "parse_chan: the context is the last answering step's prompt" \
+    [dict get $r ctx_tokens] 2003
+check "accrue_chan: an advisor's call is priced at its own rates" \
+    [format %.6f [dict get [over_lines $advised tallyman::accrue_chan 0 "" $stepped 1800 300] cost_usd]] 1.013504
+
+# Where one model refuses and another answers, each attempt is billed at its own
+# model's rates: the refused one $0.02302, its writes kept an hour, and the
+# answer $0.001502. One refused before it wrote anything is billed only in some
+# refusal categories, which a transcript does not record, so it is left out.
+proc refused {out} {
+    return [list [string map [list OUT $out] {{"type":"assistant","requestId":"r1","timestamp":"2026-01-15T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":2,"output_tokens":100,"cache_creation_input_tokens":0,"cache_read_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000},"iterations":[{"type":"message","model":"old","input_tokens":2,"output_tokens":OUT,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000}},{"type":"fallback_message","model":"m","input_tokens":2,"output_tokens":100,"cache_creation_input_tokens":0,"cache_read_input_tokens":1000}]}}}}]]
+}
+check "parse_chan: an attempt refused partway is billed beside the answer" \
+    [format %.6f [tallyman::compute_usd [dict get [over_lines [refused 60] tallyman::parse_chan] requests] $stepped 2026-01-15]] 0.024522
+check "parse_chan: an attempt refused before any output is not billed" \
+    [format %.6f [tallyman::compute_usd [dict get [over_lines [refused 0] tallyman::parse_chan] requests] $stepped 2026-01-15]] 0.001502
+
+# A model billed by prompt length is billed on each step's own prompt: two steps
+# of 60k are two small-card prompts ($0.012), though the block counts 120k.
+set r [over_lines {
+    {{"type":"assistant","requestId":"r1","timestamp":"2026-03-02T10:00:00.000Z","message":{"model":"m","usage":{"input_tokens":120000,"output_tokens":0,"iterations":[{"type":"message","input_tokens":60000,"output_tokens":0},{"type":"message","input_tokens":60000,"output_tokens":0}]}}}}
+} tallyman::parse_chan]
+check "parse_chan: each step is priced on the card its own prompt fell on" \
+    [format %.4f [tallyman::compute_usd [dict get $r requests] $tiered 2026-03-02]] 0.0120
+
 # The calls Claude Code asked about count by the reason it gave, with its
 # detail where it named one; a call a mode allowed is no ask. accrue_chan
 # counts only the asks answered inside its window.

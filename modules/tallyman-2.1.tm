@@ -1,7 +1,7 @@
 package require Tcl 9
 package require json
 package require logman
-package provide tallyman 2.0
+package provide tallyman 2.1
 
 # tallyman - prices a Claude Code session's token usage.
 #
@@ -28,7 +28,9 @@ package provide tallyman 2.0
 # `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`,
 # and `cache_creation.ephemeral_1h_input_tokens`, the writes kept for an
 # hour); several stream records sharing one `requestId` are a single request,
-# deduped by taking the max usage across them. A tool result's
+# deduped by taking the max usage across them. Where a request ran more than one
+# model, `message.usage.iterations` lists its steps and each is priced at the
+# rates of the model that ran it (see usage_steps). A tool result's
 # `permissionDecision` is read through logman's line_asks.
 #
 #   set res   [tallyman::parse_chan $chan]       ;# chan: the open transcript
@@ -88,10 +90,11 @@ proc tallyman::rate_for {rates model date {prompt_len 0}} {
 }
 
 # requests, a list of {model in out cw cr ?cw_1h? ?date?} with one entry per
-# request, + the session's date -> USD. Each request is priced on its own row
-# in the era of its own date (the session's date stands in for a request
-# without one), so a model billed by prompt length pays the card each request
-# fell on and a session that crosses a price change pays each side its own;
+# billed step (most requests are one step), + the session's date -> USD. Each
+# is priced on its own row in the era of its own date (the session's date
+# stands in where there is none), so a model billed by prompt length pays the
+# card each prompt fell on and a session that crosses a price change pays each
+# side its own;
 # cw is every cache write and cw_1h the part kept for an hour, priced at the
 # row's hour rate where it has one. -1 signals "no rate row found for any
 # request" -> caller shows blank.
@@ -106,10 +109,10 @@ proc tallyman::compute_usd {requests rates session_date} {
         if {$row eq ""} continue
         lassign $row _ ri ro rw rr _ rw1h
         if {$rw1h eq ""} { set rw1h $rw }
-        # A record can report more hour-kept writes than writes in all: a
-        # server-side fallback's record carries the refused attempt's split
-        # beside the served attempt's total, and the served attempt is the
-        # one billed, so the hour part is capped at the total.
+        # A usage block can report more hour-kept writes than writes in all:
+        # where one model refused and another answered, its split is the
+        # refused attempt's and its total the answer's. The block's steps each
+        # carry their own; one that lists none is capped at its total.
         if {$cw1h > $cw} { set cw1h $cw }
         set cw5m [expr {$cw - $cw1h}]
         set total [expr {$total + ($in * $ri + $out * $ro \
@@ -301,6 +304,81 @@ proc tallyman::_off_timeline {line} {
                   || [regexp {"type":"frame-link"} $line]}]
 }
 
+# ── usage ──────────────────────────────────────────────────────────────────
+
+# The steps of one usage block, each {type model in out cw cr cw_1h}. The
+# block's own counts cover only the model that answered, and add its prompts
+# together where it ran more than once. `iterations` lists every step: an
+# advisor's call (advisor_message), and each attempt of a request that one model
+# refused (message) and another took over (fallback_message). A block that lists
+# one step, or none, is itself the step.
+proc tallyman::usage_steps {u model} {
+    set steps [dict getdef $u iterations {}]
+    if {[llength $steps] < 2} { set steps [list $u] }
+    return [lmap s $steps {
+        # cache_creation splits the writes by how long they are kept; a null
+        # there, or a count that is not a whole number, is no split.
+        if {[catch {dict getdef [dict getdef $s cache_creation {}] ephemeral_1h_input_tokens 0} w1]
+                || ![string is integer -strict $w1]} {
+            set w1 0
+        }
+        list [dict getdef $s type message] [dict getdef $s model $model] \
+            [dict getdef $s input_tokens 0] [dict getdef $s output_tokens 0] \
+            [dict getdef $s cache_creation_input_tokens 0] \
+            [dict getdef $s cache_read_input_tokens 0] $w1
+    }]
+}
+
+# One request's steps as two of its stream records report them: the longer list,
+# or the larger of each count, since a record written mid-stream reports less
+# than the last.
+proc tallyman::_merge_steps {a b} {
+    if {[llength $a] > [llength $b]} { return $a }
+    if {[llength $a] < [llength $b]} { return $b }
+    return [lmap x $a y $b {
+        lassign $x type model xi xo xw xr x1
+        lassign $y _ ymodel yi yo yw yr y1
+        if {$model eq "unknown"} { set model $ymodel }
+        list $type $model [expr {max($xi, $yi)}] [expr {max($xo, $yo)}] \
+            [expr {max($xw, $yw)}] [expr {max($xr, $yr)}] [expr {max($x1, $y1)}]
+    }]
+}
+
+# A request's steps as compute_usd takes them, dated. An attempt refused before
+# it wrote anything is left out: Anthropic bills it only in some refusal
+# categories, and a transcript does not record the category. An attempt was
+# refused when a fallback_message, the next model's attempt, comes after it.
+proc tallyman::_billed {steps date} {
+    set answer [lindex [lsearch -all -exact -index 0 $steps fallback_message] end]
+    set out [list]
+    set i 0
+    foreach s $steps {
+        if {$answer eq "" || $i >= $answer || [lindex $s 3] > 0} {
+            lappend out [list {*}[lrange $s 1 end] $date]
+        }
+        incr i
+    }
+    return $out
+}
+
+# The prompt of the last step the answering model ran: what the context held.
+proc tallyman::_steps_context {steps} {
+    lassign [lindex [lsearch -all -inline -not -exact -index 0 $steps advisor_message] end] \
+        _ _ in _ cw cr
+    return [expr {$in + $cw + $cr}]
+}
+
+# A requests list summed by model: model -> {in out cw cr}.
+proc tallyman::_per_model {requests} {
+    set per_model [dict create]
+    foreach req $requests {
+        lassign $req m i o w r
+        lassign [dict getdef $per_model $m {0 0 0 0}] pi po pw pr
+        dict set per_model $m [list [expr {$pi+$i}] [expr {$po+$o}] [expr {$pw+$w}] [expr {$pr+$r}]]
+    }
+    return $per_model
+}
+
 # ── transcript compute ─────────────────────────────────────────────────────
 
 # Fold the raw JSONL lines read from a transcript's channel into a result dict:
@@ -311,13 +389,13 @@ proc tallyman::_off_timeline {line} {
 # `ok` is always 1 - the caller decides what an unreadable file means and builds
 # its own ok-0 result for that case. Dedupes the several stream records that
 # report one requestId by taking the max usage per request: requests carries
-# those per-request maxima, each with the hour-kept part of its cache writes
-# and the UTC date of its earliest record, which compute_usd prices one by
-# one, and per_model their sums.
+# the billed steps of each, with the hour-kept part of their cache writes and
+# the UTC date of the request's earliest record, which compute_usd prices one
+# by one, and per_model their sums.
 #
 # ctx_tokens is the context occupancy at the transcript's end: the input +
-# cache-read + cache-write tokens of the last assistant record that carries a
-# real usage block - what the final request actually sent, which is how full
+# cache-read + cache-write tokens of the last step that answered, in the last
+# assistant record with a real usage block - what was last sent, which is how full
 # the window is if the session is resumed. Post-compact records report the
 # compacted context, so the figure survives an auto-compact honestly.
 # ctx_model is that record's own model id, raw (it may carry the "[1m]"
@@ -399,22 +477,12 @@ proc tallyman::parse_chan {chan} {
             set last_model $model
         }
         if {![dict exists $msg usage]} continue
-        set u [dict get $msg usage]
-        set in_t  [dict getdef $u input_tokens 0]
-        set out_t [dict getdef $u output_tokens 0]
-        set cw_t  [dict getdef $u cache_creation_input_tokens 0]
-        set cr_t  [dict getdef $u cache_read_input_tokens 0]
-        # cache_creation splits the writes by how long they are kept; a null
-        # there, or a count that is not a whole number, is no split.
-        if {[catch {dict getdef [dict getdef $u cache_creation {}] ephemeral_1h_input_tokens 0} w1_t]
-                || ![string is integer -strict $w1_t]} {
-            set w1_t 0
-        }
+        set steps [usage_steps [dict get $msg usage] $model]
 
         # The context this request sent. A <synthetic> filler and a zero-usage
         # record say nothing about occupancy, so they never overwrite the last
         # real reading.
-        set ctx [expr {$in_t + $cw_t + $cr_t}]
+        set ctx [_steps_context $steps]
         if {$ctx > 0 && $model ne "<synthetic>"} {
             if {[regexp {"isSidechain":true} $line]} {
                 set side_ctx_tokens $ctx
@@ -428,15 +496,11 @@ proc tallyman::parse_chan {chan} {
         # A request's date is its earliest record's, UTC.
         set day [string range $m 0 9]
         if {[dict exists $req_usage $req_id]} {
-            lassign [dict get $req_usage $req_id] om oi oo ow or ow1 od
-            if {$om eq "unknown"} { set om $model }
+            lassign [dict get $req_usage $req_id] osteps od
             if {$od eq "" || ($day ne "" && [string compare $day $od] < 0)} { set od $day }
-            dict set req_usage $req_id [list $om \
-                [expr {max($in_t, $oi)}] [expr {max($out_t, $oo)}] \
-                [expr {max($cw_t, $ow)}] [expr {max($cr_t, $or)}] \
-                [expr {max($w1_t, $ow1)}] $od]
+            dict set req_usage $req_id [list [_merge_steps $osteps $steps] $od]
         } else {
-            dict set req_usage $req_id [list $model $in_t $out_t $cw_t $cr_t $w1_t $day]
+            dict set req_usage $req_id [list $steps $day]
         }
     }
     if {$ctx_tokens eq ""} {
@@ -444,14 +508,10 @@ proc tallyman::parse_chan {chan} {
         set ctx_model $side_ctx_model
     }
 
-    set per_model [dict create]
-    dict for {_ counts} $req_usage {
-        lassign $counts m i o w r
-        lassign [dict getdef $per_model $m {0 0 0 0}] pi po pw pr
-        dict set per_model $m [list [expr {$pi+$i}] [expr {$po+$o}] [expr {$pw+$w}] [expr {$pr+$r}]]
-    }
+    set requests [list]
+    dict for {_ v} $req_usage { lappend requests {*}[_billed {*}$v] }
 
-    return [dict create per_model $per_model requests [dict values $req_usage] \
+    return [dict create per_model [_per_model $requests] requests $requests \
         first_ts $first_ts last_ts $last_ts \
         turns [llength [::logman::kept_turns turnstate]] stamps $stamps \
         last_model $last_model ctx_tokens $ctx_tokens ctx_model $ctx_model \
@@ -579,51 +639,31 @@ proc tallyman::accrue_chan {chan lo hi rates threshold credit} {
             set last_model $model
         }
         if {![dict exists $msg usage]} continue
-        set u [dict get $msg usage]
-        set in_t  [dict getdef $u input_tokens 0]
-        set out_t [dict getdef $u output_tokens 0]
-        set cw_t  [dict getdef $u cache_creation_input_tokens 0]
-        set cr_t  [dict getdef $u cache_read_input_tokens 0]
-        # cache_creation splits the writes by how long they are kept; a null
-        # there, or a count that is not a whole number, is no split.
-        if {[catch {dict getdef [dict getdef $u cache_creation {}] ephemeral_1h_input_tokens 0} w1_t]
-                || ![string is integer -strict $w1_t]} {
-            set w1_t 0
-        }
+        set steps [usage_steps [dict get $msg usage] $model]
 
         set req_id [dict getdef $rec requestId [dict getdef $msg requestId ""]]
         if {$req_id eq ""} { set req_id "dummy-[incr dummy_req]" }
 
         # Anchor by earliest assistant-record ts; max usage across all records.
         if {[dict exists $req_usage $req_id]} {
-            lassign [dict get $req_usage $req_id] at om oi oo ow or ow1
-            if {$om eq "unknown"} { set om $model }
+            lassign [dict get $req_usage $req_id] osteps at
             if {$e ne "" && ($at eq "" || $e < $at)} { set at $e }
-            dict set req_usage $req_id [list $at $om \
-                [expr {max($in_t, $oi)}] [expr {max($out_t, $oo)}] \
-                [expr {max($cw_t, $ow)}] [expr {max($cr_t, $or)}] \
-                [expr {max($w1_t, $ow1)}]]
+            dict set req_usage $req_id [list [_merge_steps $osteps $steps] $at]
         } else {
-            dict set req_usage $req_id [list $e $model $in_t $out_t $cw_t $cr_t $w1_t]
+            dict set req_usage $req_id [list $steps $e]
         }
     }
 
     # Keep only requests whose anchor falls in the window: they are the requests
-    # priced, each in the era of its anchor's UTC date, folded into per_model
-    # for the breakdown.
+    # priced, each in the era of its anchor's UTC date.
     set requests [list]
-    set per_model [dict create]
     dict for {_ v} $req_usage {
-        lassign $v at mdl i o w r w1
+        lassign $v steps at
         if {$at eq "" || !($at > $lo && ($hi eq "" || $at <= $hi))} continue
-        lappend requests [list $mdl $i $o $w $r $w1 \
-            [clock format $at -gmt 1 -format %Y-%m-%d]]
-        lassign [dict getdef $per_model $mdl {0 0 0 0}] pi po pw pr
-        dict set per_model $mdl [list [expr {$pi+$i}] [expr {$po+$o}] \
-            [expr {$pw+$w}] [expr {$pr+$r}]]
+        lappend requests {*}[_billed $steps [clock format $at -gmt 1 -format %Y-%m-%d]]
     }
 
-    return [build_cost_dict [dict create per_model $per_model requests $requests \
+    return [build_cost_dict [dict create per_model [_per_model $requests] requests $requests \
         first_ts "" last_ts "" \
         turns [llength [lsearch -all -exact [::logman::kept_turns turnstate] 1]] \
         stamps $stamps asks $asks \
