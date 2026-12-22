@@ -1,5 +1,5 @@
 Name:           questlog
-Version:        1.3.5
+Version:        1.3.6
 Release:        1%{?dist}
 Summary:        GUI for finding, reading, and reopening past Claude Code sessions
 License:        MIT
@@ -60,6 +60,18 @@ install -D -m 0644 assets/questlog-512.png \
 %{_datadir}/icons/hicolor/512x512/apps/questlog.png
 
 %changelog
+* Tue Dec 22 2026 Weiwu Zhang <a@colourful.land> - 1.3.6-1
+- Rates: Claude Opus 5.6 and Claude Sonnet 5.6 are priced (released 2026-12-21; $4/$20 and $2/$10 per MTok, cache reads at $0.20 and $0.10); a session on either had shown a blank cost, or a false low where other models shared it
+- Cost: a request that ran more than one model is priced step by step, each step at the rates of the model that ran it (tallyman 2.1); an advisor's calls, and an attempt one model refused partway before another answered, had been left out of every cost, so past sessions that have them now cost more
+- Cost: the context percentage reads the last prompt sent; after an advisor's call it had added two prompts together and read too high
+- Sessions list: the cost of an unchanged transcript is kept, so changing a bound and changing it back prices without reading it again, and results that arrive together no longer freeze the window (#92)
+- Sessions list: the session menu copies a command that resumes the session as a fork, beside the resume command
+- Session viewer: a session that grows or rewinds while it is open leaves the index band as it was: the tab, each list's scroll and selected row, the current match, and a closed band closed
+- Session viewer: a row of Turns, Tools or Quotes from an earlier day starts with its date, so a bare time always means today
+- Speed: a transcript is decoded by tcllib's C parser where tcllibc is installed, and the Debian package recommends tcllib-critcl (#92)
+- Memory: a transcript is priced a line at a time, never held whole, and the session viewer lets go of what it no longer needs (tallyman 2.0, coachman 1.18, #91)
+- Claude command: the /questlog command describes the CLI as it is: a query without an output flag opens the window, and one without --since reads the whole history
+
 * Thu Dec 03 2026 Weiwu Zhang <a@colourful.land> - 1.3.5-1
 - CLI: --asked, put before a tool clause, keeps only the calls Claude Code asked you about before running them: the ones you approved or refused, and the ones a headless run refused because nobody was there to answer. Each such --json hit says what the answer was, who gave it, and the reason Claude Code gave for asking (safetyCheck/dangerousRemoval, bashMiss:too-complex, workingDir and others), so `questlog --json --asked --tool:Bash ''` lists the commands that stopped to ask
 - CLI: a --json hit names the time and working directory of the record it was found in
