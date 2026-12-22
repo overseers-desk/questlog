@@ -3,8 +3,8 @@ package require Tcl 9
 namespace eval ::questlog::path {
     namespace export pretty_home display_label \
         list_all_projects candidate_cwds_for apply_plan \
-        move_session set_bookmark clear_bookmark launch_cwd canon_dir \
-        container_tree
+        move_session bookmarkable set_bookmark clear_bookmark launch_cwd \
+        canon_dir container_tree
 }
 
 # Architectural gate. Rename Tcl's `file` command and replace it with a
@@ -148,14 +148,19 @@ proc ::questlog::path::apply_plan {plan} {
     }
 }
 
+# 1 iff a session of the harness can hold a bookmark: a file replaced by a
+# rewrite would lose the bit. A target the list holds no row for has no harness.
+proc ::questlog::path::bookmarkable {harness} {
+    return [expr {$harness ne "" && [::harness::${harness}::keeps_file]}]
+}
+
 # Bookmark a session by setting the owner-execute bit on its jsonl, and
 # clear it by removing that bit. The +x bit is the whole bookmark store -
 # no sidecar, no database - and a rename preserves it, so a bookmark
-# follows a moved session for free; a harness whose files are replaced has
-# no `bookmark` entry. These are the only legitimate callers of the trapped
-# `file attributes`; like apply_plan they reach the filesystem through
-# _real_file. The symbolic u+x / u-x form touches only the owner-execute bit,
-# leaving read/write bits untouched (0644 <-> 0744).
+# follows a moved session for free. These are the only legitimate callers of
+# the trapped `file attributes`; like apply_plan they reach the filesystem
+# through _real_file. The symbolic u+x / u-x form touches only the
+# owner-execute bit, leaving read/write bits untouched (0644 <-> 0744).
 proc ::questlog::path::set_bookmark {path} {
     if {![file isfile $path]} { error "session not found: $path" }
     ::questlog::path::_real_file attributes $path -permissions u+x

@@ -1,14 +1,19 @@
-# harness_claude - what questlog knows of Claude Code's session store: where
-# it is, how a session file is named and filed, and where a session's subagent
-# transcripts sit; and of how a session is acted on: the commands that resume,
-# prompt and classify, the plans that rename and move, and the registry of
-# running sessions. Every proc answers a question of lib/harness.tcl's
-# Interface table; none holds state or writes.
+# harness_claude - what is known of Claude Code's sessions, for any program
+# that reads them: where its session store is, how a session file is named and
+# filed, where a session's subagent transcripts sit and what is recorded about
+# each; the commands that resume a session, send it one headless turn, and put
+# a prompt to the small model, and how that model's answer is read; the plans
+# that rename and refile a session; and which sessions its registry says are
+# running. Each proc answers one question about Claude Code, holds no state and
+# writes nothing.
 #
 # The store: <root>/<folder>/<id>.jsonl, where <folder> is the session's
 # working directory with every character but a letter or digit made "-", and
 # a session's subagents at <root>/<folder>/<id>/subagents/agent-<x>.jsonl,
 # each beside an <agent-x>.meta.json that names its type and task.
+#
+# A plan is a list of steps for the caller to carry out, in order: {append
+# path text} (text in one write), {mkdir dir}, {rename from to}.
 namespace eval ::harness::claude {}
 
 proc ::harness::claude::label {} { return "Claude Code" }
@@ -55,14 +60,18 @@ proc ::harness::claude::parent {path} {
     return [file join [file dirname $sessdir] [file tail $sessdir].jsonl]
 }
 
+# {agent_type description tool_use_id} of the subagent whose transcript is at
+# path, from its sidecar: tool_use_id is the tool call that started it, ""
+# for a fork, which no tool call starts.
 proc ::harness::claude::child_info {path} {
-    set out [dict create agent_type "" description ""]
+    set out [dict create agent_type "" description "" tool_use_id ""]
     if {[catch {open [file rootname $path].meta.json r} fh]} { return $out }
     chan configure $fh -encoding utf-8 -profile replace
     set blob [read $fh]
     close $fh
     if {[regexp {"agentType":"([^"]*)"} $blob -> v]} { dict set out agent_type $v }
     if {[regexp {"description":"([^"]*)"} $blob -> v]} { dict set out description $v }
+    if {[regexp {"toolUseId":"([^"]*)"} $blob -> v]} { dict set out tool_use_id $v }
     return $out
 }
 
@@ -105,8 +114,25 @@ proc ::harness::claude::oneshot {id cwd prompt mode} {
     return [list [list claude -p --resume $id {*}$perm $prompt] $cwd]
 }
 
-proc ::harness::claude::classify {prompt} {
+proc ::harness::claude::ask {prompt} {
     return [list claude -p --output-format stream-json --verbose --model sonnet $prompt]
+}
+
+# The text blocks of every assistant message in ask's stream-json output, in
+# order, so a caller can find its answer in any of them: the result envelope's
+# own `result` is only the final turn, and a hook that reopens the turn (a stop
+# hook) makes the model's reply to the hook the final turn. Empty for output
+# that holds no assistant text.
+proc ::harness::claude::answer {output} {
+    package require json
+    set texts {}
+    foreach line [split $output \n] {
+        if {[catch {::json::json2dict $line} rec] || [dict getdef $rec type ""] ne "assistant"} continue
+        foreach block [dict getdef [dict getdef $rec message {}] content {}] {
+            if {[dict getdef $block type ""] eq "text"} { lappend texts [dict get $block text] }
+        }
+    }
+    return $texts
 }
 
 # The custom-title record is what Claude Code's own picker reads; the
@@ -173,4 +199,4 @@ proc ::harness::claude::running {} {
     return $out
 }
 
-proc ::harness::claude::bookmark {} { return 1 }
+proc ::harness::claude::keeps_file {} { return 1 }

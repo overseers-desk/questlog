@@ -120,7 +120,7 @@ proc ::questlog::ui::session_actions::populate {menu ctx} {
     # The Bookmark label is rewritten by apply_state to Add/Remove, so it is
     # addressed by index, not label.
     $menu add command -label "Bookmark" \
-        -state [state_of [offers $harness bookmark]] \
+        -state [state_of [::questlog::path::bookmarkable $harness]] \
         -command [concat [dict get $ctx on_bookmark] [list [tget $ctx path]]]
     dict set indices bookmark_index [$menu index end]
     $menu add command -label "Rename..." \
@@ -141,7 +141,7 @@ proc ::questlog::ui::session_actions::populate_multi {menu ctx} {
     set bookmarks 1
     foreach h [dict get $ctx harnesses] {
         if {![offers $h move_plan]} { set moves 0 }
-        if {![offers $h bookmark]} { set bookmarks 0 }
+        if {![::questlog::path::bookmarkable $h]} { set bookmarks 0 }
     }
     $menu add command -label "Move $n sessions to..." -state [state_of $moves] \
         -command [concat [dict get $ctx on_move] [list $paths]]

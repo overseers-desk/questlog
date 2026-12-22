@@ -469,7 +469,7 @@ proc ::questlog::ui::app::on_filter_change {state} {
 proc ::questlog::ui::app::bookmarked_members {} {
     set out [dict create]
     foreach harness [::questlog::harness::names] {
-        if {![::questlog::harness::has $harness bookmark]} continue
+        if {![::questlog::path::bookmarkable $harness]} continue
         set root [::harness::${harness}::root]
         if {![file isdirectory $root]} continue
         foreach folder [glob -nocomplain -directory $root -type d -- *] {

@@ -6,12 +6,18 @@
 # file being on the module path.
 #
 # Interface is the whole contract between a module and the code that lists,
-# reads, searches, prices and acts on sessions. A module is refused at load
-# when it lacks a required entry, defines an entry with other arguments, or
-# defines a proc the table does not name (a misspelt entry would otherwise
-# read as an absent one); a helper of its own starts with an underscore. An
-# optional entry a module leaves out is defined here with the answer of a
-# harness that has no such thing, so a caller never tests for the proc.
+# reads, searches, prices and acts on sessions. An entry states a fact about
+# the harness; what questlog does with the fact stays in questlog, so a module
+# serves any program that reads the same store. A plan, which some entries
+# return, is a list of steps that lib/path.tcl's apply_plan carries out:
+# {append path text}, {mkdir dir}, {rename from to}.
+#
+# A module is refused at load when it lacks a required entry, defines an entry
+# with other arguments, or defines a proc the table does not name (a misspelt
+# entry would otherwise read as an absent one); a helper of its own starts
+# with an underscore. An optional entry a module leaves out is defined here
+# with the answer of a harness that has no such thing, so a caller never tests
+# for the proc.
 namespace eval ::questlog::harness {
     # entry -> {argument names, required, the answer of a harness without it}
     #   label           the name a reader knows the harness by
@@ -23,7 +29,9 @@ namespace eval ::questlog::harness {
     #   children        the transcripts of the subagents the session at path ran
     #   parent          the session transcript a subagent's transcript belongs
     #                   to, "" for a transcript that is not a subagent's
-    #   child_info      a subagent's {agent_type <t> description <d>}
+    #   child_info      what the harness records beside a subagent's
+    #                   transcript: {agent_type <t> description <d>
+    #                   tool_use_id <id of the tool call that started it>}
     #   folder_of       the store folder a session (or its subagent) is filed in
     #   folder_for_dir  the store folder for sessions run in a directory
     #   encode_segment  one path segment as folder_for_dir writes it, for a
@@ -36,9 +44,10 @@ namespace eval ::questlog::harness {
     #   oneshot         {argv dir}: the command that sends prompt as one
     #                   headless turn of session id, with the tool access mode
     #                   grants (readonly, edits, edits-git or full)
-    #   classify        the argv that answers prompt headlessly; lib/labels.tcl
-    #                   reads the reply off its stdout as Claude Code's
-    #                   stream-json
+    #   ask             the argv that puts prompt, headless and outside any
+    #                   session, to the harness's small model
+    #   answer          the text blocks of the model's reply, in order, read
+    #                   out of output, what ask's command printed
     #   rename_plan     the plan that sets the session's custom title to
     #                   custom ("" clears it) and the name it shows to name
     #   move_plan       the plan that refiles the session at path, its
@@ -47,10 +56,8 @@ namespace eval ::questlog::harness {
     #                   {id pid start cwd path}: start is the process start
     #                   time as recorded, which ui/live.tcl checks against the
     #                   process table, and path is where the session writes
-    #   bookmark        1 iff a session file is never replaced, so its
-    #                   owner-execute bit can hold a bookmark
-    # A plan is a list of steps that lib/path.tcl's apply_plan carries out:
-    # {append path text}, {mkdir dir}, {rename from to}.
+    #   keeps_file      1 iff the harness keeps one file for a session's life,
+    #                   appending to it and never replacing it
     variable Interface {
         label          {{}     1 {}}
         root           {{}     1 {}}
@@ -66,11 +73,12 @@ namespace eval ::questlog::harness {
         encode_segment {{name} 0 {}}
         resume         {{id cwd fork}        0 {}}
         oneshot        {{id cwd prompt mode} 0 {}}
-        classify       {{prompt}             0 {}}
+        ask            {{prompt}             0 {}}
+        answer         {{output}             0 {}}
         rename_plan    {{path custom name}   0 {}}
         move_plan      {{path dir}           0 {}}
         running        {{}                   0 {}}
-        bookmark       {{}                   0 0}
+        keeps_file     {{}                   0 0}
     }
     # A second source (a CLI worker sources the launcher, then the prelude)
     # keeps what the first admitted.

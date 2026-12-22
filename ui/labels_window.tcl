@@ -84,10 +84,10 @@ oo::class create ::questlog::ui::LabelsWindow {
         raise $Top
     }
 
-    # A session whose harness has no classifier keeps its stored label.
+    # A session whose harness cannot be asked keeps its stored label.
     method label {uuid} {
         set harness [dict get $Rows $uuid harness]
-        if {![::questlog::harness::has $harness classify]} return
+        if {![::questlog::harness::has $harness ask]} return
         dict set Rows $uuid busy 1
         my redraw $uuid
         ::questlog::labels::run $harness [dict get $Rows $uuid path] $uuid \

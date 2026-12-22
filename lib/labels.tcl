@@ -6,7 +6,7 @@ package require tallyman
 
 # ::questlog::labels - what each session waits on, as one state ordered by the
 # user's effort to move it (ready, needs_answer, blocked, handed_on, done),
-# asked of the session's harness's classifier from the session's first prompt,
+# asked of the small model of the session's harness, from its first prompt,
 # its last prompts and its last reply, and kept as one JSON file per session
 # uuid under the XDG state directory. Derived data: losing a file costs a
 # re-run. The scanner never reads the store, so session data keeps its one
@@ -139,9 +139,9 @@ Last assistant reply:
 "
 }
 
-# Label the session at path in the background by its harness's classify,
-# write its record, then call done_cb uuid rec. At most MAX_RUNNING
-# classifiers run; the rest queue.
+# Label the session at path in the background by asking its harness's small
+# model, write its record, then call done_cb uuid rec. At most MAX_RUNNING
+# asks run; the rest queue.
 proc ::questlog::labels::run {harness path uuid done_cb} {
     variable queue
     lappend queue [list $harness $path $uuid $done_cb]
@@ -157,23 +157,24 @@ proc ::questlog::labels::_pump {} {
         lassign $job harness path uuid done_cb
         incr running
         if {[catch {_start $harness $path $uuid $done_cb} err]} {
-            _finish $path $uuid $done_cb "" $err
+            _finish $harness $path $uuid $done_cb "" $err
         }
     }
 }
 
-# The classifier's command is resolved on PATH at exec time, which is where
-# the suite puts a fake one.
+# The command ask returns is resolved on PATH at exec time, which is where the
+# suite puts a fake one.
 proc ::questlog::labels::_start {harness path uuid done_cb} {
-    set argv [::harness::${harness}::classify [prompt [extract $path]]]
+    set argv [::harness::${harness}::ask [prompt [extract $path]]]
     set fh [open |[list {*}$argv << ""] r]
     chan configure $fh -blocking 0 -encoding utf-8
     set buf [namespace current]::_buf($fh)
     set $buf ""
-    chan event $fh readable [list [namespace current]::_readable $fh $path $uuid $done_cb]
+    chan event $fh readable \
+        [list [namespace current]::_readable $fh $harness $path $uuid $done_cb]
 }
 
-proc ::questlog::labels::_readable {fh path uuid done_cb} {
+proc ::questlog::labels::_readable {fh harness path uuid done_cb} {
     variable _buf
     append _buf($fh) [::read $fh]
     if {![chan eof $fh]} return
@@ -181,14 +182,16 @@ proc ::questlog::labels::_readable {fh path uuid done_cb} {
     unset _buf($fh)
     chan configure $fh -blocking 1
     set err ""
-    if {[catch {close $fh} cerr]} { set err "claude failed: $cerr" }
-    _finish $path $uuid $done_cb $out $err
+    if {[catch {close $fh} cerr]} {
+        set err "[::harness::${harness}::label] failed: $cerr"
+    }
+    _finish $harness $path $uuid $done_cb $out $err
 }
 
-proc ::questlog::labels::_finish {path uuid done_cb out err} {
+proc ::questlog::labels::_finish {harness path uuid done_cb out err} {
     variable running
     incr running -1
-    if {$err eq "" && [catch {_parse $out} fields]} { set err $fields }
+    if {$err eq "" && [catch {_fields $harness $out} fields]} { set err $fields }
     set rec {}
     catch {set rec [computed $path]}
     if {$err eq ""} {
@@ -201,21 +204,12 @@ proc ::questlog::labels::_finish {path uuid done_cb out err} {
     _pump
 }
 
-# The model's fields (those of prompt's reply) from claude's stream-json
-# output: the first assistant text block holding the object, possibly in a code fence. The
-# result envelope's own `result` is only the final turn, and a hook that
-# reopens the turn (a stop hook on the user's machine) makes the model's
-# reply to it the final turn, with the label a block earlier.
-proc ::questlog::labels::_parse {out} {
-    set texts {}
-    foreach line [split $out \n] {
-        if {[catch {::json::json2dict $line} rec] || [dict getdef $rec type ""] ne "assistant"} continue
-        foreach block [dict getdef [dict getdef $rec message {}] content {}] {
-            if {[dict getdef $block type ""] eq "text"} { lappend texts [dict get $block text] }
-        }
-    }
+# The fields of prompt's reply from the output of the harness's ask: the first
+# text block of the reply that holds the object, possibly in a code fence.
+proc ::questlog::labels::_fields {harness out} {
+    set texts [::harness::${harness}::answer $out]
     if {![llength $texts]} {
-        error "unparsable claude output: [string range $out 0 199]"
+        error "unparsable [::harness::${harness}::label] output: [string range $out 0 199]"
     }
     foreach text $texts {
         set a [string first "\{" $text]
