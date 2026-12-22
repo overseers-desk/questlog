@@ -251,12 +251,13 @@ proc ::harness::codex::titles {} {
 #   trigger opened   the trigger of the turn running, and 1 once a prompt
 #                    opened it
 #   model            the model of the last turn_context
+#   window           the context window the last task_started stated
 #   replied          1 once tail_line saw the prompt's final answer
 #   need_*           1 until row_line has given origin, cwd, ts or prompt
 proc ::harness::codex::open {path} {
     set files [_lineage $path]
     set st [dict create need_origin 1 need_cwd 1 need_ts 1 need_prompt 1 \
-        trigger "" replied 0 cwd "" own 0 origin interactive opened 0 model "" \
+        trigger "" replied 0 cwd "" own 0 origin interactive opened 0 model "" window "" \
         thread [session_id $path] joined {} joins {}]
     set mine ""
     foreach f $files {
@@ -524,8 +525,9 @@ proc ::harness::codex::_item {line} {
     return [string range $line $i [expr {[string first "\"" $line $i] - 1}]]
 }
 
-# Keep the trigger of the turn a task_started line opens, the turn not yet
-# opened by a prompt.
+# Keep the trigger and the stated context window of the turn a task_started
+# line opens, the turn not yet opened by a prompt, and the model a
+# turn_context names.
 proc ::harness::codex::_track {line statevar} {
     upvar 1 $statevar st
     if {[string first {"type":"task_started"} $line] >= 0} {
@@ -533,6 +535,11 @@ proc ::harness::codex::_track {line statevar} {
         regexp {"turn_trigger":\s*"([a-z_]+)"} $line -> t
         dict set st trigger $t
         dict set st opened 0
+        if {[regexp {"model_context_window":\s*(\d+)} $line -> w]} { dict set st window $w }
+    } elseif {[regexp {"type":\s*"turn_context"} [string range $line 0 119]]} {
+        set m ""
+        regexp {"model":\s*"([^"]+)"} $line -> m
+        dict set st model $m
     }
 }
 
@@ -608,7 +615,9 @@ proc ::harness::codex::tail_line {line statevar} {
 # when the record is the user acting: settings applied as a turn is submitted
 # (the first record written after the user was away), the start of a turn the
 # user or `codex exec` started, a prompt someone wrote, a turn the user
-# interrupted. A line a fork inherited carries its lineage alone.
+# interrupted. A line a fork inherited carries its lineage alone. A model
+# request is its token_usage_record, priced from that and nothing else (see
+# _usage).
 proc ::harness::codex::cost_line {line statevar} {
     upvar 1 $statevar st
     _at $line st
@@ -636,8 +645,38 @@ proc ::harness::codex::cost_line {line statevar} {
     }
     if {[regexp {^\{"timestamp":\s*"([^"]+)"} $line -> ts]} {
         lappend out ts $ts class [expr {$human ? "human" : "machine"}]
+        if {[regexp {"type":\s*"token_usage_record"} [string range $line 0 119]]} {
+            set out [dict merge $out [_usage $line $ts $st]]
+        }
     }
     return $out
+}
+
+# What a token_usage_record at ts says of its model request, in tallyman's
+# terms: {} for a record of another thread's, such as a fork's copy of its
+# source's. Other records repeat or copy this one: token_count the same usage,
+# and a guardian's raw_response_completed its own thread's. Where the record
+# names no model, the turn's is the one that served it. OpenAI counts cached
+# input inside input_tokens, and output_tokens includes reasoning, so input
+# here is input_tokens less the cached part and the cache writes, and
+# input_tokens is what the request sent.
+proc ::harness::codex::_usage {line ts st} {
+    if {[catch {::json::json2dict $line} d]} { return {} }
+    set p [dict getdef $d payload {}]
+    if {[dict getdef $p thread_id ""] ne [dict get $st thread]} { return {} }
+    set model [_null [dict getdef $p model ""]]
+    if {$model eq ""} { set model [dict get $st model] }
+    if {$model eq ""} { set model unknown }
+    set u [dict getdef $p usage {}]
+    lassign [lmap k {input_tokens cached_input_tokens cache_write_input_tokens output_tokens} {
+        set v [_null [dict getdef $u $k 0]]
+        expr {$v eq "" ? 0 : $v}
+    }] in cached cw out
+    set r [dict create request [_null [dict getdef $p response_id ""]] model $model \
+        own_model 1 tokens [list [expr {max(0, $in - $cached - $cw)}] $out $cw $cached 0] \
+        day [string range $ts 0 9] context $in context_side 0]
+    if {[dict get $st window] ne ""} { dict set r window [dict get $st window] }
+    return $r
 }
 
 # The line's records (see Records in the header), each with its uuid and
@@ -657,8 +696,7 @@ proc ::harness::codex::records {line statevar} {
 }
 
 # The line's records without their ids. A line is parsed only where its head
-# names a kind that yields one, or a turn_context, whose model the state keeps
-# for the assistant records after it.
+# names a kind that yields one.
 proc ::harness::codex::_records {line statevar} {
     upvar 1 $statevar st
     _track $line st
@@ -678,7 +716,7 @@ proc ::harness::codex::_records {line statevar} {
             if {![regexp {"type":\s*"transcript_segment"} $head]} { return {} }
             set what transcript_segment
         }
-        compacted - turn_context { set what $type }
+        compacted { set what $type }
         default { return {} }
     }
     # A generated image's base64 is no part of what a reader is shown.
@@ -690,10 +728,6 @@ proc ::harness::codex::_records {line statevar} {
     set p [dict getdef $d payload {}]
     set base [dict create timestamp $ts cwd [dict get $st cwd]]
     switch -- $what {
-        turn_context {
-            dict set st model [_null [dict getdef $p model ""]]
-            return {}
-        }
         item_completed {
             set it [dict getdef $p item {}]
             return [_item_records $it $base [expr {

@@ -1,0 +1,17 @@
+model,effective_from,input_per_mtok,output_per_mtok,cache_write_per_mtok,cache_read_per_mtok,prompt_min_tokens,cache_write_1h_per_mtok
+# Source: https://developers.openai.com/api/docs/pricing, fetched 2026-12-22,
+# the Standard tier's text-token table: Input, Output, Cached input (here
+# cache_read) and 30m write (here cache_write), Short up to 272,000 input
+# tokens including cached input and Long above it (prompt_min_tokens 272001).
+# The page states no date a price took effect; effective_from is the earliest
+# archived copy of that page checked (web.archive.org) showing the same
+# figures. A model the page does not list, such as codex-auto-review, has no
+# row and prices blank.
+gpt-6.3-astra,2026-12-13,8,40,10,0.40,0,
+gpt-6.3-astra,2026-12-13,16,60,20,0.80,272001,
+gpt-6.2-sol,2026-12-02,2,10,2.50,0.10,0,
+gpt-6.2-sol,2026-12-02,4,15,5,0.20,272001,
+gpt-6.1-sol,2026-11-16,2,10,2.50,0.10,0,
+gpt-6.1-sol,2026-11-16,4,15,5,0.20,272001,
+gpt-6.1-terra,2026-11-16,1,5,1.25,0.05,0,
+gpt-6.1-terra,2026-11-16,2,7.50,2.50,0.10,272001,

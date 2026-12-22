@@ -22,49 +22,69 @@ foreach _p {format_usd fmt_dur fmt_model model_label model_family split_secs} {
 }
 unset _p
 
-# Load the rate table. CSV columns:
+# Load the rate table from every data/*-rates.csv, one file per provider.
+# CSV columns, the first line naming them and a line opening with # a note:
 #   model,effective_from,input_per_mtok,output_per_mtok,
 #   cache_write_per_mtok,cache_read_per_mtok,prompt_min_tokens,
 #   cache_write_1h_per_mtok
 # Rates dict (tallyman's shape): model -> sorted list of
 # {effective_from in out cw cr prompt_min ?cw_1h?}; a row without
 # prompt_min_tokens prices every prompt length, and one without the hour
-# column prices every cache write at the five-minute rate.
+# column prices every cache write at the five-minute rate. Returns the rows
+# loaded; 0, every rate blank, when no file is readable or two files name one
+# model.
 proc ::questlog::cost::load_rates {root} {
     variable Rates
     variable Loaded
-    set csv_path [file join $root data anthropic-rates.csv]
     set Rates [dict create]
     set Loaded 0
-    if {![file readable $csv_path]} {
-        puts stderr "questlog: rates table not readable at $csv_path; cost column blank"
+    set paths [lsort [glob -nocomplain -directory [file join $root data] -- *-rates.csv]]
+    if {![llength $paths]} {
+        puts stderr "questlog: no rates table readable under [file join $root data]; cost column blank"
         return 0
     }
-    set fh [open $csv_path r]
-    chan configure $fh -encoding utf-8
-    set n 0
-    set lineno 0
-    while {[chan gets $fh line] >= 0} {
-        incr lineno
-        if {$lineno == 1} continue
-        set line [string trim $line]
-        if {$line eq ""} continue
-        if {[string index $line 0] eq "#"} continue
-        set fields [split $line ,]
-        if {[llength $fields] < 6 || [llength $fields] > 8} continue
-        lassign $fields model ef ri ro rw rr pm w1
-        set model [string trim $model]
-        if {$pm eq ""} { set pm 0 }
-        set row [list $ef $ri $ro $rw $rr $pm]
-        if {$w1 ne ""} { lappend row $w1 }
-        set existing [expr {[dict exists $Rates $model] ? [dict get $Rates $model] : [list]}]
-        lappend existing $row
-        dict set Rates $model [lsort -index 0 $existing]
-        incr n
+    if {[catch {read_rates $paths} got]} {
+        puts stderr "questlog: $got; cost column blank"
+        return 0
     }
-    close $fh
+    lassign $got Rates n
     set Loaded 1
     return $n
+}
+
+# {rates rows} from the rate files at paths, an error naming both files where
+# two name one model: the table is keyed by model alone, and two providers'
+# figures for one id would price it twice over or at whichever came last.
+proc ::questlog::cost::read_rates {paths} {
+    set rates [dict create]
+    set from [dict create]
+    set n 0
+    foreach path $paths {
+        set fh [open $path r]
+        chan configure $fh -encoding utf-8
+        set lines [lrange [split [read $fh] "\n"] 1 end]
+        close $fh
+        foreach line $lines {
+            set line [string trim $line]
+            if {$line eq "" || [string index $line 0] eq "#"} continue
+            set fields [split $line ,]
+            if {[llength $fields] < 6 || [llength $fields] > 8} continue
+            lassign $fields model ef ri ro rw rr pm w1
+            set model [string trim $model]
+            set other [dict getdef $from $model $path]
+            if {$other ne $path} {
+                error "rate for $model given in both [file tail $other] and [file tail $path]"
+            }
+            dict set from $model $path
+            if {$pm eq ""} { set pm 0 }
+            set row [list $ef $ri $ro $rw $rr $pm]
+            if {$w1 ne ""} { lappend row $w1 }
+            dict lappend rates $model $row
+            incr n
+        }
+    }
+    dict for {model rows} $rates { dict set rates $model [lsort -index 0 $rows] }
+    return [list $rates $n]
 }
 
 # Open a transcript through its harness and hand the channel to tallyman. `ok

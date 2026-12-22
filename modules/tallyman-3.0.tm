@@ -51,7 +51,9 @@ package provide tallyman 3.0
 #              where the record carries usage, with
 #   day        its UTC date, and
 #   context    the tokens the request sent, where it sent any, with
-#   context_side  1 when the request was a subagent's
+#   context_side  1 when the request was a subagent's, and
+#   window     the context window's size in tokens, where the harness states
+#              it
 #
 # For spend inside a date window rather than the whole transcript, use
 #   accrue_chan $harness $chan $state $lo $hi $rates $threshold $credit
@@ -277,7 +279,7 @@ proc tallyman::_iso_to_epoch {ts} {
 #   {per_model {model -> {in out cw cr}}
 #    requests {{model in out cw cr cw_1h date} ...}
 #    first_ts  last_ts  turns  stamps {{epoch class} ...}  last_model
-#    ctx_tokens  ctx_model  asks {reason -> count}  ok}
+#    ctx_tokens  ctx_model  ?ctx_window?  asks {reason -> count}  ok}
 # `ok` is always 1 - the caller decides what an unreadable file means and builds
 # its own ok-0 result for that case. Dedupes the several records that report
 # one request by taking the max usage per request: requests carries those
@@ -294,10 +296,11 @@ proc tallyman::_iso_to_epoch {ts} {
 # session is resumed. Post-compact records report the compacted context, so the
 # figure survives an auto-compact honestly. ctx_model is that request's own
 # model id, raw (it may carry the "[1m]" long-context suffix), for the window
-# the figure is measured against. A subagent's requests are other contexts
-# interleaved into a session's file, so they never set the pair - except where
-# a file holds a subagent's requests alone; a request of the session's own wins
-# whenever one exists at all.
+# the figure is measured against, and ctx_window that window where the harness
+# stated it, the key absent where it did not. A subagent's requests are other
+# contexts interleaved into a session's file, so they never set these - except
+# where a file holds a subagent's requests alone; a request of the session's own
+# wins whenever one exists at all.
 proc tallyman::parse_chan {harness chan state} {
     set cost_line ::harness::${harness}::cost_line
     set req_usage [dict create]
@@ -309,8 +312,10 @@ proc tallyman::parse_chan {harness chan state} {
     set last_model ""
     set ctx_tokens ""
     set ctx_model ""
+    set ctx_window ""
     set side_ctx_tokens ""
     set side_ctx_model ""
+    set side_ctx_window ""
     while {[chan gets $chan line] >= 0} {
         if {$line eq ""} continue
         set r [$cost_line $line state]
@@ -336,9 +341,11 @@ proc tallyman::parse_chan {harness chan state} {
             if {[dict get $r context_side]} {
                 set side_ctx_tokens [dict get $r context]
                 set side_ctx_model $model
+                set side_ctx_window [dict getdef $r window ""]
             } else {
                 set ctx_tokens [dict get $r context]
                 set ctx_model $model
+                set ctx_window [dict getdef $r window ""]
             }
         }
         set req_id [dict get $r request]
@@ -360,6 +367,7 @@ proc tallyman::parse_chan {harness chan state} {
     if {$ctx_tokens eq ""} {
         set ctx_tokens $side_ctx_tokens
         set ctx_model $side_ctx_model
+        set ctx_window $side_ctx_window
     }
 
     set per_model [dict create]
@@ -369,20 +377,31 @@ proc tallyman::parse_chan {harness chan state} {
         dict set per_model $m [list [expr {$pi+$i}] [expr {$po+$o}] [expr {$pw+$w}] [expr {$pr+$r}]]
     }
 
-    return [dict create per_model $per_model requests [dict values $req_usage] \
+    set res [dict create per_model $per_model requests [dict values $req_usage] \
         first_ts $first_ts last_ts $last_ts \
         turns [llength [::logman::kept_turns turnstate]] stamps $stamps \
         last_model $last_model ctx_tokens $ctx_tokens ctx_model $ctx_model \
         asks $asks ok 1]
+    if {$ctx_window ne ""} { dict set res ctx_window $ctx_window }
+    return $res
+}
+
+# A parse_chan result's ctx_tokens as a whole percentage of its window: the
+# one the transcript stated, else ctx_model's. "" when the transcript carries
+# no usage at all (an empty or windowed result), so the cell reads as "no
+# figure" rather than a false 0%.
+proc tallyman::context_pct {res} {
+    set ctx [dict getdef $res ctx_tokens ""]
+    if {$ctx eq ""} { return "" }
+    set win [dict getdef $res ctx_window ""]
+    if {$win eq ""} { set win [model_context_window [dict getdef $res ctx_model ""]] }
+    return [expr {round(100.0 * $ctx / $win)}]
 }
 
 # A parse_chan result + the rate table + the human-gap rule (threshold and
 # credit, seconds, as split_secs reads them) -> the caller-facing cost dict:
 #   {cost_usd input_tokens output_tokens cache_write_tokens cache_read_tokens
 #    model_breakdown model turns duration_secs human_secs context_pct asks}
-# context_pct is ctx_tokens as a whole percentage of ctx_model's window, ""
-# when the transcript carries no usage at all (an empty or windowed result),
-# so the cell reads as "no figure" rather than a false 0%.
 proc tallyman::build_cost_dict {res rates threshold credit} {
     if {![dict get $res ok]} {
         return [dict create cost_usd 0.0 turns 0 duration_secs 0 human_secs 0 input_tokens 0 output_tokens 0 cache_write_tokens 0 cache_read_tokens 0 model_breakdown {} model "" context_pct "" asks {}]
@@ -403,9 +422,6 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
         incr in $i; incr out $o; incr cw $w; incr cr $r
     }
     lassign [split_secs [dict get $res stamps] $threshold $credit] active human
-    set ctx [dict getdef $res ctx_tokens ""]
-    set ctx_pct [expr {$ctx eq "" ? "" : round(100.0 * $ctx \
-        / [model_context_window [dict getdef $res ctx_model ""]])}]
     return [dict create \
         cost_usd $usd \
         input_tokens $in \
@@ -417,7 +433,7 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
         turns $turns \
         duration_secs $active \
         human_secs $human \
-        context_pct $ctx_pct \
+        context_pct [context_pct $res] \
         asks [dict getdef $res asks {}]]
 }
 

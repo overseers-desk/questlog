@@ -79,12 +79,7 @@ proc ::questlog::labels::computed {harness path} {
     try {
         set title [lindex [::questlog::match::last_seen $harness $fh st] 0]
     } finally { close $fh }
-    set ctx_pct ""
-    if {[dict get $u ctx_tokens] ne ""} {
-        set win [tallyman::model_context_window [dict get $u ctx_model]]
-        set ctx_pct [expr {round(100.0 * [dict get $u ctx_tokens] / $win)}]
-    }
-    return [dict create title $title ctx_pct $ctx_pct \
+    return [dict create title $title ctx_pct [tallyman::context_pct $u] \
         src_mtime $mtime src_size $size]
 }
 

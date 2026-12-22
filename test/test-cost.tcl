@@ -419,12 +419,15 @@ check "the request log leaves duration, human time and turns as they were" \
 source [file join $ROOT lib scan.tcl]
 set loaded [::questlog::cost::load_rates $ROOT]
 # The loader drops a malformed line without a word, so the count it returns
-# is checked against the CSV's own data lines.
-set fh [open [file join $ROOT data anthropic-rates.csv] r]
-set data_lines [llength [lsearch -all -inline -regexp \
-    [lrange [split [read $fh] "\n"] 1 end] {^[^#\s]}]]
-close $fh
-check "every data line of the rate CSV loads" $loaded $data_lines
+# is checked against the CSVs' own data lines.
+set data_lines 0
+foreach f [glob -directory [file join $ROOT data] *-rates.csv] {
+    set fh [open $f r]
+    incr data_lines [llength [lsearch -all -inline -regexp \
+        [lrange [split [read $fh] "\n"] 1 end] {^[^#\s]}]]
+    close $fh
+}
+check "every data line of the rate CSVs loads" $loaded $data_lines
 proc near {got want} { return [expr {abs($got - $want) < 0.001}] }
 proc write_lines {lines} {
     set fd [file tempfile p]
@@ -529,10 +532,11 @@ proc same_rows {a b} {
     return 1
 }
 set shipped [source [file join $ROOT modules anthropic-rates.tcl]]
+set csv [lindex [::questlog::cost::read_rates [list [file join $ROOT data anthropic-rates.csv]]] 0]
 set drift [list]
-foreach m [lsort -unique [concat [dict keys $::questlog::cost::Rates] [dict keys $shipped]]] {
-    if {![dict exists $shipped $m] || ![dict exists $::questlog::cost::Rates $m] \
-            || ![same_rows [dict get $shipped $m] [dict get $::questlog::cost::Rates $m]]} {
+foreach m [lsort -unique [concat [dict keys $csv] [dict keys $shipped]]] {
+    if {![dict exists $shipped $m] || ![dict exists $csv $m] \
+            || ![same_rows [dict get $shipped $m] [dict get $csv $m]]} {
         lappend drift $m
     }
 }
