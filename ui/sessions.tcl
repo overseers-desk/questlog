@@ -28,8 +28,9 @@ namespace eval ::questlog::ui {
 # row's "⋯" overflow control and is not sortable.
 #
 # Agent names the harness that wrote the session, and on a folder row every
-# harness whose sessions it holds, each by its tag; it sorts as text. It leads
-# the strip, so it is the last column a narrowing pane drops. It is laid only
+# harness whose sessions it holds, each by its tag; it sorts as text. It sits
+# right of Date, so it is the second last column a narrowing pane drops, and a
+# folder heading's name still runs across its own empty Date cell. It is laid only
 # for a non-empty `agents`, the harness tags a folder row can hold (the list's
 # Agents), and its sample is a folder holding them all.
 proc ::questlog::ui::session_columns {{agents {}}} {
@@ -45,7 +46,7 @@ proc ::questlog::ui::session_columns {{agents {}}} {
         {actions  {}       {⋯}                right 0}
     }
     if {[llength $agents]} {
-        set cols [linsert $cols 0 [list agent Agent [join $agents ", "] right 1]]
+        set cols [linsert $cols 1 [list agent Agent [join $agents ", "] right 1]]
     }
     return $cols
 }
@@ -2158,8 +2159,8 @@ oo::class create ::questlog::ui::SessionList {
     # A folder heading carries the sums of what it shows, formatted as the rows
     # format their own, through the date cell (empty, so its sums tab under
     # the rows' columns) to A/H; a sum with nothing in it is blank rather
-    # than "$0.00" or "00:00". Agent, which leads the strip, names the
-    # harnesses of the sessions it shows.
+    # than "$0.00" or "00:00". Agent, right of Date, names the harnesses of
+    # the sessions it shows.
     method cell_values {node} {
         set kind [my node_field $node kind]
         if {$kind eq "folder"} {
@@ -2171,7 +2172,7 @@ oo::class create ::questlog::ui::SessionList {
                 list $col [dict get $cells $col]
             }]
             if {[llength $Agents]} {
-                set out [linsert $out 0 [list agent [my agent_text $harnesses]]]
+                set out [linsert $out 1 [list agent [my agent_text $harnesses]]]
             }
             return $out
         }
@@ -2589,19 +2590,13 @@ oo::class create ::questlog::ui::SessionList {
         # a pixel past that stop puts the whole strip of aggregates on the next
         # one, a column right of the rows'. With nothing left for a label the
         # count keeps the strip in place on its own, so the joining space goes
-        # with the label. With the Agent column the first stop carries the
-        # heading's Agent cell, right-aligned, so the label stops a gap short
-        # of that cell's text.
-        set room $LabelMax
-        if {[llength $Agents]} {
-            set agent [my agent_text [dict keys [dict get [my node_aggregate $node 1] harnesses]]]
-            set room [expr {$room - [font measure QLList $agent] - $ColGap}]
-        }
+        # with the label. The heading's Agent cell sits a column right of that
+        # stop, past the empty Date cell the label runs across.
         set fixed [expr {[font measure QLList "$marker "] \
                          + [font measure QLList $count_str] \
                          + [my indent_px $node]}]
         set full [my folder_label $node]
-        set label [my truncate_px $full [expr {$room - $fixed}] QLList]
+        set label [my truncate_px $full [expr {$LabelMax - $fixed}] QLList]
         set gap [expr {$label eq "" ? "" : " "}]
         set tags [list [list foldchevron 0 1]]
         # A project path is long and cut from the front of the aggregates, so a

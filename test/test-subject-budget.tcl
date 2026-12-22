@@ -280,8 +280,9 @@ check "a heading with a three-digit count stays within the budget" \
 check "and keeps the count it was cut for" \
     [regexp {\(130\)$} [dict get $res subject]] 1
 
-# With the Agent column the first stop carries the heading's Agent cell, so a
-# long label stops a gap short of that cell's text rather than at the stop.
+# With the Agent column a heading's first cell is still its empty Date cell, so
+# a long label runs to that stop and no further, and its Agent cell keeps the
+# column right of it.
 set ns [info object namespace $SL]
 set ${ns}::Agents {Claude Codex}
 set LONG /srv/work/a-long-organisation-name/magazines/skills/linkedin.com
@@ -291,10 +292,10 @@ $SL node_set $fid children [list \
     [$SL node_new session $fid a/1 [dict create size 1 harness claude]] \
     [$SL node_new session $fid a/2 [dict create size 1 harness codex]]]
 set res [$SL folder_subject $fid]
-set cellw [font measure QLList [$SL agent_text {claude codex}]]
-check "with the Agent column a long heading stops short of its Agent cell" \
-    [expr {[font measure QLList [dict get $res subject]] + $cellw \
-           + [set ${ns}::ColGap] <= 200}] 1
+check "with the Agent column a long heading stops at the Date stop" \
+    [expr {[font measure QLList [dict get $res subject]] <= 200}] 1
+check "its cells lead with the empty Date cell, then Agent" \
+    [lrange [$SL cell_values $fid] 0 1] {{date {}} {agent {Claude, Codex}}}
 check "and is cut, with the reveal" [expr {[reveal_entry $res] ne ""}] 1
 set ${ns}::Agents {}
 
