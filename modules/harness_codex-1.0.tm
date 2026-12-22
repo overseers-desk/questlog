@@ -133,6 +133,11 @@ proc ::harness::codex::resume {id cwd fork} {
     return [list [list codex [expr {$fork ? "fork" : "resume"}] $id] $cwd]
 }
 
+# A web search or an image generation is written as an Extension item of kind
+# web.search or image_gen.generation, or as the WebSearch or ImageGeneration
+# item Codex's protocol also defines. A record keeps the name its item carries,
+# since a tool search skips a line that does not hold the tool's name, so both
+# spellings are listed, the kinds first.
 proc ::harness::codex::tools {} {
     return {CommandExecution FileChange web.search ImageView image_gen.generation
         clock.sleep WebSearch ImageGeneration}
@@ -662,7 +667,8 @@ proc ::harness::codex::cost_line {line statevar} {
 # What a token_usage_record at ts says of its model request, in tallyman's
 # terms: {} for a record of another thread's, such as a fork's copy of its
 # source's. Other records repeat or copy this one: token_count the same usage,
-# and a guardian's raw_response_completed its own thread's. Where the record
+# and raw_response_completed the usage of a request by the guardian, Codex's
+# review subagent, copied into the thread it reviewed. Where the record
 # names no model, the turn's is the one that served it. OpenAI counts cached
 # input inside input_tokens, and output_tokens includes reasoning, so input
 # here is input_tokens less the cached part and the cache writes, and
