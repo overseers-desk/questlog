@@ -27,7 +27,7 @@ proc check {name expected actual} {
 # M a /model command echo, K compact boundary (p is its logical parent),
 # S sidechain assistant, X a record with no uuid.
 set ::minute 0
-proc R {k u p {text x}} { return [::logman::parse_line [RL $k $u $p $text]] }
+proc R {k u p {text x}} { return [::harness::claude::_parse_line [RL $k $u $p $text]] }
 proc RL {k u p {text x}} {
     set ts [format "2026-10-17T13:%02d:00.000Z" [incr ::minute]]
     set par [expr {$p eq "" ? "null" : "\"$p\""}]
@@ -203,15 +203,31 @@ check phrase_cut "1 turn · \"[string repeat a 47]…\"" \
     [phrase prompt [string repeat a 60]]
 
 # ---- the line-level face: the same branches, counted from raw lines ---------
-# note_line reads the uuid tree off the serialization, so the cost pass counts
-# what the viewer shows: kept_turns is count_turn_line's running count (the
-# first number) with the abandoned turns left out (the second).
+# cost_line reads the uuid tree off the serialization, so the cost pass counts
+# what the viewer shows: kept_turns is count_turn's running count (the first
+# number) with the abandoned turns left out (the second). The lines are fed by
+# hand through row_line and cost_line, with the state of a fresh open.
+proc fresh_state {} {
+    lassign [::harness::claude::open [info script]] fh rs
+    close $fh
+    return $rs
+}
+proc note {l facts {tag 1}} {
+    upvar 1 $facts f
+    upvar 1 cs cs
+    set c [::harness::claude::cost_line $l cs]
+    ::logman::note_turn [dict getdef $c lineage ""] \
+        [dict exists $c assistant] [dict exists $c turn] f $tag
+}
 proc counts {lines} {
     unset -nocomplain st facts
+    set rs [fresh_state]
+    set cs [fresh_state]
     set n 0
     foreach l $lines {
-        incr n [::logman::count_turn_line $l st]
-        ::logman::note_line $l facts
+        set r [::harness::claude::row_line $l rs]
+        incr n [::logman::count_turn [dict exists $r assistant] [dict exists $r turn] st]
+        note $l facts
     }
     return [list $n [llength [::logman::kept_turns facts]]]
 }
@@ -246,18 +262,19 @@ check line_other_shape {2 2} [counts [list \
     {{"type":"user","promptSource":"typed","message":{"role":"user","content":"two"}}}]]
 # A tag rides with each kept turn, so a caller can count a window of them.
 unset -nocomplain facts
+set cs [fresh_state]
 set ::minute 0
 foreach {l w} [list [RL P p1 "" first] 0 [RL A a1 p1] 0 [RL P p2 a1 rolled] 1 \
         [RL A a2 p2] 1 [RL P p3 a1 replacement] 1 [RL A a3 p3] 1] {
-    ::logman::note_line $l facts $w
+    note $l facts $w
 }
 check line_tags {0 1} [::logman::kept_turns facts]
 # A record's own uuid is the one before its timestamp, not one nested in it.
-check line_tree_nested_uuid {own par 0} [::logman::line_tree \
+check line_tree_nested_uuid {own par 0} [::harness::claude::_line_tree \
     {{"parentUuid":"par","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","input":{"uuid":"aaaaaaaa-0000-0000-0000-000000000000"}}]},"uuid":"own","timestamp":"t"}}]
 
 # ---- a list without uuids passes through -----------------------------------
-set plain [list [::logman::parse_line {{"type":"user","promptSource":"typed","message":{"role":"user","content":"hi"}}}]]
+set plain [list [::harness::claude::_parse_line {{"type":"user","promptSource":"typed","message":{"role":"user","content":"hi"}}}]]
 check no_uuids $plain [::logman::mark_branches $plain]
 
 if {$fails > 0} {

@@ -19,6 +19,7 @@ set ROOT [file dirname [file dirname [file normalize [info script]]]]
 ::tcl::tm::path add [file join $ROOT modules]
 ::tcl::tm::path add [file join $ROOT vendor]
 package require showman
+package require harness_claude
 
 set fails 0
 proc check {name got want} {
@@ -46,7 +47,7 @@ set LINES {
 }
 set RECS [list]
 foreach line $LINES {
-    set rec [::logman::parse_line [string trim $line]]
+    set rec [::harness::claude::_parse_line [string trim $line]]
     if {$rec eq ""} { error "fixture line failed to parse: $line" }
     lappend RECS $rec
 }
@@ -178,7 +179,7 @@ check "the working stub stayed the trailing content line" \
 
 # Finished records land inside the live turn as hidden detail; the stream
 # message is finalized first, so the rewind cannot eat them.
-set tooluse [::logman::parse_line {{"type":"assistant","timestamp":"2026-07-20T10:10:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"echo live-needle"}}]}}}]
+set tooluse [::harness::claude::_parse_line {{"type":"assistant","timestamp":"2026-07-20T10:10:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"echo live-needle"}}]}}}]
 check "append_records reports one record" [$V append_records [list $tooluse]] 1
 update idletasks
 check "the appended tool call is hidden detail" [vischars "live-needle"] 0
@@ -245,7 +246,7 @@ check "an identical frame repeated is a no-op" \
 
 # A finished record lands between messages: append_records finalizes the
 # frame stream, and the next id's frames start a fresh message after it.
-set tooluse2 [::logman::parse_line {{"type":"assistant","timestamp":"2026-07-20T10:20:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t10","name":"Bash","input":{"command":"echo set-needle"}}]}}}]
+set tooluse2 [::harness::claude::_parse_line {{"type":"assistant","timestamp":"2026-07-20T10:20:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t10","name":"Bash","input":{"command":"echo set-needle"}}]}}}]
 $V append_records [list $tooluse2]
 $V live_set 8 "Second mess"
 $V live_set 8 "Second message settles."
@@ -271,7 +272,7 @@ pack .dv -fill both -expand 1
 set DText [$D textwidget]
 proc drafted {args} {
     set out [list]
-    foreach j $args { lappend out [::logman::parse_line $j] }
+    foreach j $args { lappend out [::harness::claude::_parse_line $j] }
     return $out
 }
 set REPLY {{"type":"assistant","timestamp":"2026-07-20T11:00:09Z","message":{"role":"assistant","content":[{"type":"text","text":"Answer to the settled draft."}]}}}

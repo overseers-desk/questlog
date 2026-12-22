@@ -28,7 +28,7 @@ proc check {name expected actual} {
 
 # is_turn_start takes a PARSED record; feed it literal JSON through parse_line.
 proc ts {json} {
-    return [::logman::is_turn_start [::logman::parse_line $json]]
+    return [::logman::is_turn_start [::harness::claude::_parse_line $json]]
 }
 
 # ---- is_turn_start: the viewer's turn predicate ----------------------------
@@ -116,7 +116,7 @@ check turn_user_no_message 0 [ts {{"type":"user"}}]
 # _superseded and the survivor carries the count it replaced.
 proc mk {args} {
     set out {}
-    foreach j $args { lappend out [::logman::parse_line $j] }
+    foreach j $args { lappend out [::harness::claude::_parse_line $j] }
     return $out
 }
 proc P {text} {
@@ -169,7 +169,7 @@ check run_chrome_does_not_break {s - e1 -} \
 # A redacted_thinking block now emits a thinking pair with the placeholder,
 # parity with extract_array_text; the block was silently dropped before.
 check blocks_assistant_redacted_thinking {thinking {[redacted thinking]}} \
-    [::logman::extract_blocks [::logman::parse_line \
+    [::logman::extract_blocks [::harness::claude::_parse_line \
         {{"type":"assistant","message":{"content":[{"type":"redacted_thinking"}]}}}]]
 
 if {$fails > 0} {

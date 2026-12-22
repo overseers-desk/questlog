@@ -1,9 +1,9 @@
 package require Tcl 9
 package require Tk
-package require logman 1.5
+package require logman 2
 package require streamdoc 1.4
 package require tkdown 2.1
-package provide showman 0.4
+package provide showman 0.5
 
 # showman - a Claude Code session transcript as a foldable, searchable
 # conversation view: the display base class questlog's own viewer and a live
@@ -252,8 +252,8 @@ oo::class create ::showman::Showman {
         return $rec
     }
 
-    # Wholesale render of a list of parsed records (::logman::parse_line
-    # dicts). Replaces whatever was shown. The final turn stays open - a
+    # Wholesale render of a list of records in logman's model. Replaces
+    # whatever was shown. The final turn stays open - a
     # session can always grow - with its detail summary standing as the
     # trailing content line the door knows to pop; a caller wanting it sealed
     # follows with live_close.

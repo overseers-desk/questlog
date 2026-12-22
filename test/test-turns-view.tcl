@@ -100,7 +100,7 @@ check "a rewound session's running count passes the floor at scan" \
     [list [$SL sget $REW nturns] [$SL sflag $REW hidden]] {2 0}
 foreach path [list $ONE $THREE $REW] {
     $SL refresh_cost $path [::questlog::cost::build_cost_dict \
-                                [::questlog::cost::parse_file $path]]
+                                [::questlog::cost::parse_file claude $path]]
 }
 update
 check "its cost counts the one turn kept, and the floor hides it" \

@@ -114,7 +114,7 @@ $SL toggle_folder $FOLDER
 # the model filter has labels to shut off, as the app's worker would. The
 # transcripts' stamps are too close to time, so the times are set here.
 foreach path [list $Ap $Bp $Cp] dur {600 1200 300} hum {100 400 300} {
-    set d [::questlog::cost::build_cost_dict [::questlog::cost::parse_file $path]]
+    set d [::questlog::cost::build_cost_dict [::questlog::cost::parse_file claude $path]]
     $SL refresh_cost $path [dict replace $d duration_secs $dur human_secs $hum]
 }
 update

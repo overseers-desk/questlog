@@ -86,7 +86,7 @@ foreach {name clauses} [list \
 # leaf_record_hit directly on a crafted record, so the tool_param_cap path (the
 # rendered tool_use a keyword leaf snippets through) is proven mirrored rather
 # than merely present.
-set rec [::logman::parse_line "{\"type\":\"assistant\",\"message\":{\"content\":\[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"echo $bigparam\"}}\]}}"]
+set rec [::harness::claude::_parse_line "{\"type\":\"assistant\",\"message\":{\"content\":\[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"echo $bigparam\"}}\]}}"]
 set leaf [::questlog::match::kw_leaf echo {} 0]
 set main_rh   [::questlog::match::leaf_record_hit $leaf $rec 1]
 set worker_rh [thread::send $tid [list ::questlog::match::leaf_record_hit $leaf $rec 1]]

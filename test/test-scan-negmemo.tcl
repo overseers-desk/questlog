@@ -57,9 +57,9 @@ for {set i 1} {$i <= $N} {incr i} {
 
 # Count peek reads by wrapping first_cwd, peek_folder_cwd's only file reader.
 rename ::logman::first_cwd ::logman::_real_first_cwd
-proc ::logman::first_cwd {path} {
+proc ::logman::first_cwd {harness path} {
     incr ::first_cwd_calls
-    return [::logman::_real_first_cwd $path]
+    return [::logman::_real_first_cwd $harness $path]
 }
 
 # No known_mtime callback: every path is scanned on every pass, so each pass

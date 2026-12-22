@@ -27,16 +27,17 @@ proc near {got want} { return [expr {abs($got - $want) < 0.001}] }
 set QUIET [logger::init coachman-test-quiet]
 ${QUIET}::setlevel critical
 
-# The meter under test, its filesystem and rates both pointed at fixtures.
+# The meter under test, its rates pointed at fixtures and its store, which
+# harness_claude finds under CLAUDE_CONFIG_DIR, at a fixture tree.
 oo::class create MeterHarness {
     superclass coachman::Harness
     method log_service {} { return $::QUIET }
-    method transcripts_root {} { return $::TROOT }
     method cost_rates {} { return $::TRATES }
 }
 
 set dir [file tempdir]
-set ::TROOT [file join $dir transcripts]
+set ::env(CLAUDE_CONFIG_DIR) $dir
+set ::TROOT [file join $dir projects]
 set proj [file join $::TROOT proj-x]
 file mkdir $proj
 
@@ -109,7 +110,6 @@ set script [string map [list @GATE@ $gate_dir @DIR@ $dir @PDIR@ $pdir] {
     oo::class create Gate {
         superclass coachman::Harness
         method log_service {} { return [logger::init gate] }
-        method transcripts_root {} { return {@DIR@} }
         method cost_rates {} { return {m {{2026-01-01 1 2 3 4}}} }
     }
     set h [Gate new {@PDIR@} {@DIR@}]
@@ -118,7 +118,7 @@ set script [string map [list @GATE@ $gate_dir @DIR@ $dir @PDIR@ $pdir] {
 }]
 catch {exec tclsh9.0 << $script} out
 check "the meter names the tallyman it needs when an older one is on the path" \
-    [string match {*tallyman 2.0 or later*} $out] 1
+    [string match {*tallyman 3.0 or later*} $out] 1
 
 # No rates at all: pricing refuses rather than reading a false 0 that
 # would leave an armed cap untrippable.

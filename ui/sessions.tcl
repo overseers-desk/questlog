@@ -1907,7 +1907,8 @@ oo::class create ::questlog::ui::SessionList {
     method child_menu_open {} { my on_child_release $ChildMenuPath }
     method child_menu_copy_path {} { my clipboard_set $ChildMenuPath }
     method child_menu_copy_last_assistant {} {
-        my clipboard_set [::logman::last_assistant_text $ChildMenuPath]
+        my clipboard_set [::logman::last_assistant_text \
+            [my sget $ChildMenuPath harness] $ChildMenuPath]
     }
     method child_menu_reveal {} {
         ::questlog::ui::session_actions::reveal_dir [file dirname $ChildMenuPath]

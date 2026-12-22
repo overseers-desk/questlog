@@ -48,7 +48,7 @@ tsv::set questlog cost_epoch 0
 set ::POSTED [list]
 proc ::questlog::jobpool::available {} { return 1 }
 proc ::questlog::jobpool::post {script} { lappend ::POSTED $script }
-proc posted_paths {} { return [lmap s $::POSTED { file tail [lindex $s 1] }] }
+proc posted_paths {} { return [lmap s $::POSTED { file tail [lindex $s 2] }] }
 proc run_posted {} {
     set jobs $::POSTED
     set ::POSTED [list]
@@ -63,7 +63,16 @@ proc ::questlog::ui::app::on_cost_result {path cost_dict} {
     lappend ::PRICED [file tail $path]
     dict set ::COST [file tail $path] $cost_dict
 }
+# The list the queue asks for a session's harness: every path is one of its
+# Claude Code sessions.
+proc ::fake_session_list {method path args} {
+    switch -- $method {
+        has_session { return 1 }
+        sget        { return claude }
+    }
+}
 namespace eval ::questlog::ui::app {
+    set SessionList ::fake_session_list
     set CostEpoch 0
     set CostOutstanding [dict create]
     set VisibleCost [list]
@@ -136,8 +145,8 @@ queue $c
 set stale $::POSTED
 set ::POSTED [list]
 ::questlog::ui::app::cancel_cost
-lassign [lindex $stale 0] - path - epoch reply
-{*}$reply $path $epoch [::questlog::karlton::stamp $path] [::questlog::cost::parse_file $path]
+lassign [lindex $stale 0] - - path - epoch reply
+{*}$reply $path $epoch [::questlog::karlton::stamp $path] [::questlog::cost::parse_file claude $path]
 check "a reply from a superseded pass prices nothing" $::PRICED {}
 queue $c
 check "but its facts were filed, so the new pass needs no job" \
@@ -146,10 +155,10 @@ check "but its facts were filed, so the new pass needs no job" \
 # ---- a transcript that moves on while it is parsed (a running session) ----
 set ::PRICED [list]
 queue $d
-lassign [lindex $::POSTED 0] - path - epoch reply
+lassign [lindex $::POSTED 0] - - path - epoch reply
 set ::POSTED [list]
 set stamp [::questlog::karlton::stamp $d]
-set facts [::questlog::cost::parse_file $d]
+set facts [::questlog::cost::parse_file claude $d]
 write_transcript $d 40 [expr {$T0 + 90}]
 {*}$reply $path $epoch $stamp $facts
 check "a reply for a transcript that has since moved on is still priced" $::PRICED {d.jsonl}

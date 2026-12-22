@@ -14,10 +14,11 @@ package require logman
 # search, shared verbatim by the main interpreter and the search worker threads.
 #
 # A worker is a separate interp with no reach into the parent's procs, so both
-# sides source this one file: one copy, no drift. The record semantics come
-# from the logman module, resolved identically on both sides. Nothing here
-# touches Tk, TclOO or Thread; scan_file reads a file and json-parses lines,
-# the rest is string work on already-parsed records.
+# sides source this one file: one copy, no drift. What a line means comes from
+# the session's harness module (row_line, tail_line, records, line_asks) and
+# the record semantics from the logman module, resolved identically on both
+# sides. Nothing here touches Tk, TclOO or Thread; scan_file reads a file a
+# line at a time, the rest is string work on already-parsed records.
 #
 # The five display caps the matchers honour live in ::questlog::config, which a
 # worker cannot read, so they are injected once through set_caps - from config
@@ -52,70 +53,33 @@ proc ::questlog::match::clean_text {s {limit -1}} {
     return $s
 }
 
-# Collapse whitespace and strip simple JSON escapes from a first-prompt
-# preview, capped at limit characters (0 = uncapped). The session list clips
-# the preview to the subject column at render, far below any real cap; the
-# cap bounds what a stored row holds when a pasted prompt opens the session,
-# since the store keeps every in-window row. The limit rides in like the
-# clause dict's other extraction caps rather than the display-caps snapshot,
-# so a caller without config in reach stays whole.
+# A preview of a harness's text trimmed and capped at limit characters (0 =
+# uncapped). The session list clips the preview to the subject column at
+# render, far below any real cap; the cap bounds what a stored row holds when
+# a pasted prompt opens the session, since the store keeps every in-window
+# row. The limit rides in like the clause dict's other extraction caps rather
+# than the display-caps snapshot, so a caller without config in reach stays
+# whole.
 proc ::questlog::match::clean_preview {s {limit 0}} {
-    set s [regsub -all {[\s]+} $s " "]
-    set s [string map [list "\\\"" "\"" "\\\\" "\\" "\\n" " " "\\t" " "] $s]
     set s [string trim $s]
     if {$limit > 0} { set s [string range $s 0 [expr {$limit - 1}]] }
     return $s
 }
 
-# Session origin from a single opening-record line: an sdk-cli spawn (a skill or
-# Agent-SDK run) opens with a queue-operation record, anything else is an
-# interactive cli session. The one home for the queue-operation marker, shared by
-# scan_file's forward pass (which already holds the first line) and Scan's
-# session_kind (which reads just the head of a file). Returns cli|sdk. Lives here
-# so a search worker, which sources match.tcl but not scan.tcl, can classify too.
-proc ::questlog::match::opener_kind {line} {
-    return [expr {[regexp {"type":"queue-operation"} $line] ? "sdk" : "cli"}]
-}
-
-# Read from the channel's current position to EOF and return the state the
-# session ended in: {agent_name ai_title last_user last_reply}, each "" where
-# the sweep never saw one. The last agentName and aiTitle win (a rename appends,
-# so the name in force is the last one written); the exchange is the last user
-# prompt and the head of the reply to it. The single home for these field
-# regexes and their last-wins rule, used by scan_file's tail read and its
-# full-file fallback.
-proc ::questlog::match::last_seen {fh} {
-    set agent_name ""
-    set ai_title ""
-    set last_user ""
-    set last_reply ""
+# Read from the channel's current position to EOF with the harness's tail_line
+# and return where the session ended up: {name title prompt reply}, each the
+# last the harness reported, "" where it reported none. statevar names the
+# caller's variable holding the read's state.
+proc ::questlog::match::last_seen {harness fh statevar} {
+    upvar 1 $statevar st
+    set tail_line ::harness::${harness}::tail_line
+    set seen [dict create name "" title "" prompt "" reply ""]
     while {[chan gets $fh line] >= 0} {
         if {$line eq ""} continue
-        if {[regexp {"agentName":"([^"]+)"} $line -> m]} { set agent_name $m }
-        if {[regexp {"aiTitle":"([^"]+)"} $line -> m]} { set ai_title $m }
-        # The exchange the session ended on. A typed prompt starts a new one, so
-        # it drops the reply held for the previous prompt; the reply is then the
-        # first text the assistant wrote after it, and stays "" while a turn is
-        # still in flight. is_user_turn is the one home for what counts as typed
-        # (it rejects the harness's own user records: hook feedback, slash-command
-        # echoes, tool results). Every typed prompt lands here, not only the ones
-        # the turn count counts: a reader who sent three messages before the
-        # assistant answered is shown the third, which is what the session's
-        # last word actually is.
-        if {[::logman::is_user_turn $line]} {
-            if {![regexp {"content":"((?:[^"\\]|\\.)*)"} $line -> last_user]} {
-                regexp {"text":"((?:[^"\\]|\\.)*)"} $line -> last_user
-            }
-            set last_reply ""
-            continue
-        }
-        if {$last_reply eq "" && [string first {"type":"assistant"} $line] >= 0} {
-            if {[regexp {"text":"((?:[^"\\]|\\.)*)"} $line -> t] && $t ne ""} {
-                set last_reply $t
-            }
-        }
+        set r [$tail_line $line st]
+        if {$r ne ""} { set seen [dict merge $seen $r] }
     }
-    return [list $agent_name $ai_title $last_user $last_reply]
+    return [lmap k {name title prompt reply} { dict get $seen $k }]
 }
 
 # A short window of $s that leads with the first match of $pat: snippet_lead
@@ -399,8 +363,8 @@ proc ::questlog::match::leaf_name_hit {leaf names nocase} {
 #   matches list of matchcore dicts {harness path lineoff ts cwd asked btype
 #           content folder is_child parent_path parent_uuid agent_id} in line order,
 #           non-empty only when the clause tree is satisfied. ts and cwd are the
-#           hit's own record's; asked is line_asks's answer for a hit an asked
-#           leaf found, empty otherwise.
+#           hit's own record's; asked is the harness's line_asks answer for
+#           a hit an asked leaf found, empty otherwise.
 #
 
 # A `*<needle>*` glob for a single fold literal's match -nocase fast path. One
@@ -415,10 +379,10 @@ proc ::questlog::match::gate_pat {needle} {
 # they build the same dict at the same join. The read strategy branches on
 # whether there are clauses to match:
 #   - Search (leaves present): a row pass reads the whole file, collecting the
-#     name history (the current title falls out of the last agentName/aiTitle
+#     name history (the current title falls out of the last name and title
 #     it sees) and, under the file-level pre-gate, which gate literals the file
 #     holds. The parse pass covers the candidate lines: combined with the row
-#     pass when the gate cannot exclude, as a seek-0 re-read inside the same
+#     pass when the gate cannot exclude, as a second read inside the same
 #     call for a file the gate keeps, and not at all in a file it rules out -
 #     which is most of a big corpus when a rare literal sits under AND. The
 #     caller still gets a complete row from the one call either way.
@@ -580,8 +544,12 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set is_child [expr {$parent_path ne ""}]
     set parent_uuid [expr {$is_child ? [::harness::${harness}::session_id $parent_path] : ""}]
     set fcap [expr {$is_child ? $snippet_cap_child : $snippet_cap}]
+    set hopen     ::harness::${harness}::open
+    set row_line  ::harness::${harness}::row_line
+    set records   ::harness::${harness}::records
+    set line_asks ::harness::${harness}::line_asks
     set users 0
-    set turnstate 1          ;# count_turn_line's run state, one file's worth
+    set turnstate 1          ;# count_turn's run state, one file's worth
     set first_user ""
     set last_user ""
     set last_reply ""
@@ -603,19 +571,19 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set seen [dict create]
     set names [dict create]
     # An asked leaf's calls wait here, by tool_use id, for the result line that
-    # says whether Claude Code asked: {lid lineno content ts cwd} per entry.
+    # says whether the harness asked: {lid lineno content ts cwd} per entry.
     set asking 0
     foreach leaf $leaves {
         if {[dict get $leaf kind] eq "tool" && [dict get $leaf asked]} { set asking 1 }
     }
     set pending [dict create]
-    if {[catch {open $path r} fh]} { return [list "" {}] }
-    chan configure $fh -encoding utf-8 -profile replace
+    if {[catch {$hopen $path} opened]} { return [list "" {}] }
+    lassign $opened fh st
     # The row work and the leaf work share one loop body, driven by do_row /
     # do_leaves. One combined pass is the norm; under the file gate the row
     # pass runs first alone, noting which gate literals the file holds, and
-    # the parse pass runs (a seek-0 second read) only when the tree is still
-    # satisfiable - so a hopeless file is read once, with no json2dict at all.
+    # the parse pass runs (a second read) only when the tree is still
+    # satisfiable - so a hopeless file is read once, with no record parsed.
     set do_row 1
     set do_leaves [expr {$matching && !$gate_on}]
     set gfound [lrepeat [llength $glits] 0]
@@ -624,15 +592,12 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
         while {[chan gets $fh line] >= 0} {
             incr lineno
             if {$line eq ""} continue
-            # Origin from the opening record, via the shared opener_kind rule.
-            if {$do_row && $kind eq ""} { set kind [::questlog::match::opener_kind $line] }
-            if {$do_row && $cwd_hint eq ""
-                    && [regexp {"cwd":"([^"]+)"} $line -> m]} { set cwd_hint $m }
-            # A file-history-snapshot's only timestamp is its snapshot's,
-            # nested, which can predate the session (tallyman skips it too).
-            if {$do_row && $first_ts eq ""
-                    && [string first {"type":"file-history-snapshot"} $line] < 0
-                    && [regexp {"timestamp":"([^"]+)"} $line -> m]} { set first_ts $m }
+            set r [expr {$do_row ? [$row_line $line st] : ""}]
+            if {$r ne ""} {
+                if {[dict exists $r origin]} { set kind [dict get $r origin] }
+                if {[dict exists $r cwd]} { set cwd_hint [dict get $r cwd] }
+                if {[dict exists $r ts]} { set first_ts [dict get $r ts] }
+            }
             if {$do_row && $gate_on && $gremain > 0} {
                 set lhay ""
                 for {set gi 0} {$gi < [llength $glits]} {incr gi} {
@@ -654,35 +619,24 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                     }
                 }
             }
-            if {$do_row && $matching} {
+            if {$r ne "" && $matching} {
                 # The session's worn names accumulate across the whole file (a rename
                 # appends, so the set is only complete at EOF), each kept with the line
-                # it first appeared on so a `names` hit can anchor; the LAST agentName
-                # and aiTitle are the session's current title (slug > ai_title). The
-                # string-first gate keeps the regex off the lines with no title field;
-                # customTitle is skipped - it feeds Claude Code's own picker, not the
-                # name the list shows.
-                if {[string first {"agentName":"} $line] >= 0
-                        && [regexp {"agentName":"([^"]+)"} $line -> m]} {
-                    set agent_name $m
-                    if {![dict exists $names $m]} { dict set names $m $lineno }
+                # it first appeared on so a `names` hit can anchor; the LAST name and
+                # title are the session's current title (slug > ai_title).
+                if {[dict exists $r name]} {
+                    set agent_name [dict get $r name]
+                    if {![dict exists $names $agent_name]} { dict set names $agent_name $lineno }
                 }
-                if {[string first {"aiTitle":"} $line] >= 0
-                        && [regexp {"aiTitle":"([^"]+)"} $line -> m]} {
-                    set ai_title $m
-                    if {![dict exists $names $m]} { dict set names $m $lineno }
+                if {[dict exists $r title]} {
+                    set ai_title [dict get $r title]
+                    if {![dict exists $names $ai_title]} { dict set names $ai_title $lineno }
                 }
             }
-            if {$do_row && [::logman::count_turn_line $line turnstate]} {
+            if {$r ne "" && [::logman::count_turn [dict exists $r assistant] \
+                    [dict exists $r turn] turnstate]} {
                 incr users
-                # First-prompt preview: string content captured with escaped pairs
-                # kept whole (clean_preview unescapes them); a block-array prompt
-                # carries its words in its first text block instead.
-                if {$users == 1} {
-                    if {![regexp {"content":"((?:[^"\\]|\\.)*)"} $line -> first_user]} {
-                        regexp {"text":"((?:[^"\\]|\\.)*)"} $line -> first_user
-                    }
-                }
+                if {$users == 1} { set first_user [dict getdef $r prompt ""] }
             }
             if {!$matching} {
                 # Browse: the early break scan_one relied on - once turn_count_cap
@@ -693,7 +647,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
             }
             if {$do_leaves} {
                 if {$asking && [dict size $pending]} {
-                    foreach a [::logman::line_asks $line] {
+                    foreach a [$line_asks $line] {
                         set id [dict get $a id]
                         if {![dict exists $pending $id]} continue
                         foreach p [dict get $pending $id] {
@@ -739,7 +693,8 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                         }
                     }
                 }
-                if {$candidate && [set rec [::logman::parse_line $line]] ne ""} {
+                set retire 0
+                foreach rec [expr {$candidate ? [$records $line st] : {}}] {
                     # Each leaf is session-satisfied once any record matches it in
                     # its regions; buffer the snippets only of positively-used
                     # leaves, so a negated leaf's incidental matches never pollute
@@ -777,8 +732,12 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                     # row; a gated parse pass breaks and the driver exits.
                     if {$changed && $fcap > 0 && $unsettled == 0
                             && [llength $buffer] >= $fcap} {
-                        if {$gate_on} { break } else { set do_leaves 0 }
+                        set retire 1
+                        break
                     }
+                }
+                if {$retire} {
+                    if {$gate_on} { break } else { set do_leaves 0 }
                 }
             }
             if {$tick ne "" && $yield_lines > 0 && $lineno % $yield_lines == 0} {
@@ -804,7 +763,9 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                 incr unsettled -1
             }
         }
-        chan seek $fh 0
+        close $fh
+        if {[catch {$hopen $path} opened]} { return [list "" {}] }
+        lassign $opened fh st
         set lineno 0
         set do_row 0
         set do_leaves 1
@@ -813,7 +774,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     # browse pass early-broke on the turn cap, so it reads both from a tail
     # window (with a whole-file fallback when the latest title sits further back
     # than tail_window_bytes or before the forward break). Slug priority is
-    # agentName over aiTitle.
+    # the name given over the title generated.
     if {!$matching} {
         if {[catch {file size $path} fsz]} { set fsz 0 }
         set tail_start [expr {$fsz - [dict getdef $clauses tail_window_bytes 0]}]
@@ -822,11 +783,13 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
             chan seek $fh $tail_start
             chan gets $fh _
         }
-        lassign [::questlog::match::last_seen $fh] \
+        lassign [::questlog::match::last_seen $harness $fh st] \
             agent_name ai_title last_user last_reply
         if {$agent_name eq "" && $ai_title eq ""} {
-            chan seek $fh 0
-            lassign [::questlog::match::last_seen $fh] \
+            close $fh
+            if {[catch {$hopen $path} opened]} { return [list "" {}] }
+            lassign $opened fh st
+            lassign [::questlog::match::last_seen $harness $fh st] \
                 agent_name ai_title last_user last_reply
         }
     } else {
@@ -839,9 +802,11 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
             chan seek $fh $tail_start
             chan gets $fh _
         } else {
-            chan seek $fh 0
+            close $fh
+            if {[catch {$hopen $path} opened]} { return [list "" {}] }
+            lassign $opened fh st
         }
-        lassign [::questlog::match::last_seen $fh] _ _ last_user last_reply
+        lassign [::questlog::match::last_seen $harness $fh st] _ _ last_user last_reply
     }
     close $fh
     if {[catch {file mtime $path} mt]} { set mt 0 }

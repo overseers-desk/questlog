@@ -40,7 +40,7 @@ proc check {name expected actual} {
 # {events new_last_ts}. Feed it literal JSON through parse_line.
 proc step {json last_ts idle} {
     return [::logman::transcript_step \
-        [::logman::parse_line $json] $last_ts $idle]
+        [::harness::claude::_parse_line $json] $last_ts $idle]
 }
 # A stamped user prompt whose extract_text body is "hi" - one content record.
 proc user_at {ts} {

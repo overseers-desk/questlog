@@ -65,35 +65,35 @@ set f [file join /tmp questlog-ctx-[pid].jsonl]
 write_file $f $fixture
 
 check "window: before/after span renderable neighbours, blanks and empty bodies skipped" \
-    [winproj [::logman::context_window $f 5 2 2]] \
+    [winproj [::logman::context_window claude $f 5 2 2]] \
     "1:USER:0 2:ASSISTANT:0 5:USER:1 6:ASSISTANT:0 8:USER:0"
 
 check "window: the hit's own record carries match 1 and its full body" \
-    [dict get [lindex [::logman::context_window $f 5 1 1] 1] text] \
+    [dict get [lindex [::logman::context_window claude $f 5 1 1] 1] text] \
     "hit here needle"
 
 check "window: before=1/after=1 takes the nearest renderable turn each side" \
-    [winproj [::logman::context_window $f 5 1 1]] \
+    [winproj [::logman::context_window claude $f 5 1 1]] \
     "2:ASSISTANT:0 5:USER:1 6:ASSISTANT:0"
 
 check "window: after=0 stops at the hit (no trailing turns)" \
-    [winproj [::logman::context_window $f 5 2 0]] \
+    [winproj [::logman::context_window claude $f 5 2 0]] \
     "1:USER:0 2:ASSISTANT:0 5:USER:1"
 
 check "window: before=0 drops leading turns" \
-    [winproj [::logman::context_window $f 5 0 2]] \
+    [winproj [::logman::context_window claude $f 5 0 2]] \
     "5:USER:1 6:ASSISTANT:0 8:USER:0"
 
 check "window: a hit on the first line has no before-context" \
-    [winproj [::logman::context_window $f 1 2 1]] \
+    [winproj [::logman::context_window claude $f 1 2 1]] \
     "1:USER:1 2:ASSISTANT:0"
 
 check "window: a hit on the last line yields fewer after-turns than asked" \
-    [winproj [::logman::context_window $f 8 0 3]] \
+    [winproj [::logman::context_window claude $f 8 0 3]] \
     "8:USER:1"
 
 check "window: an unreadable file is an empty window, not an error" \
-    [::logman::context_window /tmp/questlog-ctx-nonexistent-[pid].jsonl 1 2 2] \
+    [::logman::context_window claude /tmp/questlog-ctx-nonexistent-[pid].jsonl 1 2 2] \
     ""
 
 # --- dialogue windows: the machinery is stripped inside a kept turn ---------
@@ -109,14 +109,14 @@ set dfix [join {
 set df [file join /tmp questlog-ctx-dlg-[pid].jsonl]
 write_file $df $dfix
 
-set plainwin [::logman::context_window $df 2 1 1]
+set plainwin [::logman::context_window claude $df 2 1 1]
 check "plain window keeps the tool_result neighbour" \
     [winproj $plainwin] "1:ASSISTANT:0 2:USER:1 3:TOOL RESULT:0"
 check "plain window's assistant turn carries the machinery text" \
     [list [string match {*secretthought*} [dict get [lindex $plainwin 0] text]] \
           [string match {*Bash*} [dict get [lindex $plainwin 0] text]]] {1 1}
 
-set dwin [::logman::context_window $df 2 1 1 1]
+set dwin [::logman::context_window claude $df 2 1 1 1]
 check "dialogue window drops the tool_result neighbour" \
     [winproj $dwin] "1:ASSISTANT:0 2:USER:1"
 check "dialogue window's assistant turn is prose only" \

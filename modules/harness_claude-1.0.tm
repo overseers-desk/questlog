@@ -1,19 +1,36 @@
 # harness_claude - what is known of Claude Code's sessions, for any program
 # that reads them: where its session store is, how a session file is named and
 # filed, where a session's subagent transcripts sit and what is recorded about
-# each; the commands that resume a session, send it one headless turn, and put
-# a prompt to the small model, and how that model's answer is read; the plans
-# that rename and refile a session; and which sessions its registry says are
-# running. Each proc answers one question about Claude Code, holds no state and
-# writes nothing.
+# each; what a line of a transcript means; the commands that resume a session,
+# send it one headless turn, and put a prompt to the small model, and how that
+# model's answer is read; the plans that rename and refile a session; and which
+# sessions its registry says are running. Each proc answers one question about
+# Claude Code, holds no state and writes nothing.
 #
 # The store: <root>/<folder>/<id>.jsonl, where <folder> is the session's
 # working directory with every character but a letter or digit made "-", and
 # a session's subagents at <root>/<folder>/<id>/subagents/agent-<x>.jsonl,
 # each beside an <agent-x>.meta.json that names its type and task.
 #
+# Reading. A transcript is one JSON record per line, and a line is understood
+# with what came before it in the file, so a read starts with `open`, which
+# returns the channel and the state of one read, and each line entry takes the
+# line and the name of the caller's variable holding that state. There is one
+# line entry per kind of pass, each returning what the line adds and an empty
+# value for a line that adds nothing:
+#   row_line   what a session's list row takes from the line
+#   tail_line  where the session ended up: its name, title, last exchange
+#   cost_line  what the line adds to the session's cost and time facts
+#   records    the line as parsed records in logman's model
+# A fact wanted once (how the session was started, its directory, its first
+# timestamp, its first prompt) is sought only until found. Text these entries
+# return is one line: the quote, backslash, newline and tab escapes undone, a
+# newline or tab read as a space and each run of written whitespace as one.
+#
 # A plan is a list of steps for the caller to carry out, in order: {append
 # path text} (text in one write), {mkdir dir}, {rename from to}.
+package require json
+package require logman 2
 namespace eval ::harness::claude {}
 
 proc ::harness::claude::label {} { return "Claude Code" }
@@ -65,7 +82,7 @@ proc ::harness::claude::parent {path} {
 # for a fork, which no tool call starts.
 proc ::harness::claude::child_info {path} {
     set out [dict create agent_type "" description "" tool_use_id ""]
-    if {[catch {open [file rootname $path].meta.json r} fh]} { return $out }
+    if {[catch {::open [file rootname $path].meta.json r} fh]} { return $out }
     chan configure $fh -encoding utf-8 -profile replace
     set blob [read $fh]
     close $fh
@@ -124,7 +141,6 @@ proc ::harness::claude::ask {prompt} {
 # hook) makes the model's reply to the hook the final turn. Empty for output
 # that holds no assistant text.
 proc ::harness::claude::answer {output} {
-    package require json
     set texts {}
     foreach line [split $output \n] {
         if {[catch {::json::json2dict $line} rec] || [dict getdef $rec type ""] ne "assistant"} continue
@@ -183,7 +199,7 @@ proc ::harness::claude::running {} {
     foreach p [lsort -unique $profiles] {
         if {$p eq ""} continue
         foreach f [glob -nocomplain -directory [file join $p sessions] -- *.json] {
-            if {[catch {open $f r} fh]} continue
+            if {[catch {::open $f r} fh]} continue
             set txt [read $fh]
             close $fh
             if {![regexp {"pid":\s*(\d+)} $txt -> pid]} continue
@@ -200,3 +216,422 @@ proc ::harness::claude::running {} {
 }
 
 proc ::harness::claude::keeps_file {} { return 1 }
+
+# ── reading ────────────────────────────────────────────────────────────────
+
+# {chan state}: the transcript at path open for one read, and the state its
+# line entries carry through that read. A second pass over the file opens it
+# again, starting from fresh state.
+proc ::harness::claude::open {path} {
+    set fh [::open $path r]
+    chan configure $fh -encoding utf-8 -profile replace
+    return [list $fh [dict create subagent [_is_subagent_path $path] \
+        need_origin 1 need_cwd 1 need_ts 1 need_prompt 1 replied 0 ask_ids {}]]
+}
+
+# What the line gives a session's row, as a dict with any of
+#   origin     how the session was started, from its opening line: sdk for
+#              a spawned run (a skill's or the Agent SDK's), which opens
+#              with a queue-operation record, cli for any other
+#   cwd        the first working directory recorded
+#   ts         the first timestamp, a file-history snapshot's (nested, and
+#              able to predate the session) not counting
+#   assistant  1 on an assistant record
+#   turn       1 on a prompt the user wrote (_is_user_turn), with
+#   prompt     its text on the session's first such line
+#   name       a name given to the session (agentName; customTitle feeds
+#              Claude Code's own picker and is not read)
+#   title      a title Claude Code generated for it (aiTitle)
+proc ::harness::claude::row_line {line statevar} {
+    upvar 1 $statevar st
+    set out {}
+    if {[dict get $st need_origin]} {
+        dict set out origin [expr {[regexp {"type":"queue-operation"} $line] ? "sdk" : "cli"}]
+        dict set st need_origin 0
+    }
+    if {[dict get $st need_cwd] && [regexp {"cwd":"([^"]+)"} $line -> m]} {
+        dict set out cwd $m
+        dict set st need_cwd 0
+    }
+    if {[dict get $st need_ts]
+            && [string first {"type":"file-history-snapshot"} $line] < 0
+            && [regexp {"timestamp":"([^"]+)"} $line -> m]} {
+        dict set out ts $m
+        dict set st need_ts 0
+    }
+    if {[string first {"agentName":"} $line] >= 0
+            && [regexp {"agentName":"([^"]+)"} $line -> m]} { dict set out name $m }
+    if {[string first {"aiTitle":"} $line] >= 0
+            && [regexp {"aiTitle":"([^"]+)"} $line -> m]} { dict set out title $m }
+    if {[_is_assistant_line $line]} {
+        dict set out assistant 1
+    } elseif {[_is_user_turn $line]} {
+        dict set out turn 1
+        if {[dict get $st need_prompt]} {
+            dict set out prompt [_prompt_text $line]
+            dict set st need_prompt 0
+        }
+    }
+    return $out
+}
+
+# Where the session ended up, as a dict with any of name and title (as
+# row_line reads them), prompt (the text of a prompt the user wrote) and reply
+# (the first text the assistant wrote after it). A prompt line also carries
+# reply "", its reply not yet written, so a reader keeping the last value of
+# each key holds the exchange the session ended on.
+proc ::harness::claude::tail_line {line statevar} {
+    upvar 1 $statevar st
+    set out {}
+    if {[string first {"agentName":"} $line] >= 0
+            && [regexp {"agentName":"([^"]+)"} $line -> m]} { dict set out name $m }
+    if {[string first {"aiTitle":"} $line] >= 0
+            && [regexp {"aiTitle":"([^"]+)"} $line -> m]} { dict set out title $m }
+    # Every prompt is the last word until the next one, not only those a turn
+    # count counts: of three messages sent before the assistant answered, the
+    # third is what the session ended on.
+    if {[_is_user_turn $line]} {
+        if {[regexp {"content":"((?:[^"\\]|\\.)*)"} $line -> p]
+                || [regexp {"text":"((?:[^"\\]|\\.)*)"} $line -> p]} {
+            dict set out prompt [_plain $p]
+        }
+        dict set out reply ""
+        dict set st replied 0
+        return $out
+    }
+    if {![dict get $st replied] && [string first {"type":"assistant"} $line] >= 0
+            && [regexp {"text":"((?:[^"\\]|\\.)*)"} $line -> t] && $t ne ""} {
+        dict set out reply [_plain $t]
+        dict set st replied 1
+    }
+    return $out
+}
+
+# What the line adds to the session's cost and time facts, as a dict:
+#   off        1 for a line outside the conversation's timeline
+#              (_off_timeline), and then no other key
+#   assistant  1 on an assistant record, turn 1 on a prompt the user wrote
+#   lineage    {id parent sidechain} for a record in the session's tree
+#              (_line_tree)
+#   ts class   the record's timestamp and whose time the gap it ends is:
+#              machine, human or neutral (_classify_stamp)
+#   asks       the reasons of the permission asks it records (line_asks)
+# and for an assistant record, which reports a model request:
+#   request    the request's id, "" when none is recorded; several records
+#              may report one request, each with its usage so far
+#   model      the model that served it, "unknown" when none is recorded
+#   own_model  1 when that model speaks for the session itself, neither a
+#              subagent's record nor a filler Claude Code wrote
+#   tokens     {input output cache_write cache_read cache_write_1h}, only
+#              where the record carries usage, with
+#   day        its UTC date, and
+#   context    the tokens the request sent, where it sent any, with
+#   context_side  1 when the request was a subagent's
+proc ::harness::claude::cost_line {line statevar} {
+    upvar 1 $statevar st
+    if {[_off_timeline $line]} { return {off 1} }
+    set out {}
+    if {[_is_assistant_line $line]} {
+        dict set out assistant 1
+    } elseif {[_is_user_turn $line]} {
+        dict set out turn 1
+    }
+    set tree [_line_tree $line]
+    if {[lindex $tree 0] ne ""} { dict set out lineage $tree }
+    set asks [lmap a [line_asks $line] { _ask_reason $a }]
+    if {[llength $asks]} { dict set out asks $asks }
+    # An assistant record is parsed, since its time is its own timestamp
+    # field: a tool input on the line can carry one too, which the
+    # first-string reading would take. Any other line's time is the first
+    # timestamp string on it.
+    set rec ""
+    if {[regexp {"type":"assistant"} $line] && ![catch {::json::json2dict $line} parsed] \
+            && [dict exists $parsed message]} {
+        set rec $parsed
+    }
+    set m ""
+    if {$rec ne ""} {
+        set m [dict getdef $rec timestamp ""]
+    } else {
+        regexp {"timestamp":"([^"]+)"} $line -> m
+    }
+    if {$m ne ""} {
+        lappend out ts $m class [_classify_stamp $line [dict get $st ask_ids]]
+    }
+    if {$rec eq ""} { return $out }
+    set msg [dict get $rec message]
+    # An AskUserQuestion call always precedes its result, so one pass knows the
+    # id by the time _classify_stamp meets the user's answer.
+    if {[regexp {"name":"AskUserQuestion"} $line]} {
+        foreach blk [dict getdef $msg content {}] {
+            if {[dict getdef $blk type ""] eq "tool_use" \
+                    && [dict getdef $blk name ""] eq "AskUserQuestion"} {
+                dict set st ask_ids [dict get $blk id] 1
+            }
+        }
+    }
+    set model [dict getdef $msg model "unknown"]
+    lappend out request [dict getdef $rec requestId [dict getdef $msg requestId ""]] \
+        model $model
+    set side [regexp {"isSidechain":true} $line]
+    if {$model ne "unknown" && $model ne "<synthetic>" && !$side} {
+        dict set out own_model 1
+    }
+    if {![dict exists $msg usage]} { return $out }
+    set u [dict get $msg usage]
+    set in_t  [dict getdef $u input_tokens 0]
+    set out_t [dict getdef $u output_tokens 0]
+    set cw_t  [dict getdef $u cache_creation_input_tokens 0]
+    set cr_t  [dict getdef $u cache_read_input_tokens 0]
+    # cache_creation splits the writes by how long they are kept; a null
+    # there, or a count that is not a whole number, is no split.
+    if {[catch {dict getdef [dict getdef $u cache_creation {}] ephemeral_1h_input_tokens 0} w1_t]
+            || ![string is integer -strict $w1_t]} {
+        set w1_t 0
+    }
+    lappend out tokens [list $in_t $out_t $cw_t $cr_t $w1_t] day [string range $m 0 9]
+    # A <synthetic> filler and a zero-usage record say nothing about how full
+    # the context is.
+    set ctx [expr {$in_t + $cw_t + $cr_t}]
+    if {$ctx > 0 && $model ne "<synthetic>"} {
+        lappend out context $ctx context_side $side
+    }
+    return $out
+}
+
+# The line as a list of records in logman's model: one parsed record, or none
+# for a line that does not parse.
+proc ::harness::claude::records {line statevar} {
+    upvar 1 $statevar st
+    set d [_parse_line $line [dict get $st subagent]]
+    if {$d eq ""} { return {} }
+    return [list $d]
+}
+
+# The calls a raw line records Claude Code asking about before they ran: the
+# "ask" of its allow / ask / deny permission outcomes. One dict per tool_result
+# the line carries,
+#   {id <tool_use_id>  answer approved|refused  by you|nobody
+#    scope <grantScope>  reason <reasonCode>  detail <circuitBreaker>}
+# the last three "" where the decision names none. A person answered when the
+# decision's source is theirs (user_temporary, user_reject); a headless run,
+# with nobody to answer, refuses with source config and the denial kind an
+# interactive refusal also carries, user-rejected, which a deny rule never
+# does. Every other line returns empty off a substring test, unparsed.
+proc ::harness::claude::line_asks {line} {
+    if {[string first {"source":"user} $line] < 0
+            && [string first {"toolDenialKind":"user-rejected"} $line] < 0} {
+        return {}
+    }
+    set rec [_parse_line $line]
+    if {$rec eq "" || ![dict exists $rec permissionDecision]} { return {} }
+    set pd [dict get $rec permissionDecision]
+    set by [expr {[string match user* [dict getdef $pd source ""]] ? "you" : "nobody"}]
+    if {$by eq "nobody" && [dict getdef $rec toolDenialKind ""] ne "user-rejected"} {
+        return {}
+    }
+    set ask [dict create \
+        answer [expr {[dict getdef $pd decision ""] eq "accept" ? "approved" : "refused"}] \
+        by $by scope [dict getdef $pd grantScope ""] \
+        reason [dict getdef $pd reasonCode ""] detail [dict getdef $pd circuitBreaker ""]]
+    set c [dict getdef $rec message content ""]
+    if {[::logman::is_string_content $c]} { return {} }
+    set out [list]
+    foreach blk $c {
+        if {[dict getdef $blk type ""] eq "tool_result"} {
+            lappend out [dict merge [dict create id [dict getdef $blk tool_use_id ""]] $ask]
+        }
+    }
+    return $out
+}
+
+# What an ask is counted under: the reason Claude Code gave for asking, with
+# its detail where it named one (safetyCheck/dangerousRemoval), or
+# "unrecorded" where it named no reason.
+proc ::harness::claude::_ask_reason {ask} {
+    set reason [dict get $ask reason]
+    if {$reason eq ""} { return unrecorded }
+    set detail [dict get $ask detail]
+    return [expr {$detail eq "" ? $reason : "$reason/$detail"}]
+}
+
+# 1 iff path is a subagent's own transcript, which Claude Code writes under
+# its parent session's subagents/ directory.
+proc ::harness::claude::_is_subagent_path {path} {
+    return [expr {[file tail [file dirname $path]] eq "subagents"}]
+}
+
+# Parse one JSONL line into a Tcl dict. Returns "" on parse failure. A
+# queued_command attachment, a prompt the model received mid-turn, parses as
+# the queued user record it stands for, so every reader draws it as one.
+#
+# isSidechain marks a subagent's records where a parent file holds them
+# among its own, and the turn-start, dialogue and branch gates skip marked
+# records. A subagent's own file has every record marked, the whole file being
+# that subagent's conversation; with subagent true its records come back
+# unmarked, so they read as the file's own turns.
+proc ::harness::claude::_parse_line {line {subagent 0}} {
+    if {[catch {::json::json2dict $line} d]} { return "" }
+    if {$subagent} {
+        dict unset d isSidechain
+    }
+    if {[dict getdef $d type ""] eq "attachment"
+            && [dict getdef $d attachment type ""] eq "queued_command"} {
+        set d [dict replace $d type user promptSource queued message \
+            [dict create role user content [dict getdef $d attachment prompt ""]]]
+    }
+    return $d
+}
+
+# A prompt line's text, string content captured with escaped pairs kept
+# whole; a block-array prompt carries its words in its first text block.
+proc ::harness::claude::_prompt_text {line} {
+    if {![regexp {"content":"((?:[^"\\]|\\.)*)"} $line -> p]} {
+        set p ""
+        regexp {"text":"((?:[^"\\]|\\.)*)"} $line -> p
+    }
+    return [_plain $p]
+}
+
+# A JSON string's inside as one line of text (see the header).
+proc ::harness::claude::_plain {s} {
+    set s [regsub -all {[\s]+} $s " "]
+    return [string map [list "\\\"" "\"" "\\\\" "\\" "\\n" " " "\\t" " "] $s]
+}
+
+# 1 iff this raw line is the request log Claude Code writes beside the
+# transcript since 2.1.300 (api-request, api-request-blob, api-request-shape):
+# each model request and the messages it sent, stamped a few milliseconds after
+# the record it was sent for. It is no part of the conversation, and the raw
+# reads that would find a prompt or a timestamp in it skip it.
+proc ::harness::claude::_is_request_log {line} {
+    return [string match "\{\"type\":\"api-request*" $line]
+}
+
+# 1 iff this raw line is a real user turn: a user record carrying a typed
+# prompt, not a harness-written echo. The message holds "role":"user" with
+# either a string "content" or a block array whose FIRST block is a prompt
+# block (text or image, the forms a typed prompt with a pasted image takes) -
+# a tool_result record is also role:user but its array opens with a
+# tool_result block, so it stays excluded. The string content must not be one
+# of the harness echoes the user never typed - a slash-command expansion, its
+# captured stdout or caveat, a shell-out's captured output, or a background-task
+# notification - and the record must carry neither the meta marker nor the
+# interruption marker, both of which wear a prompt's shape. row_line and
+# cost_line both read a turn with it, so the scan's min-turns floor and the
+# cost pass's Turns count agree. A line-level regex, no parse: it runs over
+# every line of every session file.
+proc ::harness::claude::_is_user_turn {line} {
+    # fast reject: this literal is the head of the regexp below, so a line
+    # lacking it cannot match - a necessary condition, string-cheaper than regexp.
+    if {[string first {"role":"user","content":} $line] < 0} { return 0 }
+    # The request log embeds whole API messages, prompts among them; logman's
+    # is_turn_start, the parsed twin, never reads it as a record.
+    if {[_is_request_log $line]} { return 0 }
+    # Harness records wearing a typed prompt's shape, rejected on the keys the
+    # parsed twin reads so the two predicates agree on what the harness wrote.
+    # isMeta covers the injections (hook feedback, skill bodies, /context
+    # reports, session-name reminders) and is written both compact and spaced.
+    # The last two are the interruption marker: interruptedMessageId marks most
+    # of them, and the body literal catches the rest. Each regexp sits behind a
+    # string-first gate, so a line without the key pays only the scan.
+    if {[string first {"isMeta"} $line] >= 0
+        && [regexp {"isMeta":\s*true} $line]}               { return 0 }
+    if {[string first {"interruptedMessageId"} $line] >= 0} { return 0 }
+    if {[string first {"type":"text","text":"[Request interrupted by user} \
+            $line] >= 0}                                    { return 0 }
+    return [expr {[regexp {"role":"user","content":(?:"|\[\{"type":"(?:text|image)")} $line] \
+        && ![regexp {"content":"<(?:command-name|local-command-stdout|local-command-caveat|task-notification|bash-stdout|bash-stderr)>} $line]}]
+}
+
+# 1 iff this raw line is an assistant record. Run on every line of every
+# session file, so it is written cheapest-first: one string scan rejects the
+# lines that say nothing about an assistant, a second settles the compact
+# serialisation every current writer emits, and the regexp is reached only by
+# the spaced form, which two files in the corpus use.
+proc ::harness::claude::_is_assistant_line {line} {
+    if {[string first {assistant} $line] < 0} { return 0 }
+    return [expr {[string first {"type":"assistant"} $line] >= 0
+        || [regexp {"type":\s*"assistant"} $line]}]
+}
+
+# A raw line's {uuid parent sidechain}, read off the serialization Claude Code
+# writes instead of a parse: a record opens with its parentUuid (a compaction
+# boundary's null one continued by logicalParentUuid), and its own uuid is the
+# one followed by its timestamp, else (a system record) the first on the line.
+# Every record of a corpus-wide check read so. A line of any other shape gives
+# {"" "" 0} and stands outside the tree.
+proc ::harness::claude::_line_tree {line} {
+    if {[string range $line 0 13] ne "\{\"parentUuid\":"} { return {"" "" 0} }
+    set p ""
+    if {[string index $line 14] eq "\""} {
+        set p [string range $line 15 [expr {[string first "\"" $line 15] - 1}]]
+    } else {
+        regexp {"logicalParentUuid":"([^"]+)"} $line -> p
+    }
+    set u ""
+    set i 0
+    while {[set j [string first {","timestamp":"} $line $i]] >= 0} {
+        set k [string last {"uuid":"} $line $j]
+        if {$k >= 0 && [string first "\"" $line [expr {$k + 8}]] == $j} {
+            set u [string range $line [expr {$k + 8}] [expr {$j - 1}]]
+            break
+        }
+        set i [expr {$j + 1}]
+    }
+    if {$u eq ""} {
+        set k [string first {"uuid":"} $line]
+        if {$k >= 0} {
+            set u [string range $line [expr {$k + 8}] \
+                [expr {[string first "\"" $line [expr {$k + 8}]] - 1}]]
+        }
+    }
+    set side [expr {[string first {"isSidechain":true} [string range $line 0 200]] >= 0}]
+    return [list $u $p $side]
+}
+
+# Classify a record for split_secs: the class of the record ENDING a gap
+# decides whose time the gap is (machine / human / neutral). Quotes inside
+# message text arrive escaped (\"), so these plain-quote regexes cannot fire on
+# conversation content. ask_ids carries the AskUserQuestion tool_use ids seen so
+# far, so a dialog answer's tool_result counts as the user returning.
+proc ::harness::claude::_classify_stamp {line ask_ids} {
+    # Written during the user's absence or at the moment of return (away recaps,
+    # synthetic fillers, background-task exits, resume hooks): the gap before
+    # them is nobody's.
+    if {[regexp {"subtype":"away_summary"} $line] \
+            || [regexp {"model":"<synthetic>"} $line] \
+            || [regexp {"hookName":"SessionStart:resume"} $line] \
+            || [regexp {"content":"<task-notification>} $line]} {
+        return neutral
+    }
+    # enqueue is the user typing into the queue; remove and the rest are
+    # machine-initiated queue management.
+    if {[regexp {"type":"queue-operation"} $line]} {
+        return [expr {[regexp {"operation":"enqueue"} $line] ? "human" : "machine"}]
+    }
+    if {[regexp {"role":"user"} $line] && ![regexp {"isSidechain":true} $line]} {
+        # A prompt the user wrote (string or array content), or a slash-command
+        # echo: the user acting. A tool_result is machine work landing, except an
+        # AskUserQuestion answer: the user returning to a dialog left open.
+        if {![regexp {"type":"tool_result"} $line]} { return human }
+        foreach {_ id} [regexp -all -inline {"tool_use_id":"([^"]+)"} $line] {
+            if {[dict exists $ask_ids $id]} { return human }
+        }
+        return machine
+    }
+    return machine
+}
+
+# 1 iff a line is no part of the conversation's timeline, so its time must not
+# end a gap. A file-history-snapshot has no top-level timestamp, and the nested
+# snapshot.timestamp would turn the away gap before a resume into work. The
+# request log is stamped a few ms after the record it was sent for, and would
+# end the gap before a prompt as machine time. A frame-link (an artifact's link
+# record) can be written hours or weeks after the conversation, and would end
+# the gap as machine time.
+proc ::harness::claude::_off_timeline {line} {
+    return [expr {[regexp {"type":"file-history-snapshot"} $line]
+                  || [_is_request_log $line]
+                  || [regexp {"type":"frame-link"} $line]}]
+}

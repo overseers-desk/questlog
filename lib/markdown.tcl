@@ -25,10 +25,10 @@ namespace eval ::questlog::markdown {
     namespace export export_session
 }
 
-# Build and return the Markdown for one session jsonl. Walks the file line by
-# line (the read+parse idiom of ::logman::last_assistant_text: utf-8,
-# replace profile), classifies each record by type, and emits a role heading
-# plus the text body. Returns "" for a file that cannot be opened.
+# Build and return the Markdown for one session, read through its harness.
+# Walks the file line by line with the harness's records entry, classifies each
+# record by type, and emits a role heading plus the text body. Returns "" for a
+# file that cannot be opened.
 #
 # With anchors true, each turn's heading carries its 1-based jsonl record number
 # (the physical line, the same index the viewer's LineMap and the search --json
@@ -45,9 +45,10 @@ namespace eval ::questlog::markdown {
 # empty list keeping both. The prompts alone are a session read for how the
 # human drove it, at a fraction of the tokens the replies cost; the anchors are
 # what a reader follows back into the file for the replies worth having.
-proc ::questlog::markdown::export_session {path {anchors 0} {dialogue 0} {roles {}}} {
-    if {[catch {open $path r} fh]} { return "" }
-    chan configure $fh -encoding utf-8 -profile replace
+proc ::questlog::markdown::export_session {harness path {anchors 0} {dialogue 0} {roles {}}} {
+    if {[catch {::harness::${harness}::open $path} opened]} { return "" }
+    lassign $opened fh st
+    set records ::harness::${harness}::records
 
     set idle_gap [::questlog::config::get viewer_idle_gap_min]
     set out [list]
@@ -61,10 +62,10 @@ proc ::questlog::markdown::export_session {path {anchors 0} {dialogue 0} {roles 
     while {[chan gets $fh line] >= 0} {
         incr lineno
         if {$line eq ""} continue
-        set rec [::logman::parse_line $line $path]
-        if {$rec eq ""} continue
-        dict set rec _line $lineno
-        lappend recs $rec
+        foreach rec [$records $line st] {
+            dict set rec _line $lineno
+            lappend recs $rec
+        }
     }
     close $fh
 

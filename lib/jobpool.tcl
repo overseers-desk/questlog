@@ -33,7 +33,7 @@ namespace eval ::questlog::jobpool {
 # meanwhile. lib/cost.tcl (and tallyman behind it) loads lazily on the first
 # cost job, so building the pool costs no package loads beyond the prelude's.
 set ::questlog::jobpool::WorkerProcs {
-    proc job_cost {path tid epoch reply} {
+    proc job_cost {harness path tid epoch reply} {
         if {[tsv::get questlog cost_epoch] != $epoch} return
         if {![info exists ::questlog_cost_loaded]} {
             source [file join $::questlog_root lib karlton.tcl]
@@ -41,7 +41,7 @@ set ::questlog::jobpool::WorkerProcs {
             set ::questlog_cost_loaded 1
         }
         set stamp [::questlog::karlton::stamp $path]
-        set r [::questlog::cost::parse_file $path]
+        set r [::questlog::cost::parse_file $harness $path]
         thread::send -async $tid [list {*}$reply $path $epoch $stamp $r]
     }
 }

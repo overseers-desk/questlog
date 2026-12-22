@@ -192,7 +192,7 @@ proc ::questlog::ui::session_actions::act_copy_path {ctx} {
 }
 proc ::questlog::ui::session_actions::act_copy_last_assistant {ctx} {
     {*}[dict get $ctx clipboard] \
-        [::logman::last_assistant_text [tget $ctx path]]
+        [::logman::last_assistant_text [tget $ctx harness] [tget $ctx path]]
 }
 # The matched snippet the hit right-click carried: the model's full stored match
 # text, resolved from the reveal registry before it reached the ctx.
@@ -206,7 +206,7 @@ proc ::questlog::ui::session_actions::act_copy_snippet {ctx} {
 # emitter; the GUI leaves its record-number anchors off.
 proc ::questlog::ui::session_actions::act_copy_markdown {ctx} {
     {*}[dict get $ctx clipboard] \
-        [::questlog::markdown::export_session [tget $ctx path]]
+        [::questlog::markdown::export_session [tget $ctx harness] [tget $ctx path]]
 }
 # The same Markdown to a file the reader picks. A cancelled dialog returns
 # empty and does nothing; a write failure is surfaced rather than swallowed.
@@ -218,7 +218,7 @@ proc ::questlog::ui::session_actions::act_export_markdown {ctx} {
         -defaultextension .md -initialfile $initial \
         -filetypes {{Markdown {.md}} {{All files} *}}]
     if {$dest eq ""} return
-    set md [::questlog::markdown::export_session $path]
+    set md [::questlog::markdown::export_session [tget $ctx harness] $path]
     if {[catch {
         set fh [open $dest w]
         chan configure $fh -encoding utf-8

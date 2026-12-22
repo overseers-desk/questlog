@@ -402,7 +402,7 @@ set scan_one_turns [dict get $row3 nturns]
 set empty_clauses [dict create leaves {} tree {t and nodes {}} nocase 1]
 lassign [::questlog::match::scan_file claude $turns_fix $empty_clauses] sf_row _
 set scan_file_turns [dict get $sf_row nturns]
-set cost_turns [dict get [::questlog::cost::parse_file $turns_fix] turns]
+set cost_turns [dict get [::questlog::cost::parse_file claude $turns_fix] turns]
 
 check turns_scan_one_is_three  3 $scan_one_turns
 check turns_scan_file_is_three 3 $scan_file_turns
@@ -441,7 +441,7 @@ set rw_row [$s4 scan_one claude $rw_fix]
 lassign [::questlog::match::scan_file claude $rw_fix $empty_clauses] rw_sf _
 check turns_rewound_scan_one_running 3 [dict get $rw_row nturns]
 check turns_rewound_scan_file_running 3 [dict get $rw_sf nturns]
-check turns_rewound_cost_kept 2 [dict get [::questlog::cost::parse_file $rw_fix] turns]
+check turns_rewound_cost_kept 2 [dict get [::questlog::cost::parse_file claude $rw_fix] turns]
 ::questlog::path::_real_file delete $rw_fix
 
 # A file-history snapshot heading the file carries only its snapshot's nested
@@ -476,7 +476,7 @@ close $fh
 set s5 [::questlog::Scan new "" ""]
 set row4 [$s5 scan_one claude $drafts_fix]
 lassign [::questlog::match::scan_file claude $drafts_fix $empty_clauses] df_row _
-set draft_cost_turns [dict get [::questlog::cost::parse_file $drafts_fix] turns]
+set draft_cost_turns [dict get [::questlog::cost::parse_file claude $drafts_fix] turns]
 
 check drafts_scan_one_is_three  3 [dict get $row4 nturns]
 check drafts_scan_file_is_three 3 [dict get $df_row nturns]

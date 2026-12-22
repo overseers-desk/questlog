@@ -32,9 +32,9 @@ proc ::harness::claude::root {} { return $::BASE }
 # Count every transcript open the resolver's peek performs: first_cwd is the
 # one reader peek_folder_cwd calls per file.
 rename ::logman::first_cwd ::logman::__first_cwd_real
-proc ::logman::first_cwd {f} {
+proc ::logman::first_cwd {harness f} {
     incr ::OPENS
-    return [::logman::__first_cwd_real $f]
+    return [::logman::__first_cwd_real $harness $f]
 }
 
 # The caller supplies the exact recorded cwd: the folder-name and cwd

@@ -1,96 +1,27 @@
-# logman - the record semantics of Claude Code session transcripts (JSONL):
-# the one home for what a line of the stream means. Two faces on purpose:
-# line-level regexes (is_user_turn, first_cwd) for consumers that never parse,
-# parsed-dict twins (is_turn_start, ...) for consumers that hold a record.
-# Record-at-a-time and streamable, except the turn reading (mark_turns and its
-# parts), which needs the whole list.
+# logman - the record model of a session transcript and what it means: a
+# record is the Anthropic message shape (type, message.role, message.content as
+# text or blocks, message.model, uuid, parentUuid, timestamp, cwd,
+# isSidechain), and logman reads off a record or a list of them what the
+# readers show: turn starts and the turns a rewind abandoned, drafts, replies,
+# notices, speaker labels, text, dialogue, tool uses and the transcript's
+# dividers. A harness turns its own lines into these records; logman never
+# reads a line, and calls only the entries every harness defines (open,
+# row_line, records) when a helper here reads a file for its caller. The turn
+# run and rewind rules are stated here once and applied both to parsed records
+# and to the per-line facts a harness's line entries return (count_turn,
+# note_turn, kept_turns). Record-at-a-time and streamable, except the turn
+# reading (mark_turns and its parts), which needs the whole list.
 package require Tcl 9
-package require json
 
 namespace eval ::logman {
-    namespace export extract_text extract_blocks record_tool_uses line_asks \
+    namespace export extract_text extract_blocks record_tool_uses \
         is_compact_boundary record_timestamp parse_iso fmt_gap first_cwd \
-        is_user_turn is_hidden_record format_tool_use_full order_tool_keys \
-        is_turn_start opens_turn mark_turn_runs count_turn_line note_line \
-        kept_turns is_assistant_line is_request_log \
+        is_hidden_record format_tool_use_full order_tool_keys \
+        is_turn_start opens_turn mark_turn_runs count_turn note_turn \
+        kept_turns rolled_back last_assistant_text \
         record_parent mark_branches mark_turns mark_replies branch_phrase \
         record_role_label record_model notice mark_commands \
-        context_window transcript_step is_dialogue_prompt command_text dialogue_body \
-        is_subagent_path
-}
-
-# 1 iff path is a subagent's own transcript, which Claude Code writes under
-# its parent session's subagents/ directory.
-proc ::logman::is_subagent_path {path} {
-    return [expr {[file tail [file dirname $path]] eq "subagents"}]
-}
-
-# Parse one JSONL line into a Tcl dict. Returns "" on parse failure. A
-# queued_command attachment, a prompt the model received mid-turn, parses as
-# the queued user record it stands for, so every reader draws it as one.
-#
-# isSidechain marks a subagent's records where a parent file holds them
-# among its own, and the turn-start, dialogue and branch gates skip marked
-# records. A subagent's own file (is_subagent_path) has every record marked,
-# the whole file being that subagent's conversation; a reader passing such a
-# path gets its records unmarked, so they read as the file's own turns.
-proc ::logman::parse_line {line {path ""}} {
-    if {[catch {::json::json2dict $line} d]} { return "" }
-    if {$path ne "" && [is_subagent_path $path]} {
-        dict unset d isSidechain
-    }
-    if {[dict getdef $d type ""] eq "attachment"
-            && [dict getdef $d attachment type ""] eq "queued_command"} {
-        set d [dict replace $d type user promptSource queued message \
-            [dict create role user content [dict getdef $d attachment prompt ""]]]
-    }
-    return $d
-}
-
-# 1 iff this raw line is the request log Claude Code writes beside the
-# transcript since 2.1.300 (api-request, api-request-blob, api-request-shape):
-# each model request and the messages it sent, stamped a few milliseconds after
-# the record it was sent for. It is no part of the conversation, and the raw
-# reads that would find a prompt or a timestamp in it skip it.
-proc ::logman::is_request_log {line} {
-    return [string match "\{\"type\":\"api-request*" $line]
-}
-
-# 1 iff this raw line is a real user turn: a user record carrying a typed
-# prompt, not a harness-written echo. The message holds "role":"user" with
-# either a string "content" or a block array whose FIRST block is a prompt
-# block (text or image, the forms a typed prompt with a pasted image takes) -
-# a tool_result record is also role:user but its array opens with a
-# tool_result block, so it stays excluded. The string content must not be one
-# of the harness echoes the user never typed - a slash-command expansion, its
-# captured stdout or caveat, a shell-out's captured output, or a background-task
-# notification - and the record must carry neither the meta marker nor the
-# interruption marker, both of which wear a prompt's shape. The one home
-# for the turn predicate: the scanner counts nturns with it and the cost pass
-# counts turns with it, so the min-turns floor and the displayed Turns count
-# agree. A line-level regex, no parse: it runs over every line of every
-# session file.
-proc ::logman::is_user_turn {line} {
-    # fast reject: this literal is the head of the regexp below, so a line
-    # lacking it cannot match - a necessary condition, string-cheaper than regexp.
-    if {[string first {"role":"user","content":} $line] < 0} { return 0 }
-    # The request log embeds whole API messages, prompts among them; the
-    # parsed twin never reads it as a record.
-    if {[is_request_log $line]} { return 0 }
-    # Harness records wearing a typed prompt's shape, rejected on the keys the
-    # parsed twin reads so the two predicates agree on what the harness wrote.
-    # isMeta covers the injections (hook feedback, skill bodies, /context
-    # reports, session-name reminders) and is written both compact and spaced.
-    # The last two are the interruption marker: interruptedMessageId marks most
-    # of them, and the body literal catches the rest. Each regexp sits behind a
-    # string-first gate, so a line without the key pays only the scan.
-    if {[string first {"isMeta"} $line] >= 0
-        && [regexp {"isMeta":\s*true} $line]}               { return 0 }
-    if {[string first {"interruptedMessageId"} $line] >= 0} { return 0 }
-    if {[string first {"type":"text","text":"[Request interrupted by user} \
-            $line] >= 0}                                    { return 0 }
-    return [expr {[regexp {"role":"user","content":(?:"|\[\{"type":"(?:text|image)")} $line] \
-        && ![regexp {"content":"<(?:command-name|local-command-stdout|local-command-caveat|task-notification|bash-stdout|bash-stderr)>} $line]}]
+        context_window transcript_step is_dialogue_prompt command_text dialogue_body
 }
 
 # The speaker label a record shows in the reading view and the markdown
@@ -98,8 +29,9 @@ proc ::logman::is_user_turn {line} {
 # content opens with a tool_result block is a tool result, not a typed prompt
 # (the Anthropic API rides tool_result blocks in a user-role message), so it
 # reads TOOL RESULT. The one home for the label, so the viewer and the export
-# never disagree; the parsed-record twin of is_user_turn's tool_result
-# carve-out. A notice Claude Code wrote (notice) reads SYSTEM.
+# never disagree; the parsed-record twin of the tool_result carve-out in
+# harness_claude's _is_user_turn. A notice Claude Code wrote (notice) reads
+# SYSTEM.
 proc ::logman::record_role_label {rec} {
     if {[llength [notice $rec]]} { return SYSTEM }
     switch -- [dict getdef $rec type ""] {
@@ -189,8 +121,9 @@ proc ::logman::mark_commands {recs} {
 
 # 1 iff a parsed record is a tool_result carrier: type:user with block-array
 # content whose first block type is tool_result. The parsed-dict counterpart of
-# the regex in is_user_turn; reuses is_string_content to tell an array from a
-# plain string, the same discrimination extract_blocks makes.
+# the regex in harness_claude's _is_user_turn; reuses is_string_content to
+# tell an array from a plain string, the same discrimination extract_blocks
+# makes.
 proc ::logman::is_tool_result_record {rec} {
     if {[dict getdef $rec type ""] ne "user"} { return 0 }
     if {![dict exists $rec message]}          { return 0 }
@@ -210,11 +143,11 @@ proc ::logman::is_hidden_record {rec} {
 
 # 1 iff a parsed record starts a turn in the double-ESC-rollback sense: one
 # genuine typed prompt and everything until the next one. The turn predicate
-# for the viewer's turn model, the parsed-record twin of is_user_turn. It reads
-# lower than is_user_turn on purpose. is_user_turn is a line regex the scanner
-# and cost pass run over every line to count nturns and hold the min-turns
-# floor, so it counts every role:user prompt shape - a queued or sdk prompt
-# among them. This one folds the viewer's turns to what the rollback list shows,
+# for the viewer's turn model, the parsed-record twin of harness_claude's
+# _is_user_turn. It reads lower than _is_user_turn on purpose. _is_user_turn is
+# a line regex the scanner and cost pass run over every line to count nturns
+# and hold the min-turns floor, so it counts every role:user prompt shape - a
+# queued or sdk prompt among them. This one folds the viewer's turns to what the rollback list shows,
 # so a queued/sdk/system prompt injected into a running turn stays inside it and
 # does not open one: the Turns tab can read a smaller count than the list row's
 # Turns column, by design. When the harness stamps promptSource that field is
@@ -256,98 +189,55 @@ proc ::logman::is_turn_start {rec} {
     return [expr {$bt eq "text" || $bt eq "image"}]
 }
 
-# 1 iff this raw line is an assistant record. Run on every line of every
-# session file, so it is written cheapest-first: one string scan rejects the
-# lines that say nothing about an assistant, a second settles the compact
-# serialisation every current writer emits, and the regexp is reached only by
-# the spaced form, which two files in the corpus use.
-proc ::logman::is_assistant_line {line} {
-    if {[string first {assistant} $line] < 0} { return 0 }
-    return [expr {[string first {"type":"assistant"} $line] >= 0
-        || [regexp {"type":\s*"assistant"} $line]}]
-}
-
-# 1 iff this raw line counts as a turn, holding the run rule mark_turn_runs
-# holds: a prompt counts only where an assistant record has been written since
-# the last counted prompt, so the drafts of a message edited before the
-# assistant answered count once between them. statevar names a variable the
-# caller carries across one file's lines; this proc seeds and maintains it, and
-# a fresh (unset) one starts a file.
+# 1 iff a line counts as a turn, by the run rule mark_turn_runs holds: a
+# prompt counts only where an assistant record has been written since the last
+# counted prompt, so the drafts of a message edited before the assistant
+# answered count once between them. assistant and turn are what a harness's
+# row_line said of the line; statevar names a variable the caller carries
+# across one file's lines, and a fresh (unset) one starts a file.
 #
 # The counting twin of mark_turn_runs. The startup scan counts with it as it
 # reads, for the min-turns floor, and kept_turns applies the same rule to the
-# lines note_line noted, for the Turns column; the two are kept in step by
+# lines note_turn noted, for the Turns column; the two are kept in step by
 # test-branches. It counts the first draft of a run where the grouping shows
 # the last, which no total can tell apart, and that way it needs no lookahead -
 # this runs a line at a time over every line of every session file. It cannot
 # tell a turn a rewind abandoned, which only the whole file shows, so the
 # scan's count can run above the Turns column on a rewound session until the
 # cost pass lands.
-proc ::logman::count_turn_line {line statevar} {
+proc ::logman::count_turn {assistant turn statevar} {
     upvar 1 $statevar settled
     if {![info exists settled]} { set settled 1 }
-    if {[is_assistant_line $line]} {
+    if {$assistant} {
         set settled 1
         return 0
     }
-    if {!$settled || ![is_user_turn $line]} { return 0 }
+    if {!$settled || !$turn} { return 0 }
     set settled 0
     return 1
 }
 
-# Note one raw line of a file, in order, into statevar (a variable the caller
-# carries across the file; a fresh one starts it): the line's place in the uuid
-# tree and the two facts count_turn_line reads, an assistant record and a turn.
-# Which turns a rewind abandoned only the whole file can tell, so the count waits
-# for kept_turns at its end. tag rides with the line's turn into that count (a
-# time window's in or out). The cost pass counts this way; the startup scan is
-# spared the tree and keeps count_turn_line's running count.
-proc ::logman::note_line {line statevar {tag 1}} {
+# Note one line of a file, in order, into statevar (a variable the caller
+# carries across the file; a fresh one starts it): its lineage {id parent
+# sidechain}, "" for a line outside the tree, and the two facts count_turn
+# reads, as a harness's cost_line returned them. Which turns a rewind abandoned
+# only the whole file can tell, so the count waits for kept_turns at its end.
+# tag rides with the line's turn into that count (a time window's in or out).
+# The cost pass counts this way; the startup scan is spared the tree and keeps
+# count_turn's running count.
+proc ::logman::note_turn {lineage assistant turn statevar {tag 1}} {
     upvar 1 $statevar facts
     if {![info exists facts]} { set facts [list] }
-    set a [is_assistant_line $line]
-    set t [expr {!$a && [is_user_turn $line]}]
-    lassign [line_tree $line] u p side
-    if {$u ne "" || $a || $t} { lappend facts [list $u $p $a $t $side $tag] }
+    if {$lineage eq ""} {
+        if {!$assistant && !$turn} return
+        set lineage {"" "" 0}
+    }
+    lassign $lineage u p side
+    lappend facts [list $u $p $assistant $turn $side $tag]
 }
 
-# A raw line's {uuid parent sidechain}, read off the serialization Claude Code
-# writes instead of a parse: a record opens with its parentUuid (a compaction
-# boundary's null one continued by logicalParentUuid), and its own uuid is the
-# one followed by its timestamp, else (a system record) the first on the line.
-# Every record of a corpus-wide check read so. A line of any other shape gives
-# {"" "" 0} and stands outside the tree.
-proc ::logman::line_tree {line} {
-    if {[string range $line 0 13] ne "\{\"parentUuid\":"} { return {"" "" 0} }
-    set p ""
-    if {[string index $line 14] eq "\""} {
-        set p [string range $line 15 [expr {[string first "\"" $line 15] - 1}]]
-    } else {
-        regexp {"logicalParentUuid":"([^"]+)"} $line -> p
-    }
-    set u ""
-    set i 0
-    while {[set j [string first {","timestamp":"} $line $i]] >= 0} {
-        set k [string last {"uuid":"} $line $j]
-        if {$k >= 0 && [string first "\"" $line [expr {$k + 8}]] == $j} {
-            set u [string range $line [expr {$k + 8}] [expr {$j - 1}]]
-            break
-        }
-        set i [expr {$j + 1}]
-    }
-    if {$u eq ""} {
-        set k [string first {"uuid":"} $line]
-        if {$k >= 0} {
-            set u [string range $line [expr {$k + 8}] \
-                [expr {[string first "\"" $line [expr {$k + 8}]] - 1}]]
-        }
-    }
-    set side [expr {[string first {"isSidechain":true} [string range $line 0 200]] >= 0}]
-    return [list $u $p $side]
-}
-
-# The tags of the turns the conversation kept, in file order: count_turn_line's
-# rule applied to the lines note_line noted over a whole file (statevar), the
+# The tags of the turns the conversation kept, in file order: count_turn's
+# rule applied to the lines note_turn noted over a whole file (statevar), the
 # turns of every branch a rewind abandoned left out.
 proc ::logman::kept_turns {statevar} {
     upvar 1 $statevar facts
@@ -491,7 +381,7 @@ proc ::logman::mark_branches {recs} {
 # The rolled-back runs of a file described as facts, one per record in file
 # order, {uuid parent assistant turn sidechain ...}: {lo hi depth} positions,
 # outer runs before the runs inside them. The one home of the branch rule,
-# which mark_branches feeds from parsed records and note_line from raw lines.
+# which mark_branches feeds from parsed records and note_turn from line facts.
 proc ::logman::rolled_back {facts} {
     set pos [dict create]
     set kids [dict create]
@@ -971,7 +861,7 @@ proc ::logman::dialogue_body {rec {roles {}}} {
 # Walk an assistant record's tool_use blocks. Returns one dict per block:
 #   {id <tool_use id>  name <tool>  path <file_path|notebook_path|"">
 #    rendered <NAME(args)>  text <uncapped argument values, whitespace-collapsed>}
-# The id is the key the call's tool_result, and line_asks, answer to. Path is the
+# The id is the key the call's tool_result, and a harness's line_asks, answer to. Path is the
 # file the built-in tool acted on, read off the parsed input rather than the
 # rendered string, so it carries the full untruncated path
 # and the NotebookEdit notebook_path; the `file` criterion matches it by
@@ -1010,43 +900,6 @@ proc ::logman::record_tool_uses {rec} {
         lappend out [dict create id [dict getdef $blk id ""] name $name path $path \
                          rendered [format_tool_use_full $name $input] \
                          text [string trim [join $vals " "]]]
-    }
-    return $out
-}
-
-# The calls a raw line records Claude Code asking about before they ran: the
-# "ask" of its allow / ask / deny permission outcomes. One dict per tool_result
-# the line carries,
-#   {id <tool_use_id>  answer approved|refused  by you|nobody
-#    scope <grantScope>  reason <reasonCode>  detail <circuitBreaker>}
-# the last three "" where the decision names none. A person answered when the
-# decision's source is theirs (user_temporary, user_reject); a headless run,
-# with nobody to answer, refuses with source config and the denial kind an
-# interactive refusal also carries, user-rejected, which a deny rule never
-# does. Every other line returns empty off a substring test, unparsed.
-proc ::logman::line_asks {line} {
-    if {[string first {"source":"user} $line] < 0
-            && [string first {"toolDenialKind":"user-rejected"} $line] < 0} {
-        return {}
-    }
-    set rec [parse_line $line]
-    if {$rec eq "" || ![dict exists $rec permissionDecision]} { return {} }
-    set pd [dict get $rec permissionDecision]
-    set by [expr {[string match user* [dict getdef $pd source ""]] ? "you" : "nobody"}]
-    if {$by eq "nobody" && [dict getdef $rec toolDenialKind ""] ne "user-rejected"} {
-        return {}
-    }
-    set ask [dict create \
-        answer [expr {[dict getdef $pd decision ""] eq "accept" ? "approved" : "refused"}] \
-        by $by scope [dict getdef $pd grantScope ""] \
-        reason [dict getdef $pd reasonCode ""] detail [dict getdef $pd circuitBreaker ""]]
-    set c [dict getdef $rec message content ""]
-    if {[is_string_content $c]} { return {} }
-    set out [list]
-    foreach blk $c {
-        if {[dict getdef $blk type ""] eq "tool_result"} {
-            lappend out [dict merge [dict create id [dict getdef $blk tool_use_id ""]] $ask]
-        }
     }
     return $out
 }
@@ -1236,38 +1089,40 @@ proc ::logman::transcript_step {rec last_ts idle_gap} {
     return [list $events $last_ts]
 }
 
-# Last non-empty assistant text body in a session jsonl. Empty string if
-# the file holds no parseable assistant record with renderable content. A
-# final turn consisting solely of tool_use blocks now returns the rendered
-# Tool(args) line(s), since extract_array_text emits those too.
-proc ::logman::last_assistant_text {path} {
+# Last non-empty assistant text body in a session the harness reads at path.
+# Empty string if the file holds no parseable assistant record with renderable
+# content. A final turn consisting solely of tool_use blocks returns the
+# rendered Tool(args) line(s), since extract_array_text emits those too.
+proc ::logman::last_assistant_text {harness path} {
     set last ""
-    if {[catch {open $path r} fh]} { return "" }
-    chan configure $fh -encoding utf-8 -profile replace
+    if {[catch {::harness::${harness}::open $path} opened]} { return "" }
+    lassign $opened fh st
+    set records ::harness::${harness}::records
     while {[chan gets $fh line] >= 0} {
         if {$line eq ""} continue
-        set rec [parse_line $line $path]
-        if {$rec eq ""} continue
-        if {[dict getdef $rec type ""] ne "assistant"} continue
-        set body [extract_text $rec]
-        if {$body ne ""} { set last $body }
+        foreach rec [$records $line st] {
+            if {[dict getdef $rec type ""] ne "assistant"} continue
+            set body [extract_text $rec]
+            if {$body ne ""} { set last $body }
+        }
     }
     close $fh
     return $last
 }
 
-# First "cwd" value recorded in a session jsonl. Empty string if the
-# file cannot be opened or holds no record with a cwd. A line-level
-# regex, not a full parse: cwd appears on most record types and the
-# first hit is enough.
-proc ::logman::first_cwd {path} {
-    if {[catch {open $path r} fh]} { return "" }
-    chan configure $fh -encoding utf-8 -profile replace
+# The first working directory recorded in a session the harness reads at
+# path, as its row_line reports it. Empty string if the file cannot be opened
+# or records none.
+proc ::logman::first_cwd {harness path} {
+    if {[catch {::harness::${harness}::open $path} opened]} { return "" }
+    lassign $opened fh st
+    set row_line ::harness::${harness}::row_line
     set cwd ""
     while {[chan gets $fh line] >= 0} {
         if {$line eq ""} continue
-        if {[regexp {"cwd":"([^"]+)"} $line -> m]} {
-            set cwd $m
+        set r [$row_line $line st]
+        if {[dict exists $r cwd]} {
+            set cwd [dict get $r cwd]
             break
         }
     }
@@ -1275,15 +1130,13 @@ proc ::logman::first_cwd {path} {
     return $cwd
 }
 
-# One {line role text match} turn dict for a raw line, or "" when the line is
-# blank, unparseable, or renders to an empty body. An empty body is a record
-# extract_text draws no text from (a file-history snapshot, an empty-content
-# record), which the reading-view export skips too, so it is not a context
-# "message". match is 0 for a neighbour; the hit's own record is built inline in
-# context_window with match 1.
-proc ::logman::turn_at {line lineno match {dialogue 0} {roles {}} {path ""}} {
-    set rec [parse_line $line $path]
-    if {$rec eq ""} { return "" }
+# One {line role text match} turn dict for a record, or "" when it renders to
+# an empty body. An empty body is a record extract_text draws no text from (a
+# file-history snapshot, an empty-content record), which the reading-view
+# export skips too, so it is not a context "message". match is 0 for a
+# neighbour; the hit's own record is built inline in context_window with
+# match 1.
+proc ::logman::turn_at {rec lineno match {dialogue 0} {roles {}}} {
     set body [expr {$dialogue ? [dialogue_body $rec $roles] : [extract_text $rec]}]
     if {$body eq ""} { return "" }
     return [dict create line $lineno role [record_role_label $rec] \
@@ -1291,25 +1144,27 @@ proc ::logman::turn_at {line lineno match {dialogue 0} {roles {}} {path ""}} {
 }
 
 # The reading-view turns immediately around a search hit, for grep-style context
-# (-A/-B/-C). Returns an ordered list of {line role text match} dicts, earliest
-# first: up to `before` renderable records above `hitline`, the hit's own record
-# (match 1, shown in full), then up to `after` renderable records below it.
-# Blank, unparseable and empty-body records are counted in the physical line
-# number but not toward the before/after tallies, so "3 before" is three visible
-# messages, not three raw lines. `hitline` is the physical line (blanks counted)
-# that scan_file numbered, so it addresses the same record. Built from the same
-# parse_line/record_role_label/extract_text primitives as the whole-session
-# export, so a windowed turn reads as it does in `questlog show`. Empty list if
-# the file cannot be opened. With dialogue true each turn's body comes from
+# (-A/-B/-C), in a session the harness reads at path. Returns an ordered list of
+# {line role text match} dicts, earliest first: up to `before` renderable
+# records above `hitline`, the hit's own record (match 1, shown in full), then
+# up to `after` renderable records below it. Blank, unparseable and empty-body
+# records are counted in the physical line number but not toward the
+# before/after tallies, so "3 before" is three visible messages, not three raw
+# lines. `hitline` is the physical line (blanks counted) that scan_file
+# numbered, so it addresses the same record. Built from the same
+# record_role_label/extract_text primitives as the whole-session export, so a
+# windowed turn reads as it does in `questlog show`. Empty list if the file
+# cannot be opened. With dialogue true each turn's body comes from
 # dialogue_body instead, so a non-dialogue neighbour (a tool result, a system
 # note) drops from the window and a kept turn carries only its prose - the
 # machinery is stripped inside the turn, not just whole tool turns removed.
 # roles rides on to dialogue_body: one side of the conversation alone, or both
 # for the empty list. The hit's own record is the window's centre and is emitted
 # whatever roles says, so a window never comes back headless.
-proc ::logman::context_window {path hitline before after {dialogue 0} {roles {}}} {
-    if {[catch {open $path r} fh]} { return [list] }
-    chan configure $fh -encoding utf-8 -profile replace
+proc ::logman::context_window {harness path hitline before after {dialogue 0} {roles {}}} {
+    if {[catch {::harness::${harness}::open $path} opened]} { return [list] }
+    lassign $opened fh st
+    set records ::harness::${harness}::records
     set lineno 0
     set pre [list]
     set anchor ""
@@ -1318,15 +1173,17 @@ proc ::logman::context_window {path hitline before after {dialogue 0} {roles {}}
         incr lineno
         if {$lineno < $hitline} {
             if {$before <= 0} continue
-            set turn [turn_at $line $lineno 0 $dialogue $roles $path]
-            if {$turn eq ""} continue
-            lappend pre $turn
-            if {[llength $pre] > $before} { set pre [lrange $pre 1 end] }
+            foreach rec [$records $line st] {
+                set turn [turn_at $rec $lineno 0 $dialogue $roles]
+                if {$turn eq ""} continue
+                lappend pre $turn
+                if {[llength $pre] > $before} { set pre [lrange $pre 1 end] }
+            }
         } elseif {$lineno == $hitline} {
             # The hit's own record is always emitted, in full, even if its body
             # is unusual - it is the centre of the window. (In practice it has a
             # body: it carried the matched block.)
-            set rec [parse_line $line $path]
+            set rec [lindex [$records $line st] 0]
             if {$rec ne ""} {
                 set body [expr {$dialogue ? [dialogue_body $rec] : [extract_text $rec]}]
                 set anchor [dict create line $lineno \
@@ -1334,9 +1191,11 @@ proc ::logman::context_window {path hitline before after {dialogue 0} {roles {}}
             }
             if {$after <= 0} break
         } else {
-            set turn [turn_at $line $lineno 0 $dialogue $roles $path]
-            if {$turn eq ""} continue
-            lappend post $turn
+            foreach rec [$records $line st] {
+                set turn [turn_at $rec $lineno 0 $dialogue $roles]
+                if {$turn eq ""} continue
+                lappend post $turn
+            }
             if {[llength $post] >= $after} break
         }
     }
@@ -1344,6 +1203,6 @@ proc ::logman::context_window {path hitline before after {dialogue 0} {roles {}}
     set out [list]
     lappend out {*}$pre
     if {$anchor ne ""} { lappend out $anchor }
-    lappend out {*}$post
+    lappend out {*}[lrange $post 0 [expr {$after - 1}]]
     return $out
 }

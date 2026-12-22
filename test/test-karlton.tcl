@@ -16,7 +16,7 @@ package require logman
 # lib/path.tcl puts its gate over `file`, as in the app, so the stamp is taken
 # through it here too.
 foreach f {path cost karlton} { source [file join $ROOT lib $f.tcl] }
-interp alias {} parse_file {} ::questlog::cost::parse_file
+interp alias {} parse_file {} ::questlog::cost::parse_file claude
 interp alias {} kget {} ::questlog::karlton::get
 interp alias {} kstamp {} ::questlog::karlton::stamp
 interp alias {} kput {} ::questlog::karlton::put

@@ -4,7 +4,7 @@ package require logger
 package require json
 package require json::write
 package require deadman
-package provide coachman 1.20
+package provide coachman 1.21
 
 # coachman - drives one harnessed `claude -p` CLI session.
 #
@@ -31,8 +31,9 @@ package provide coachman 1.20
 #
 # COST METER. The cap needs a meter. The default session_cost_usd
 # prices the running session (the parent plus its subagents) from the
-# stream transcripts under transcripts_root, using the tallyman module
-# and the anthropic-rates.tcl table beside this file. Both are
+# transcripts Claude Code keeps in its store, found and read through the
+# harness_claude module, using the tallyman module and the
+# anthropic-rates.tcl table beside this file. All three are
 # dependencies of the default only: a host that overrides
 # session_cost_usd needs neither, and a zero cap needs no meter. With a
 # cap armed and either missing, call and resume refuse to run: an
@@ -52,9 +53,10 @@ package provide coachman 1.20
 # owns the child's pipe, stall clock, and group kill. deadman's home,
 # man page, and test suite are in the teatotal module shelf; vendor a
 # copy beside this file. `package require coachman` fails without it.
-# The default cost meter additionally wants `tallyman` 2.0 or later
-# (authored beside this module) and anthropic-rates.tcl; an armed cap
-# on the default meter refuses to run without them, see COST METER.
+# The default cost meter additionally wants `tallyman` 3.0 or later and
+# `harness_claude` (authored beside this module) and anthropic-rates.tcl;
+# an armed cap on the default meter refuses to run without them, see
+# COST METER.
 #
 # SYNOPSIS. Subclass, point the injections at your own services, drive:
 #
@@ -145,9 +147,6 @@ package provide coachman 1.20
 #                      Default: the tallyman-backed transcript meter
 #                      (see COST METER), which refuses an armed cap when
 #                      tallyman or the rates table is absent.
-#   transcripts_root - where the claude CLI writes session transcripts
-#                      (default ~/.claude/projects); the default meter
-#                      globs it by session id.
 #   cost_rates       - the tallyman rates dict the default meter prices
 #                      with (default: anthropic-rates.tcl beside this
 #                      module; {} refuses an armed cap).
@@ -245,22 +244,16 @@ proc coachman::transcript_assistant_text {json_file} {
     return [join $chunks \n]
 }
 
-# _session_files - the transcript files of session $sid under $root:
-# the parent JSONL plus any subagent transcripts beside it. Empty list
-# before the transcript appears. Globbed by session id rather than by
-# reconstructing the project directory from a cwd (the caller's cwd is
-# not deterministic here; UUID collision risk is negligible). Feeds the
+# _session_files - the transcript files of session $sid: the parent
+# transcript plus its subagents', as harness_claude finds them by id (the
+# caller's cwd, from which the store folder would follow, is not
+# deterministic here). Empty list before the transcript appears. Feeds the
 # default cost meter; post-hoc act auditing is the linesman module's.
-proc coachman::_session_files {sid root} {
-    set parents [glob -nocomplain -directory $root -types f -- */${sid}.jsonl]
+proc coachman::_session_files {sid} {
+    set parents [::harness::claude::find $sid]
     if {[llength $parents] == 0} { return {} }
     set parent [lindex $parents 0]
-    set files [list $parent]
-    set subdir [file join [file dirname $parent] $sid subagents]
-    foreach sub [glob -nocomplain -directory $subdir -types f -- *.jsonl] {
-        lappend files $sub
-    }
-    return $files
+    return [list $parent {*}[::harness::claude::children $parent]]
 }
 
 oo::class create coachman::Harness {
@@ -369,13 +362,6 @@ oo::class create coachman::Harness {
         return claude
     }
 
-    # transcripts_root - where the claude CLI writes session transcripts;
-    # the default meter globs it by session id. A host overrides this
-    # when its CLI is configured elsewhere; tests point it at fixtures.
-    method transcripts_root {} {
-        return [file join $::env(HOME) .claude projects]
-    }
-
     # cost_rates - the tallyman rates dict the default meter prices
     # with. Default: anthropic-rates.tcl beside this module (generated
     # from the anthropic-rates.csv source of truth), sourced once per
@@ -404,10 +390,13 @@ oo::class create coachman::Harness {
         if {[llength $rates] == 0} {
             error "coachman: session_cost_usd unmetered - no rates table (see cost_rates)"
         }
-        if {[catch {package require tallyman 2}]} {
-            error "coachman: session_cost_usd unmetered - tallyman 2.0 or later is not on the module path"
+        if {[catch {package require tallyman 3}]} {
+            error "coachman: session_cost_usd unmetered - tallyman 3.0 or later is not on the module path"
         }
-        set files [coachman::_session_files $sid [my transcripts_root]]
+        if {[catch {package require harness_claude}]} {
+            error "coachman: session_cost_usd unmetered - harness_claude is not on the module path"
+        }
+        set files [coachman::_session_files $sid]
         if {[llength $files] == 0} { return 0.0 }
         # Gather every request across the parent and every subagent
         # file, then price once: each request is priced on its own row,
@@ -417,9 +406,9 @@ oo::class create coachman::Harness {
         # split across stream records is tallyman's.
         set requests [list]
         foreach f $files {
-            if {[catch {open $f r} fd]} continue
-            fconfigure $fd -encoding utf-8 -profile replace
-            try { set res [tallyman::parse_chan $fd] } finally { close $fd }
+            if {[catch {::harness::claude::open $f} opened]} continue
+            lassign $opened fd state
+            try { set res [tallyman::parse_chan claude $fd $state] } finally { close $fd }
             lappend requests {*}[dict get $res requests]
         }
         # Each request is priced in the era of its own date; today's
@@ -447,8 +436,11 @@ oo::class create coachman::Harness {
         if {[llength [my cost_rates]] == 0} {
             error "coachman: cost cap \$$WorkerCostCapUsd armed but unmetered - no rates table beside the module; supply cost_rates, override session_cost_usd, or set the cap to 0"
         }
-        if {[catch {package require tallyman 2}]} {
-            error "coachman: cost cap \$$WorkerCostCapUsd armed but unmetered - tallyman 2.0 or later is not on the module path; vendor it beside the module, override session_cost_usd, or set the cap to 0"
+        if {[catch {package require tallyman 3}]} {
+            error "coachman: cost cap \$$WorkerCostCapUsd armed but unmetered - tallyman 3.0 or later is not on the module path; vendor it beside the module, override session_cost_usd, or set the cap to 0"
+        }
+        if {[catch {package require harness_claude}]} {
+            error "coachman: cost cap \$$WorkerCostCapUsd armed but unmetered - harness_claude is not on the module path; vendor it beside the module, override session_cost_usd, or set the cap to 0"
         }
     }
 

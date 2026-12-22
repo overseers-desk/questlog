@@ -17,6 +17,7 @@ set ROOT [file dirname [file dirname [file normalize [info script]]]]
 ::tcl::tm::path add [file join $ROOT modules]
 ::tcl::tm::path add [file join $ROOT vendor]
 package require logman
+package require harness_claude
 
 set failures 0
 proc check {name got want} {
@@ -37,7 +38,7 @@ proc replay {chan} {
     set out [list]
     while {[gets $chan line] >= 0} {
         if {$line eq ""} continue
-        set rec [::logman::parse_line $line]
+        set rec [::harness::claude::_parse_line $line]
         if {$rec eq ""} continue
         set body [::logman::dialogue_body $rec]
         if {$body eq ""} continue

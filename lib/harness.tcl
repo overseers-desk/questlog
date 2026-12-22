@@ -37,6 +37,30 @@ namespace eval ::questlog::harness {
     #   encode_segment  one path segment as folder_for_dir writes it, for a
     #                   store whose folder names cannot be decoded, only
     #                   matched against an encoded walk of the filesystem
+    #   open            {chan state}: the session at path as one channel of
+    #                   lines, and the state the line entries carry through
+    #                   one read of it; a second pass opens it again
+    #   row_line        what the line adds to the session's row: a dict with
+    #                   any of origin (cli or sdk, from the opening line), cwd,
+    #                   ts (the first timestamp that counts), assistant 1,
+    #                   turn 1 (a prompt the user wrote) with prompt <text> on
+    #                   the session's first, name (one given to the session)
+    #                   and title (one the harness generated)
+    #   tail_line       what the line says of where the session ended up: any
+    #                   of name, title, prompt and reply, the last of each
+    #                   being the session's
+    #   cost_line       what the line adds to the cost and time facts: off 1
+    #                   for a line outside the timeline, else any of
+    #                   assistant, turn, lineage {id parent sidechain}, ts and
+    #                   class (machine, human or neutral), asks {reason ...},
+    #                   and for a model request request, model, own_model,
+    #                   tokens {in out cw cr cw_1h}, day, context, context_side
+    #   records         the line as a list of records in logman's model
+    #   line_asks       the permission asks the line records, one dict per
+    #                   call: {id answer by scope reason detail}
+    # row_line, tail_line, cost_line and records take {line statevar},
+    # statevar naming the caller's variable that holds open's state; the text
+    # they return is plain, not JSON-escaped.
     #   resume          {argv dir}: the command that resumes session id in a
     #                   terminal, fork 1 as a new session branched from it, and
     #                   the directory it must run in, "" when it runs anywhere;
@@ -71,7 +95,13 @@ namespace eval ::questlog::harness {
         folder_of      {{path} 1 {}}
         folder_for_dir {{dir}  0 {}}
         encode_segment {{name} 0 {}}
-        resume         {{id cwd fork}        0 {}}
+        open           {{path}           1 {}}
+        row_line       {{line statevar}  1 {}}
+        tail_line      {{line statevar}  1 {}}
+        cost_line      {{line statevar}  1 {}}
+        records        {{line statevar}  1 {}}
+        line_asks      {{line}           0 {}}
+        resume        {{id cwd fork}        0 {}}
         oneshot        {{id cwd prompt mode} 0 {}}
         ask            {{prompt}             0 {}}
         answer         {{output}             0 {}}

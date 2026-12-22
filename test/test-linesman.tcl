@@ -24,8 +24,10 @@ proc check {name got want} {
     }
 }
 
+# harness_claude finds the store under CLAUDE_CONFIG_DIR.
 set dir [file tempdir]
-set root [file join $dir transcripts]
+set ::env(CLAUDE_CONFIG_DIR) $dir
+set root [file join $dir projects]
 set proj [file join $root proj-x]
 file mkdir $proj
 
@@ -53,23 +55,23 @@ jfile [file join $proj sid-a subagents agent-1.jsonl] {
     {{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"facebook"}}]}}}
 }
 
-set by_name [linesman::tool_counts sid-a $root]
+set by_name [linesman::tool_counts sid-a]
 check "counts by name span parent and subagents" \
     [lsort -stride 2 $by_name] {Bash 1 Skill 3}
-set by_skill [linesman::tool_counts sid-a $root Skill skill]
+set by_skill [linesman::tool_counts sid-a Skill skill]
 check "a named tool counts by the chosen input field" \
     [lsort -stride 2 $by_skill] {facebook 1 linkedin 2}
 check "an uninvoked value reads as absent, not zero" \
     [dict exists $by_skill youtube] 0
 check "a named tool alone counts under its own name" \
-    [linesman::tool_counts sid-a $root Bash] {Bash 1}
+    [linesman::tool_counts sid-a Bash] {Bash 1}
 
-set code [catch {linesman::tool_counts sid-none $root} msg opts]
+set code [catch {linesman::tool_counts sid-none} msg opts]
 check "a missing transcript raises" $code 1
 check "the raise carries the NO_TRANSCRIPT errorcode" \
     [dict get $opts -errorcode] {LINESMAN NO_TRANSCRIPT}
 
-set rec [linesman::sweep sid-a $root]
+set rec [linesman::sweep sid-a]
 check "a half-written final line is a truncated_tail gap" \
     [lmap g [dict get $rec gaps] {dict get $g kind}] {truncated_tail}
 check "the gap names the file's physical line" \
@@ -90,7 +92,7 @@ jfile [file join $proj sid-b subagents agent-1.meta.json] {
     {{"agentType":"Explore","description":"look","toolUseId":"toolu_b1","spawnDepth":1}}
 }
 
-set rec [linesman::sweep sid-b $root]
+set rec [linesman::sweep sid-b]
 check "a record with every line parsed and every child present is complete" \
     [dict get $rec complete] 1
 
@@ -127,7 +129,7 @@ jfile [file join $proj sid-c.jsonl] {
     {{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_c1","name":"Agent","input":{"subagent_type":"deep-research","prompt":"dig"}}]}}}
 }
 
-set rec [linesman::sweep sid-c $root]
+set rec [linesman::sweep sid-c]
 check "a spawn without its child transcript is a missing_child gap" \
     [lmap g [dict get $rec gaps] {dict get $g kind}] {missing_child}
 check "the gap names the spawning tool_use id" \
@@ -146,10 +148,10 @@ jfile [file join $proj sid-d.jsonl] {
     {{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"linkedin"}}]}}}
 }
 
-set rec [linesman::sweep sid-d $root]
+set rec [linesman::sweep sid-d]
 check "compaction is not a gap" [dict get $rec complete] 1
 check "summary prose is never evidence" \
-    [linesman::tool_counts sid-d $root Skill skill] {linkedin 1}
+    [linesman::tool_counts sid-d Skill skill] {linkedin 1}
 
 # ── E: an interrupted act counts as issued and says so ─────────────────────
 jfile [file join $proj sid-e.jsonl] {
@@ -157,11 +159,11 @@ jfile [file join $proj sid-e.jsonl] {
     {{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_e1","content":"[Request interrupted by user]"}]}}}
 }
 
-set rec [linesman::sweep sid-e $root]
+set rec [linesman::sweep sid-e]
 check "the cut-short call lands in interrupts" \
     [lmap i [dict get $rec interrupts] {dict get $i tool_use_id}] {toolu_e1}
 check "an interrupted act still counts as issued" \
-    [linesman::tool_counts sid-e $root Write] {Write 1}
+    [linesman::tool_counts sid-e Write] {Write 1}
 set r [linesman::rule $rec -wrote "/seg/*"]
 check "found evidence rules yes regardless" [dict get $r verdict] yes
 check "the rendering says the call was cut short" \
@@ -175,7 +177,7 @@ jfile [file join $proj sid-f2.jsonl] {
     {{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"linkedin"}}]}}}
 }
 
-set rec [linesman::sweep sid-f $root]
+set rec [linesman::sweep sid-f]
 check "a -wrote absence beside Bash degrades to not_provable" \
     [dict get [linesman::rule $rec -wrote "/seg/*" -none] verdict] not_provable
 check "the ruling carries the Bash count" \
@@ -183,7 +185,7 @@ check "the ruling carries the Bash count" \
 check "-ignorebash scopes the ruling to tool events" \
     [dict get [linesman::rule $rec -wrote "/seg/*" -none -ignorebash] verdict] yes
 check "a Bash-free record certifies the -wrote absence" \
-    [dict get [linesman::rule [linesman::sweep sid-f2 $root] -wrote "/seg/*" -none] verdict] yes
+    [dict get [linesman::rule [linesman::sweep sid-f2] -wrote "/seg/*" -none] verdict] yes
 
 # ── G: fork children belong to the record ──────────────────────────────────
 jfile [file join $proj sid-g.jsonl] {
@@ -197,10 +199,10 @@ jfile [file join $proj sid-g subagents agent-afork-1.meta.json] {
     {{"agentType":"fork","isFork":true,"description":"forked look","name":"look","spawnDepth":1}}
 }
 
-set rec [linesman::sweep sid-g $root]
+set rec [linesman::sweep sid-g]
 check "a fork child with no toolUseId is not a gap" [dict get $rec complete] 1
 check "a fork child's acts are the session's acts" \
-    [linesman::tool_counts sid-g $root Skill skill] {linkedin 1}
+    [linesman::tool_counts sid-g Skill skill] {linkedin 1}
 
 file delete -force $dir
 

@@ -451,7 +451,7 @@ proc ::questlog::cli::main::limit_matches {matches limit_cap {sub_path ""} {befo
             "asked" [dict get $m asked] \
             "content" [dict get $m content]]
         if {$before > 0 || $after > 0} {
-            dict set entry window [::logman::context_window \
+            dict set entry window [::logman::context_window [dict get $m harness] \
                 [dict get $m path] [dict get $m lineoff] $before $after \
                 $dialogue $roles]
         }
@@ -543,7 +543,12 @@ proc ::questlog::cli::main::show {argv} {
     }
     if {[llength $rest] != 1} { ::questlog::cli::main::misuse show }
     set path [resolve_session [lindex $rest 0]]
-    set md [::questlog::markdown::export_session $path 1 $dialogue $roles]
+    set harness [::questlog::harness::of_file $path]
+    if {$harness eq ""} {
+        puts stderr "questlog: not a session file of any harness: $path"
+        exit 1
+    }
+    set md [::questlog::markdown::export_session $harness $path 1 $dialogue $roles]
     if {$md eq ""} {
         puts stderr "questlog: could not read session: $path"
         exit 1
@@ -835,12 +840,13 @@ proc ::questlog::cli::main::run {q} {
     # computing it inline.
     set cost_jobs [dict create]
     dict for {pp gd} $session_groups {
-        set subs [$scan subagents_for [dict get $gd harness] $pp]
+        set h [dict get $gd harness]
+        set subs [$scan subagents_for $h $pp]
         foreach cp [linsert [lmap sub $subs {dict get $sub path}] 0 $pp] {
             if {$accrued} {
-                dict set cost_jobs $cp [list ::questlog::cost::accrue_window $cp $acc_lo $acc_hi]
+                dict set cost_jobs $cp [list ::questlog::cost::accrue_window $h $cp $acc_lo $acc_hi]
             } else {
-                dict set cost_jobs $cp [list ::questlog::cli::cost::compute_sync $cp]
+                dict set cost_jobs $cp [list ::questlog::cli::cost::compute_sync $h $cp]
             }
         }
     }

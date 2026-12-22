@@ -1,7 +1,8 @@
 package require Tcl 9
 package require json
-package require logman
-package provide linesman 1.1
+package require logman 2
+package require harness_claude
+package provide linesman 1.2
 
 # linesman - rules on assertions of fact about one finished Claude Code
 # session, read from its .jsonl transcript after the whistle.
@@ -12,14 +13,12 @@ package provide linesman 1.1
 # located (file and physical line per hit) and the record's completeness,
 # so the caller can show why, not merely whether.
 #
-# THE RECORD. A session's record is its parent transcript
-# <root>/<folder>/<sid>.jsonl plus every subagent transcript
-# <root>/<folder>/<sid>/subagents/agent-*.jsonl, root normally
-# ~/.claude/projects. Subagents live flat in that one directory whatever
-# their spawn depth. Each has a sidecar agent-*.meta.json whose toolUseId
-# names the Agent tool_use that spawned it; a fork child carries no
-# toolUseId (agentType "fork") and is a legitimate part of the record, its
-# acts swept like any other. An act is a tool_use block in an assistant
+# THE RECORD. A session's record is its parent transcript plus every
+# subagent transcript it ran, found in Claude Code's store by the
+# harness_claude module (find, children). Each subagent's sidecar names the
+# Agent tool_use that spawned it (harness_claude's child_info, tool_use_id);
+# a fork child names none and is a legitimate part of the record, its acts
+# swept like any other. An act is a tool_use block in an assistant
 # record. Records flagged isCompactSummary or isVisibleInTranscriptOnly
 # are display prose, not acts, and are never evidence: compaction is
 # in-place, the summary is lossy, and the pre-compaction blocks it
@@ -61,57 +60,50 @@ package provide linesman 1.1
 # combines the rulings, owning the linkage fact itself.
 #
 # SYNOPSIS
-#   set rec [linesman::sweep $sid ~/.claude/projects]
+#   set rec [linesman::sweep $sid]
 #   linesman::rule $rec -tool Skill -field skill -equals linkedin
 #     ;# {verdict yes count 2 evidence {{file ... line 41 rendered ...}} ...}
 #   linesman::rule $rec -spawned general-purpose -none
 #   linesman::rule $rec -wrote "/segment/*" -none -ignorebash
-#   linesman::tool_counts $sid $root Skill skill   ;# {linkedin 2 facebook 1}
+#   linesman::tool_counts $sid Skill skill   ;# {linkedin 2 facebook 1}
 #
 # LINEAGE. tool_counts is coachman 1.11's tool_use_counts, migrated:
 # coachman drives sessions, tallyman meters them, deadman supervises them
 # live; ruling on the finished record is linesman's seat.
 #
-# DEPENDENCY. Tcl 9 and Tcllib json only. Self-contained by design:
-# questlog's lib/ is source-loaded application code, not a package, so
-# the format knowledge a ruling rests on lives here.
+# DEPENDENCY. Tcl 9, Tcllib json, logman (is_hidden_record) and
+# harness_claude (where the store keeps a session's transcripts).
 
 namespace eval linesman {}
 
 # ── the sweep ──────────────────────────────────────────────────────────────
 
-# sweep sid root - read session $sid's whole record under $root into one
-# dict: acts, children, gaps, api_errors, interrupts, bash_ran, complete.
+# sweep sid - read session $sid's whole record into one dict: acts,
+# children (each {file info}, info being harness_claude's child_info),
+# gaps, api_errors, interrupts, bash_ran, complete, and root, the store
+# it was found in.
 # Every non-empty line is parsed; there is no prefilter, because "all
 # lines parsed" is the completeness verdict and a prefilter cannot certify
 # a negative. Line numbers are 1-based physical lines, blanks counted.
-proc linesman::sweep {sid root} {
-    set parents [glob -nocomplain -directory $root -types f -- */${sid}.jsonl]
+proc linesman::sweep {sid} {
+    set root [::harness::claude::root]
+    set parents [::harness::claude::find $sid]
     if {[llength $parents] == 0} {
         return -code error -errorcode {LINESMAN NO_TRANSCRIPT} \
             "no transcript for session $sid under $root"
     }
     set parent [lindex $parents 0]
-    set subdir [file join [file dirname $parent] $sid subagents]
 
-    # Children and their meta sidecars. spawn_ids collects the toolUseIds
-    # whose child transcripts exist; fork metas have none and add nothing.
+    # spawn_ids collects the tool_use ids whose child transcripts exist; a
+    # fork names none and adds nothing.
     set children {}
     set spawn_ids {}
-    foreach cf [lsort [glob -nocomplain -directory $subdir -types f -- agent-*.jsonl]] {
-        set metafile "[file rootname $cf].meta.json"
-        set meta {}
-        if {[file exists $metafile]} {
-            set fd [open $metafile r]
-            fconfigure $fd -encoding utf-8 -profile replace
-            set raw [read $fd]
-            close $fd
-            if {[catch {::json::json2dict $raw} meta]} { set meta {} }
+    foreach cf [lsort [::harness::claude::children $parent]] {
+        set info [::harness::claude::child_info $cf]
+        if {[dict get $info tool_use_id] ne ""} {
+            lappend spawn_ids [dict get $info tool_use_id]
         }
-        if {[dict exists $meta toolUseId]} {
-            lappend spawn_ids [dict get $meta toolUseId]
-        }
-        lappend children [dict create file $cf meta $meta]
+        lappend children [dict create file $cf info $info]
     }
 
     set acts {}
@@ -351,18 +343,17 @@ proc linesman::rule {record args} {
 
 # ── the migrated audit ─────────────────────────────────────────────────────
 
-# tool_counts sid root ?toolname? ?inputfield? - counts of tool_use acts
+# tool_counts sid ?toolname? ?inputfield? - counts of tool_use acts
 # across session $sid's record. Bare, a dict of tool name to count. With
 # $toolname alone, that tool's count under its own name. With $toolname
 # and $inputfield, a dict of that input field's values to counts across
 # the tool's calls, the shape a did-it-invoke-the-skill audit reads
 # (tool Skill, field skill). Raises with -errorcode
-# {LINESMAN NO_TRANSCRIPT} when no transcript for $sid exists under
-# $root. Counts are returned even when the record has gaps; a caller
+# {LINESMAN NO_TRANSCRIPT} when no transcript for $sid exists. Counts are returned even when the record has gaps; a caller
 # that needs the completeness verdict sweeps and rules instead.
-proc linesman::tool_counts {sid root {toolname ""} {inputfield ""}} {
+proc linesman::tool_counts {sid {toolname ""} {inputfield ""}} {
     set counts [dict create]
-    foreach a [dict get [linesman::sweep $sid $root] acts] {
+    foreach a [dict get [linesman::sweep $sid] acts] {
         set name [dict get $a tool]
         if {$toolname eq ""} {
             dict incr counts $name

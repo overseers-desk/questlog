@@ -18,9 +18,13 @@ set failures 0
 # tallyman reads a channel, so a literal list of lines reaches it through one:
 # the result of `cmd channel args...` over those lines.
 package require tcl::chan::string
+# The lines as one channel, read with the state a fresh harness_claude open
+# gives.
 proc over_lines {lines cmd args} {
+    lassign [::harness::claude::open [info script]] f state
+    close $f
     set ch [tcl::chan::string [join $lines \n]]
-    try { return [{*}$cmd $ch {*}$args] } finally { close $ch }
+    try { return [{*}$cmd claude $ch $state {*}$args] } finally { close $ch }
 }
 proc check {name got want} {
     if {$got eq $want} {
@@ -254,7 +258,7 @@ puts $fd {{"type":"assistant","timestamp":"2026-06-01T10:00:05.000Z","message":{
 puts $fd {{"type":"assistant","isSidechain":true,"timestamp":"2026-06-01T10:00:10.000Z","message":{"model":"claude-haiku-4-5","usage":{"input_tokens":2,"output_tokens":5,"cache_read_input_tokens":190000}}}}
 puts $fd {{"type":"assistant","timestamp":"2026-06-01T10:00:20.000Z","message":{"model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]}}}
 close $fd
-set cost_dict [::questlog::cli::cost::compute_sync $fix]
+set cost_dict [::questlog::cli::cost::compute_sync claude $fix]
 check "context_pct reads the final main-chain request against its window" \
     [dict get $cost_dict context_pct] 50
 file delete $fix
@@ -265,7 +269,7 @@ file delete $fix
 set fd [file tempfile fix]
 puts $fd {{"type":"assistant","isSidechain":true,"timestamp":"2026-06-01T10:00:05.000Z","message":{"model":"claude-sonnet-4-5[1m]","usage":{"input_tokens":10,"output_tokens":50,"cache_read_input_tokens":299990}}}}
 close $fd
-set cost_dict [::questlog::cli::cost::compute_sync $fix]
+set cost_dict [::questlog::cli::cost::compute_sync claude $fix]
 check "context_pct falls back to sidechain in an all-sidechain transcript" \
     [dict get $cost_dict context_pct] 30
 file delete $fix
@@ -274,7 +278,7 @@ file delete $fix
 set fd [file tempfile fix]
 puts $fd {{"type":"user","timestamp":"2026-06-01T10:00:00.000Z","message":{"role":"user","content":"nothing answered yet"}}}
 close $fd
-set cost_dict [::questlog::cli::cost::compute_sync $fix]
+set cost_dict [::questlog::cli::cost::compute_sync claude $fix]
 check "context_pct blank when the transcript carries no usage" \
     [dict get $cost_dict context_pct] ""
 file delete $fix
@@ -300,13 +304,13 @@ puts $fd {{"type":"assistant","isSidechain":true,"timestamp":"2026-04-25T10:30:0
 puts $fd {{"type":"user","timestamp":"2026-04-25T10:43:08.000Z","message":{"role":"user","content":"third prompt"}}}
 close $fd
 
-set r [::questlog::cost::parse_file $fix]
+set r [::questlog::cost::parse_file claude $fix]
 check "turns counts typed prompts, not tool results" [dict get $r turns] 3
 check "last_model is the last non-sidechain assistant model" \
     [dict get $r last_model] claude-opus-4-8
 check "first_ts is the earliest record"  [dict get $r first_ts] 2026-04-25T10:00:00.000Z
 check "last_ts is the latest record"      [dict get $r last_ts]  2026-04-25T10:43:08.000Z
-set cost_dict [::questlog::cli::cost::compute_sync $fix]
+set cost_dict [::questlog::cli::cost::compute_sync claude $fix]
 check "machine duration from the fixture (waits before prompts excluded)" \
     [::questlog::cost::fmt_dur [dict get $cost_dict duration_secs]] "20:00"
 check "human time from the fixture (two waits under the threshold, whole)" \
@@ -342,14 +346,14 @@ puts $fd {{"type":"user","timestamp":"2026-04-26T21:00:00.000Z","message":{"role
 puts $fd {{"type":"user","timestamp":"2026-04-26T21:01:40.000Z","message":{"role":"user","content":"now commit"}}}
 close $fd
 
-set r [::questlog::cost::parse_file $fix]
+set r [::questlog::cost::parse_file claude $fix]
 check "turns counts written prompts, not harness-tagged user records" \
     [dict get $r turns] 2
 check "first_ts ignores the snapshot's nested timestamp" \
     [dict get $r first_ts] 2026-04-25T10:00:00.000Z
 check "a trailing <synthetic> record does not blank the model" \
     [dict get $r last_model] claude-opus-4-8
-set cost_dict [::questlog::cli::cost::compute_sync $fix]
+set cost_dict [::questlog::cli::cost::compute_sync claude $fix]
 check "machine time: tool runs and queue management only" \
     [::questlog::cost::fmt_dur [dict get $cost_dict duration_secs]] "02:10"
 check "human time: capped dialog answer + enqueue + final prompt" \
@@ -367,7 +371,7 @@ puts $fd {{"type":"frame-link","sessionId":"s","frameUrl":"https://claude.ai/cod
 puts $fd {{"parentUuid":"a","isSidechain":false,"attachment":{"type":"hook_success","hookName":"SessionStart:resume","hookEvent":"SessionStart","content":""},"type":"attachment","timestamp":"2026-05-02T09:00:00.000Z"}}
 puts $fd {{"type":"user","timestamp":"2026-05-02T09:00:20.000Z","message":{"role":"user","content":"carry on"}}}
 close $fd
-set cost_dict [::questlog::cli::cost::compute_sync $fix]
+set cost_dict [::questlog::cli::cost::compute_sync claude $fix]
 check "a late frame-link and a resume hook leave the night away out of both times" \
     [list [dict get $cost_dict duration_secs] [dict get $cost_dict human_secs]] {30 20}
 file delete $fix
@@ -385,7 +389,7 @@ puts $fd {{"parentUuid":"a1","isSidechain":false,"promptSource":"typed","type":"
 puts $fd {{"parentUuid":"p3","isSidechain":false,"type":"assistant","message":{"model":"claude-opus-4-8","usage":{"input_tokens":10,"output_tokens":5}},"uuid":"a3","timestamp":"2026-06-02T10:01:05.000Z"}}
 close $fd
 check "turns leave out the turn a rewind abandoned" \
-    [dict get [::questlog::cost::parse_file $fix] turns] 2
+    [dict get [::questlog::cost::parse_file claude $fix] turns] 2
 set rewound_fix $fix
 
 # ---- compute_cost: the request log is no part of the timeline -------------
@@ -403,7 +407,7 @@ proc rl_session {with_log} {
     puts $fd {{"type":"user","timestamp":"2026-06-05T10:20:00.000Z","message":{"role":"user","content":"second"}}}
     puts $fd {{"type":"assistant","timestamp":"2026-06-05T10:20:40.000Z","message":{"model":"claude-opus-4-8","usage":{"input_tokens":10,"output_tokens":5}}}}
     close $fd
-    set c [::questlog::cli::cost::compute_sync $f]
+    set c [::questlog::cli::cost::compute_sync claude $f]
     file delete $f
     return [list [dict get $c duration_secs] [dict get $c human_secs] [dict get $c turns]]
 }
@@ -448,7 +452,7 @@ set fixA [write_lines {
 }]
 
 lassign [win 2026-06-02 2026-06-02] lo hi
-set a [::questlog::cost::accrue_window $fixA $lo $hi]
+set a [::questlog::cost::accrue_window claude $fixA $lo $hi]
 check "accrue: only the in-window request is priced (out 1M @ 25)" [near [dict get $a cost_usd] 25.0] 1
 check "accrue: in-window output tokens" [dict get $a output_tokens] 1000000
 check "accrue: out-of-window day's tokens excluded" [dict get $a input_tokens] 0
@@ -456,13 +460,13 @@ check "accrue: turns count in-window typed prompts only (not tool_result)" [dict
 
 # Open upper edge: from 06-02 onward includes 06-02 ($25) and 06-03 ($10).
 lassign [win 2026-06-02 all] lo hi
-set a [::questlog::cost::accrue_window $fixA $lo $hi]
+set a [::questlog::cost::accrue_window claude $fixA $lo $hi]
 check "accrue: open hi includes every later day (25 + 10)" [near [dict get $a cost_usd] 35.0] 1
 check "accrue: open hi turns" [dict get $a turns] 2
 
 # A window before any activity: no in-window spend, the caller's drop signal.
 lassign [win 2026-05-01 2026-05-01] lo hi
-set a [::questlog::cost::accrue_window $fixA $lo $hi]
+set a [::questlog::cost::accrue_window claude $fixA $lo $hi]
 check "accrue: empty window has no model breakdown" [dict size [dict get $a model_breakdown]] 0
 check "accrue: empty window turns 0" [dict get $a turns] 0
 file delete $fixA
@@ -471,7 +475,7 @@ file delete $fixA
 # replacement; only the replacement is a turn.
 lassign [win 2026-06-02 2026-06-02] lo hi
 check "accrue: a window leaves out the turn a rewind abandoned" \
-    [dict get [::questlog::cost::accrue_window $rewound_fix $lo $hi] turns] 1
+    [dict get [::questlog::cost::accrue_window claude $rewound_fix $lo $hi] turns] 1
 file delete $rewound_fix
 
 # Straddle + missing-timestamp. r4's two records sit either side of the upper
@@ -484,12 +488,12 @@ set fixB [write_lines {
     {{"type":"assistant","requestId":"r5","message":{"model":"claude-opus-4-8","usage":{"input_tokens":9000000,"output_tokens":0}}}}
 }]
 lassign [win 2026-06-02 2026-06-02] lo hi
-set a [::questlog::cost::accrue_window $fixB $lo $hi]
+set a [::questlog::cost::accrue_window claude $fixB $lo $hi]
 check "accrue: straddling request counted in full at its anchor (500k @ 5)" [near [dict get $a cost_usd] 2.5] 1
 check "accrue: timestamp-less request excluded" [dict get $a input_tokens] 500000
 # The same request seen from the later day: its anchor is out, so it is excluded.
 lassign [win 2026-06-03 2026-06-03] lo hi
-set a [::questlog::cost::accrue_window $fixB $lo $hi]
+set a [::questlog::cost::accrue_window claude $fixB $lo $hi]
 check "accrue: request not double-counted in the later window" [dict size [dict get $a model_breakdown]] 0
 file delete $fixB
 
@@ -508,10 +512,10 @@ set fixC [write_lines {
     {{"type":"assistant","requestId":"r7","timestamp":"2026-10-08T10:01:05.000Z","message":{"model":"claude-haiku-5-5","usage":{"input_tokens":1000,"output_tokens":100}}}}
 }]
 check "a Haiku 5.5 session pays each request's own card" \
-    [format %.5f [dict get [::questlog::cli::cost::compute_sync $fixC] cost_usd]] 0.03515
+    [format %.5f [dict get [::questlog::cli::cost::compute_sync claude $fixC] cost_usd]] 0.03515
 lassign [win 2026-10-08 2026-10-08] lo hi
 check "a windowed Haiku 5.5 spend pays each request's own card too" \
-    [format %.5f [dict get [::questlog::cost::accrue_window $fixC $lo $hi] cost_usd]] 0.03515
+    [format %.5f [dict get [::questlog::cost::accrue_window claude $fixC $lo $hi] cost_usd]] 0.03515
 file delete $fixC
 
 # The dict retyped from the CSV says what the CSV says, model by model: a
@@ -551,7 +555,7 @@ set fixD [write_lines {
     {{"type":"assistant","requestId":"r8","timestamp":"2026-10-01T10:00:00.000Z","message":{"model":"claude-opus-5-5","usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":600,"ephemeral_1h_input_tokens":400}}}}}
 }]
 check "an hour-kept cache write pays the shipped hour rate" \
-    [format %.4f [dict get [::questlog::cli::cost::compute_sync $fixD] cost_usd]] 0.0062
+    [format %.4f [dict get [::questlog::cli::cost::compute_sync claude $fixD] cost_usd]] 0.0062
 file delete $fixD
 
 if {$failures == 0} {

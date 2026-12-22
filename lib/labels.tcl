@@ -67,17 +67,17 @@ proc ::questlog::labels::stale {rec path} {
         || [dict getdef $rec src_size ""] != [file size $path]}]
 }
 
-# The fields read off the transcript without the classifier: title (last agentName),
-# ctx_pct of the last request, and the size and mtime the label is valid for.
-proc ::questlog::labels::computed {path} {
+# The fields read off the transcript without the classifier: title (the last
+# name given the session), ctx_pct of the last request, and the size and mtime
+# the label is valid for.
+proc ::questlog::labels::computed {harness path} {
     set mtime [file mtime $path]
     set size [file size $path]
-    set fh [open $path r]
-    chan configure $fh -encoding utf-8 -profile replace
+    lassign [::harness::${harness}::open $path] fh st
+    try { set u [tallyman::parse_chan $harness $fh $st] } finally { close $fh }
+    lassign [::harness::${harness}::open $path] fh st
     try {
-        set u [tallyman::parse_chan $fh]
-        seek $fh 0
-        set title [lindex [::questlog::match::last_seen $fh] 0]
+        set title [lindex [::questlog::match::last_seen $harness $fh st] 0]
     } finally { close $fh }
     set ctx_pct ""
     if {[dict get $u ctx_tokens] ne ""} {
@@ -90,16 +90,17 @@ proc ::questlog::labels::computed {path} {
 
 # {first recent last_reply}: the first typed prompt (300 chars), the last six
 # typed prompts, and the last assistant text.
-proc ::questlog::labels::extract {path} {
+proc ::questlog::labels::extract {harness path} {
     set prompts {}
-    set fh [open $path r]
-    chan configure $fh -encoding utf-8 -profile replace
+    lassign [::harness::${harness}::open $path] fh st
+    set row_line ::harness::${harness}::row_line
+    set records ::harness::${harness}::records
     while {[chan gets $fh line] >= 0} {
-        if {![::logman::is_user_turn $line]} continue
-        set rec [::logman::parse_line $line]
-        if {$rec eq ""} continue
-        set text [string trim [::logman::extract_text $rec]]
-        if {$text ne ""} { lappend prompts $text }
+        if {$line eq "" || ![dict exists [$row_line $line st] turn]} continue
+        foreach rec [$records $line st] {
+            set text [string trim [::logman::extract_text $rec]]
+            if {$text ne ""} { lappend prompts $text }
+        }
     }
     close $fh
     set recent {}
@@ -109,7 +110,7 @@ proc ::questlog::labels::extract {path} {
     return [dict create \
         first [string range [lindex $prompts 0] 0 299] \
         recent $recent \
-        last_reply [string range [::logman::last_assistant_text $path] end-5999 end]]
+        last_reply [string range [::logman::last_assistant_text $harness $path] end-5999 end]]
 }
 
 proc ::questlog::labels::prompt {tail} {
@@ -165,7 +166,7 @@ proc ::questlog::labels::_pump {} {
 # The command ask returns is resolved on PATH at exec time, which is where the
 # suite puts a fake one.
 proc ::questlog::labels::_start {harness path uuid done_cb} {
-    set argv [::harness::${harness}::ask [prompt [extract $path]]]
+    set argv [::harness::${harness}::ask [prompt [extract $harness $path]]]
     set fh [open |[list {*}$argv << ""] r]
     chan configure $fh -blocking 0 -encoding utf-8
     set buf [namespace current]::_buf($fh)
@@ -193,7 +194,7 @@ proc ::questlog::labels::_finish {harness path uuid done_cb out err} {
     incr running -1
     if {$err eq "" && [catch {_fields $harness $out} fields]} { set err $fields }
     set rec {}
-    catch {set rec [computed $path]}
+    catch {set rec [computed $harness $path]}
     if {$err eq ""} {
         set rec [dict merge $rec $fields [dict create status ok]]
     } else {

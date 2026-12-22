@@ -67,15 +67,15 @@ proc ::questlog::cost::load_rates {root} {
     return $n
 }
 
-# Open a transcript and hand the channel to tallyman. `ok 0` on an unreadable
-# file (tallyman never opens one, so the empty-file result is the host's to
-# build); otherwise tallyman's whole-transcript result dict.
-proc ::questlog::cost::parse_file {path} {
-    if {[catch {open $path r} fh]} {
+# Open a transcript through its harness and hand the channel to tallyman. `ok
+# 0` on an unreadable file (tallyman never opens one, so the empty-file result
+# is the host's to build); otherwise tallyman's whole-transcript result dict.
+proc ::questlog::cost::parse_file {harness path} {
+    if {[catch {::harness::${harness}::open $path} opened]} {
         return [dict create per_model {} requests {} first_ts "" last_ts "" turns 0 stamps {} last_model "" ok 0]
     }
-    chan configure $fh -encoding utf-8 -profile replace
-    try { return [tallyman::parse_chan $fh] } finally { close $fh }
+    lassign $opened fh state
+    try { return [tallyman::parse_chan $harness $fh $state] } finally { close $fh }
 }
 
 # The human-gap rule from config, {threshold credit} in the seconds tallyman's
@@ -101,12 +101,14 @@ proc ::questlog::cost::build_cost_dict {res} {
 
 # Windowed spend for `--accrued-cost`: open the transcript, supply the
 # rule and rate table, and let tallyman anchor each request in [lo, hi].
-proc ::questlog::cost::accrue_window {path lo hi} {
+proc ::questlog::cost::accrue_window {harness path lo hi} {
     variable Rates
-    if {[catch {open $path r} fh]} {
+    if {[catch {::harness::${harness}::open $path} opened]} {
         return [build_cost_dict [dict create per_model {} requests {} first_ts "" \
             last_ts "" turns 0 stamps {} last_model "" ok 0]]
     }
-    chan configure $fh -encoding utf-8 -profile replace
-    try { return [tallyman::accrue_chan $fh $lo $hi $Rates {*}[human_gap]] } finally { close $fh }
+    lassign $opened fh state
+    try {
+        return [tallyman::accrue_chan $harness $fh $state $lo $hi $Rates {*}[human_gap]]
+    } finally { close $fh }
 }

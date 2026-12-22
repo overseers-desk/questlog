@@ -1022,7 +1022,7 @@ proc ::questlog::ui::app::on_open {harness path lineno} {
     if {[$SessionList session_node $path] ne ""} {
         set name [$SessionList sget $path slug]
     } else {
-        set name [::questlog::rename::current_ai_title $path]
+        set name [::questlog::rename::current_ai_title $harness $path]
     }
     $Viewer show $harness $path $lineno $CurrentQuery $name
     if {$lineno > 0} {
@@ -1456,22 +1456,28 @@ proc ::questlog::ui::app::set_human_gap {} {
 proc ::questlog::ui::app::start_cost_one {path} {
     variable CostEpoch
     variable CostOutstanding
+    variable SessionList
     set facts [::questlog::karlton::get $path]
     if {$facts ne ""} {
         on_cost_result $path [::questlog::cost::build_cost_dict $facts]
-    } elseif {![::questlog::jobpool::available]} {
+        return
+    }
+    # A session gone from the list while it waited is owed no price.
+    if {![$SessionList has_session $path]} return
+    set harness [$SessionList sget $path harness]
+    if {![::questlog::jobpool::available]} {
         # No worker pool (Thread package unavailable): parse on the main
         # thread, the same synchronous path the CLI uses (cli/cost.tcl), so
         # per-session cost still shows. The parse does not yield, so the UI
         # stalls for its duration; the stutter the banner warns about.
         on_cost_worker_result $path $CostEpoch [::questlog::karlton::stamp $path] \
-            [::questlog::cost::parse_file $path]
+            [::questlog::cost::parse_file $harness $path]
     } elseif {[dict exists $CostOutstanding $path]} {
         dict set CostOutstanding $path 1
     } else {
         dict set CostOutstanding $path 0
         update_spinner
-        ::questlog::jobpool::post [list job_cost $path [thread::id] $CostEpoch \
+        ::questlog::jobpool::post [list job_cost $harness $path [thread::id] $CostEpoch \
             [list ::questlog::ui::app::on_cost_worker_result]]
     }
 }

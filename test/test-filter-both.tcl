@@ -268,7 +268,7 @@ check "Running alone again: the strip counts running sessions" \
 #        not already loaded. Run the pass over the loaded rows so they carry
 #        what the app's rows carry.
 foreach path [$SL all_session_paths] {
-    set cd [::questlog::cost::build_cost_dict [::questlog::cost::parse_file $path]]
+    set cd [::questlog::cost::build_cost_dict [::questlog::cost::parse_file claude $path]]
     $SL refresh_cost $path $cd
 }
 update

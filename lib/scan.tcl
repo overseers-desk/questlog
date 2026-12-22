@@ -359,23 +359,23 @@ oo::class create ::questlog::Scan {
         set Peek $peek
     }
 
-    # Session origin from the opening record, classified by the shared
-    # opener_kind rule. One line is enough. Memoised by mtime so a rewritten
-    # file reclassifies. scan_one fills this cache for free as it reads each
-    # head, so a warm corpus answers without a second read; an unscanned path
-    # (a wider search window than the browse scan covered) is classified here
-    # on demand. Returns cli|sdk.
-    method session_kind {path} {
+    # Session origin, as the harness's row_line reads it off the opening
+    # line. One line is enough. Memoised by mtime so a rewritten file
+    # reclassifies. scan_one fills this cache for free as it reads each head, so
+    # a warm corpus answers without a second read; an unscanned path (a wider
+    # search window than the browse scan covered) is classified here on demand.
+    # Returns cli|sdk.
+    method session_kind {harness path} {
         if {[catch {file mtime $path} m]} { return cli }
         if {[dict exists $Kind $path] && [lindex [dict get $Kind $path] 0] == $m} {
             return [lindex [dict get $Kind $path] 1]
         }
         set kind cli
-        if {![catch {open $path r} fh]} {
-            chan configure $fh -encoding utf-8 -profile replace
+        if {![catch {::harness::${harness}::open $path} opened]} {
+            lassign $opened fh st
             while {[chan gets $fh line] >= 0} {
                 if {$line eq ""} continue
-                set kind [::questlog::match::opener_kind $line]
+                set kind [dict getdef [::harness::${harness}::row_line $line st] origin cli]
                 break
             }
             close $fh
@@ -646,7 +646,7 @@ oo::class create ::questlog::Scan {
         if {$cli_only} {
             set keep [list]
             foreach p $out {
-                if {[my session_kind [lindex $p 0]] eq "cli"} { lappend keep $p }
+                if {[my session_kind [lindex $p 2] [lindex $p 0]] eq "cli"} { lappend keep $p }
             }
             set out $keep
         }
@@ -805,7 +805,7 @@ oo::class create ::questlog::Scan {
         set dir [file join [::harness::${harness}::root] $folder]
         if {![file isdirectory $dir]} { return "" }
         foreach f [glob -nocomplain -directory $dir -- *.jsonl] {
-            set cwd [::logman::first_cwd $f]
+            set cwd [::logman::first_cwd $harness $f]
             if {$cwd ne "" && [::harness::${harness}::folder_for_dir $cwd] eq $folder} {
                 return $cwd
             }

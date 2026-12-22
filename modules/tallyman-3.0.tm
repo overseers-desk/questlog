@@ -1,37 +1,31 @@
 package require Tcl 9
-package require json
-package require logman
-package provide tallyman 2.0
+package require logman 2
+package provide tallyman 3.0
 
-# tallyman - prices a Claude Code session's token usage.
+# tallyman - prices a session's token usage.
 #
-# A session transcript is a stream of JSONL records; the assistant records
-# carry a `usage` block (input, output, cache-write, cache-read token counts)
-# and the model that produced them. tallyman reads those counts, dedupes the
-# several stream records that report one request, prices each request against
-# a time-versioned rate table, and sums per model. It also splits the
-# wall clock into machine and human time, reads the context occupancy off the
-# final request, counts the calls Claude Code asked the user about by why it
-# asked, and renders the short labels a caller shows for a model id or a
-# duration.
+# A session transcript is a stream of lines, and what each line adds to the
+# cost facts is its harness's to say: tallyman asks the harness's cost_line of
+# every line (a harness is the agent CLI that wrote the session, a namespace
+# ::harness::<name>; see a harness module's header for the entry). From those
+# answers it folds the requests, deduping the several records that report one
+# request by taking the max usage across them, prices each request against a
+# time-versioned rate table, and sums per model. It also splits the wall clock
+# into machine and human time, counts the turns the conversation kept, reads
+# the context occupancy off the final request, counts the calls the harness
+# asked the user about by why it asked, and renders the short labels a caller
+# shows for a model id or a duration.
 #
-# tallyman never opens a file and never parses a rate file. The caller opens the
-# transcript, configures the channel, hands it in and closes it afterwards;
-# tallyman reads it a line at a time, so no transcript is held whole. The caller
-# also builds the rate table into a dict and hands that in. The rate table's
-# format, where it lives, and how it is loaded are the caller's business.
+# tallyman never opens a file and never parses a rate file. The caller opens
+# the transcript through the harness's open, which returns the channel and the
+# state its line entries carry, hands both in and closes the channel
+# afterwards; tallyman reads it a line at a time, so no transcript is held
+# whole. The caller also builds the rate table into a dict and hands that in.
+# The rate table's format, where it lives, and how it is loaded are the
+# caller's business.
 #
-# The channel carries the raw lines of a Claude Code session `.jsonl`
-# transcript, one JSON record per line. tallyman reads
-# a record's `type`, `timestamp`, and `isSidechain`, and for assistant records
-# `requestId`, `message.model`, and `message.usage` (`input_tokens`,
-# `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`,
-# and `cache_creation.ephemeral_1h_input_tokens`, the writes kept for an
-# hour); several stream records sharing one `requestId` are a single request,
-# deduped by taking the max usage across them. A tool result's
-# `permissionDecision` is read through logman's line_asks.
-#
-#   set res   [tallyman::parse_chan $chan]       ;# chan: the open transcript
+#   lassign [::harness::claude::open $path] chan state
+#   set res   [tallyman::parse_chan claude $chan $state]
 #   set costd [tallyman::build_cost_dict $res $rates $threshold $credit]
 #   dict get $costd cost_usd
 #     ;# $threshold and $credit, in seconds, are the human-gap rule (see
@@ -39,7 +33,7 @@ package provide tallyman 2.0
 #     ;# longer one is the user away and back, worth $credit.
 #
 # For spend inside a date window rather than the whole transcript, use
-#   accrue_chan $chan $lo $hi $rates $threshold $credit
+#   accrue_chan $harness $chan $state $lo $hi $rates $threshold $credit
 # where lo/hi are epoch-second window bounds (hi "" for no upper edge).
 #
 # Rates dict: model -> sorted list of
@@ -255,84 +249,41 @@ proc tallyman::_iso_to_epoch {ts} {
     return $e
 }
 
-# Classify a record for split_secs: the class of the record ENDING a gap
-# decides whose time the gap is (machine / human / neutral). Quotes inside
-# message text arrive escaped (\"), so these plain-quote regexes cannot fire on
-# conversation content. ask_ids carries the AskUserQuestion tool_use ids seen so
-# far, so a dialog answer's tool_result counts as the user returning.
-proc tallyman::_classify_stamp {line ask_ids} {
-    # Written during the user's absence or at the moment of return (away recaps,
-    # synthetic fillers, background-task exits, resume hooks): the gap before
-    # them is nobody's.
-    if {[regexp {"subtype":"away_summary"} $line] \
-            || [regexp {"model":"<synthetic>"} $line] \
-            || [regexp {"hookName":"SessionStart:resume"} $line] \
-            || [regexp {"content":"<task-notification>} $line]} {
-        return neutral
-    }
-    # enqueue is the user typing into the queue; remove and the rest are
-    # machine-initiated queue management.
-    if {[regexp {"type":"queue-operation"} $line]} {
-        return [expr {[regexp {"operation":"enqueue"} $line] ? "human" : "machine"}]
-    }
-    if {[regexp {"role":"user"} $line] && ![regexp {"isSidechain":true} $line]} {
-        # A prompt the user wrote (string or array content), or a slash-command
-        # echo: the user acting. A tool_result is machine work landing, except an
-        # AskUserQuestion answer: the user returning to a dialog left open.
-        if {![regexp {"type":"tool_result"} $line]} { return human }
-        foreach {_ id} [regexp -all -inline {"tool_use_id":"([^"]+)"} $line] {
-            if {[dict exists $ask_ids $id]} { return human }
-        }
-        return machine
-    }
-    return machine
-}
-
-# 1 iff a line is no part of the conversation's timeline, so its time must not
-# end a gap. A file-history-snapshot has no top-level timestamp, and the nested
-# snapshot.timestamp would turn the away gap before a resume into work. The
-# request log is stamped a few ms after the record it was sent for, and would
-# end the gap before a prompt as machine time. A frame-link (an artifact's link
-# record) can be written hours or weeks after the conversation, and would end
-# the gap as machine time.
-proc tallyman::_off_timeline {line} {
-    return [expr {[regexp {"type":"file-history-snapshot"} $line]
-                  || [::logman::is_request_log $line]
-                  || [regexp {"type":"frame-link"} $line]}]
-}
-
 # ── transcript compute ─────────────────────────────────────────────────────
 
-# Fold the raw JSONL lines read from a transcript's channel into a result dict:
+# Fold a transcript's lines, read from chan with the harness's cost_line and
+# state (what its open returned), into a result dict:
 #   {per_model {model -> {in out cw cr}}
 #    requests {{model in out cw cr cw_1h date} ...}
 #    first_ts  last_ts  turns  stamps {{epoch class} ...}  last_model
 #    ctx_tokens  ctx_model  asks {reason -> count}  ok}
 # `ok` is always 1 - the caller decides what an unreadable file means and builds
-# its own ok-0 result for that case. Dedupes the several stream records that
-# report one requestId by taking the max usage per request: requests carries
-# those per-request maxima, each with the hour-kept part of its cache writes
-# and the UTC date of its earliest record, which compute_usd prices one by
-# one, and per_model their sums.
+# its own ok-0 result for that case. Dedupes the several records that report
+# one request by taking the max usage per request: requests carries those
+# per-request maxima, each with the hour-kept part of its cache writes and the
+# UTC date of its earliest record, which compute_usd prices one by one, and
+# per_model their sums.
 #
-# ctx_tokens is the context occupancy at the transcript's end: the input +
-# cache-read + cache-write tokens of the last assistant record that carries a
-# real usage block - what the final request actually sent, which is how full
-# the window is if the session is resumed. Post-compact records report the
-# compacted context, so the figure survives an auto-compact honestly.
-# ctx_model is that record's own model id, raw (it may carry the "[1m]"
-# long-context suffix), for the window the figure is measured against.
-# Sidechain records are other contexts interleaved into a session's file, so
-# they never set the pair - except in a subagent's own transcript, where every
-# record is marked sidechain and the sidechain reading is the file's own; a
-# non-sidechain record wins whenever one exists at all.
-proc tallyman::parse_chan {chan} {
+# A turn is a prompt the user actually wrote: the drafts of a message edited
+# before the assistant answered are one prompt, and a turn a rewind abandoned
+# is none (logman's kept_turns, once the whole file is read).
+#
+# ctx_tokens is the context occupancy at the transcript's end: what the last
+# request that reports a context sent, which is how full the window is if the
+# session is resumed. Post-compact records report the compacted context, so the
+# figure survives an auto-compact honestly. ctx_model is that request's own
+# model id, raw (it may carry the "[1m]" long-context suffix), for the window
+# the figure is measured against. A subagent's requests are other contexts
+# interleaved into a session's file, so they never set the pair - except where
+# a file holds a subagent's requests alone; a request of the session's own wins
+# whenever one exists at all.
+proc tallyman::parse_chan {harness chan state} {
+    set cost_line ::harness::${harness}::cost_line
     set req_usage [dict create]
     set dummy_req 0
     set first_ts ""
     set last_ts ""
     set stamps [list]
-    set ask_ids [dict create]
     set asks [dict create]
     set last_model ""
     set ctx_tokens ""
@@ -341,92 +292,38 @@ proc tallyman::parse_chan {chan} {
     set side_ctx_model ""
     while {[chan gets $chan line] >= 0} {
         if {$line eq ""} continue
-        if {[_off_timeline $line]} continue
-        # A turn is a prompt the user actually wrote: the drafts of a message
-        # edited before the assistant answered are one prompt, and a turn a
-        # rewind abandoned is none (kept_turns, once the whole file is read).
-        ::logman::note_line $line turnstate
-        foreach a [::logman::line_asks $line] { dict incr asks [ask_reason $a] }
-        # An assistant record is parsed here, since its time is its own
-        # timestamp field: a tool input on the line can carry one too, which
-        # the first-string reading would take. Any other line's time is the
-        # first timestamp string on it.
-        set rec ""
-        if {[regexp {"type":"assistant"} $line] && ![catch {::json::json2dict $line} parsed] \
-                && [dict exists $parsed message]} {
-            set rec $parsed
+        set r [$cost_line $line state]
+        if {[dict exists $r off]} continue
+        ::logman::note_turn [dict getdef $r lineage ""] \
+            [dict exists $r assistant] [dict exists $r turn] turnstate
+        if {[dict exists $r asks]} {
+            foreach reason [dict get $r asks] { dict incr asks $reason }
         }
-        set m ""
-        if {$rec ne ""} {
-            set m [dict getdef $rec timestamp ""]
-        } else {
-            regexp {"timestamp":"([^"]+)"} $line -> m
-        }
-        if {$m ne ""} {
+        if {[dict exists $r ts]} {
+            set m [dict get $r ts]
             if {$first_ts eq ""} { set first_ts $m }
             set last_ts $m
             set e [_iso_to_epoch $m]
-            if {$e ne ""} {
-                lappend stamps [list $e [_classify_stamp $line $ask_ids]]
-            }
+            if {$e ne ""} { lappend stamps [list $e [dict get $r class]] }
         }
-        if {$rec eq ""} continue
-        set msg [dict get $rec message]
-
-        # Remember AskUserQuestion tool_use ids so the classifier can recognise
-        # their tool_result as the user answering a dialog. The tool_use line
-        # always precedes its tool_result, so one pass suffices.
-        if {[regexp {"name":"AskUserQuestion"} $line]} {
-            foreach blk [dict getdef $msg content {}] {
-                if {[dict getdef $blk type ""] eq "tool_use" \
-                        && [dict getdef $blk name ""] eq "AskUserQuestion"} {
-                    dict set ask_ids [dict get $blk id] 1
-                }
-            }
-        }
-
-        set req_id [dict getdef $rec requestId [dict getdef $msg requestId ""]]
-        if {$req_id eq ""} { set req_id "dummy-[incr dummy_req]" }
-
-        set model [dict getdef $msg model "unknown"]
-        # The session's own (non-sidechain) last assistant model drives the
-        # model label. A subagent runs as a sidechain inside this same file; its
-        # records carry isSidechain, so skip them for the parent's label. Skip
-        # harness-written <synthetic> fillers too: they carry no real model and
-        # would blank the label when they come last.
-        if {$model ne "unknown" && $model ne "<synthetic>" \
-                && ![regexp {"isSidechain":true} $line]} {
-            set last_model $model
-        }
-        if {![dict exists $msg usage]} continue
-        set u [dict get $msg usage]
-        set in_t  [dict getdef $u input_tokens 0]
-        set out_t [dict getdef $u output_tokens 0]
-        set cw_t  [dict getdef $u cache_creation_input_tokens 0]
-        set cr_t  [dict getdef $u cache_read_input_tokens 0]
-        # cache_creation splits the writes by how long they are kept; a null
-        # there, or a count that is not a whole number, is no split.
-        if {[catch {dict getdef [dict getdef $u cache_creation {}] ephemeral_1h_input_tokens 0} w1_t]
-                || ![string is integer -strict $w1_t]} {
-            set w1_t 0
-        }
-
-        # The context this request sent. A <synthetic> filler and a zero-usage
-        # record say nothing about occupancy, so they never overwrite the last
-        # real reading.
-        set ctx [expr {$in_t + $cw_t + $cr_t}]
-        if {$ctx > 0 && $model ne "<synthetic>"} {
-            if {[regexp {"isSidechain":true} $line]} {
-                set side_ctx_tokens $ctx
+        if {![dict exists $r model]} continue
+        set model [dict get $r model]
+        if {[dict exists $r own_model]} { set last_model $model }
+        if {![dict exists $r tokens]} continue
+        lassign [dict get $r tokens] in_t out_t cw_t cr_t w1_t
+        if {[dict exists $r context]} {
+            if {[dict get $r context_side]} {
+                set side_ctx_tokens [dict get $r context]
                 set side_ctx_model $model
             } else {
-                set ctx_tokens $ctx
+                set ctx_tokens [dict get $r context]
                 set ctx_model $model
             }
         }
-
+        set req_id [dict get $r request]
+        if {$req_id eq ""} { set req_id "dummy-[incr dummy_req]" }
         # A request's date is its earliest record's, UTC.
-        set day [string range $m 0 9]
+        set day [dict get $r day]
         if {[dict exists $req_usage $req_id]} {
             lassign [dict get $req_usage $req_id] om oi oo ow or ow1 od
             if {$om eq "unknown"} { set om $model }
@@ -456,16 +353,6 @@ proc tallyman::parse_chan {chan} {
         turns [llength [::logman::kept_turns turnstate]] stamps $stamps \
         last_model $last_model ctx_tokens $ctx_tokens ctx_model $ctx_model \
         asks $asks ok 1]
-}
-
-# What an ask is counted under: the reason Claude Code gave for asking, with
-# its detail where it named one (safetyCheck/dangerousRemoval), or
-# "unrecorded" where it named no reason.
-proc tallyman::ask_reason {ask} {
-    set reason [dict get $ask reason]
-    if {$reason eq ""} { return unrecorded }
-    set detail [dict get $ask detail]
-    return [expr {$detail eq "" ? $reason : "$reason/$detail"}]
 }
 
 # A parse_chan result + the rate table + the human-gap rule (threshold and
@@ -515,83 +402,52 @@ proc tallyman::build_cost_dict {res rates threshold credit} {
 
 # Cost accrued strictly inside the window [lo, hi] by each assistant message's
 # own timestamp - the accounting unit for a windowed spend query. A separate
-# pass from parse_chan (which sums the whole transcript): here a requestId is
-# the atomic unit of spend, anchored by the earliest timestamp of its assistant
-# records, counted in full (max usage across all its records, regardless of each
+# pass from parse_chan (which sums the whole transcript), over the same
+# harness's cost_line: here a request is the atomic unit of spend, anchored by
+# the earliest timestamp of its records, counted in full (max usage across all its records, regardless of each
 # record's own ts) iff that anchor falls in the window. So a streamed request
 # whose final, largest-usage record lands just past hi is still counted once,
 # whole, in the window of its anchor. lo is the floor (a record at exactly lo is
 # out); hi is the inclusive ceiling, or "" for no upper edge. Returns the
 # build_cost_dict shape with every field windowed; an empty model_breakdown
 # (cost_usd -1.0) with turns 0 marks a window with no in-window spend.
-proc tallyman::accrue_chan {chan lo hi rates threshold credit} {
+proc tallyman::accrue_chan {harness chan state lo hi rates threshold credit} {
+    set cost_line ::harness::${harness}::cost_line
     set req_usage [dict create]
     set dummy_req 0
     set stamps [list]
-    set ask_ids [dict create]
     set asks [dict create]
     set last_model ""
     while {[chan gets $chan line] >= 0} {
         if {$line eq ""} continue
-        if {[_off_timeline $line]} continue
+        set r [$cost_line $line state]
+        if {[dict exists $r off]} continue
 
         # The record's own epoch, fresh each line, and whether it lands in the
-        # window: an assistant record's from its parsed timestamp field (a
-        # tool input on the line can carry one too), any other line's from
-        # the first timestamp string on it.
-        set rec ""
-        if {[regexp {"type":"assistant"} $line] && ![catch {::json::json2dict $line} parsed] \
-                && [dict exists $parsed message]} {
-            set rec $parsed
-        }
+        # window.
         set e ""
-        if {$rec ne ""} {
-            set e [_iso_to_epoch [dict getdef $rec timestamp ""]]
-        } elseif {[regexp {"timestamp":"([^"]+)"} $line -> m]} {
-            set e [_iso_to_epoch $m]
-        }
+        if {[dict exists $r ts]} { set e [_iso_to_epoch [dict get $r ts]] }
         set in_win [expr {$e ne "" && $e > $lo && ($hi eq "" || $e <= $hi)}]
 
         # The run state advances over every line, in the window or not, so a
         # window opening mid-run still knows whether a prompt starts a turn;
         # only the counting is windowed, each turn tagged with its window.
-        ::logman::note_line $line turnstate $in_win
+        ::logman::note_turn [dict getdef $r lineage ""] \
+            [dict exists $r assistant] [dict exists $r turn] turnstate $in_win
         if {$in_win} {
-            lappend stamps [list $e [_classify_stamp $line $ask_ids]]
-            foreach a [::logman::line_asks $line] { dict incr asks [ask_reason $a] }
-        }
-
-        if {$rec eq ""} continue
-        set msg [dict get $rec message]
-
-        if {[regexp {"name":"AskUserQuestion"} $line]} {
-            foreach blk [dict getdef $msg content {}] {
-                if {[dict getdef $blk type ""] eq "tool_use" \
-                        && [dict getdef $blk name ""] eq "AskUserQuestion"} {
-                    dict set ask_ids [dict get $blk id] 1
-                }
+            lappend stamps [list $e [dict get $r class]]
+            if {[dict exists $r asks]} {
+                foreach reason [dict get $r asks] { dict incr asks $reason }
             }
         }
 
-        set model [dict getdef $msg model "unknown"]
-        if {$in_win && $model ne "unknown" && $model ne "<synthetic>" \
-                && ![regexp {"isSidechain":true} $line]} {
-            set last_model $model
-        }
-        if {![dict exists $msg usage]} continue
-        set u [dict get $msg usage]
-        set in_t  [dict getdef $u input_tokens 0]
-        set out_t [dict getdef $u output_tokens 0]
-        set cw_t  [dict getdef $u cache_creation_input_tokens 0]
-        set cr_t  [dict getdef $u cache_read_input_tokens 0]
-        # cache_creation splits the writes by how long they are kept; a null
-        # there, or a count that is not a whole number, is no split.
-        if {[catch {dict getdef [dict getdef $u cache_creation {}] ephemeral_1h_input_tokens 0} w1_t]
-                || ![string is integer -strict $w1_t]} {
-            set w1_t 0
-        }
+        if {![dict exists $r model]} continue
+        set model [dict get $r model]
+        if {$in_win && [dict exists $r own_model]} { set last_model $model }
+        if {![dict exists $r tokens]} continue
+        lassign [dict get $r tokens] in_t out_t cw_t cr_t w1_t
 
-        set req_id [dict getdef $rec requestId [dict getdef $msg requestId ""]]
+        set req_id [dict get $r request]
         if {$req_id eq ""} { set req_id "dummy-[incr dummy_req]" }
 
         # Anchor by earliest assistant-record ts; max usage across all records.

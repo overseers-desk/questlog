@@ -4,8 +4,8 @@
 # file sets a subagent's interleaved records apart from the parent's turns.
 # Read from the subagent's own file the brief opens a turn; read from a parent
 # file the interleaved sidechain records still open none. Both fixtures go
-# through parse_line with their path, as the viewer and the markdown export
-# read them, and render into a bare showman view.
+# through harness_claude's open and records, as the viewer and the markdown
+# export read them, and render into a bare showman view.
 #
 # Runs under wish (it builds a Tk view); run-audit routes it to wish9.0 on
 # the private Xvfb.
@@ -17,6 +17,7 @@ set ROOT [file dirname [file dirname [file normalize [info script]]]]
 ::tcl::tm::path add [file join $ROOT modules]
 ::tcl::tm::path add [file join $ROOT vendor]
 package require showman
+package require harness_claude
 
 set fails 0
 proc check {name got want} {
@@ -43,16 +44,15 @@ proc jfile {path lines} {
 
 # The records of one file, read as the viewer reads them.
 proc read_recs {path} {
-    set fh [open $path r]
-    chan configure $fh -encoding utf-8
+    lassign [::harness::claude::open $path] fh st
     set recs [list]
     set n 0
     while {[chan gets $fh line] >= 0} {
         incr n
-        set rec [::logman::parse_line $line $path]
-        if {$rec eq ""} continue
-        dict set rec _line $n
-        lappend recs $rec
+        foreach rec [::harness::claude::records $line st] {
+            dict set rec _line $n
+            lappend recs $rec
+        }
     }
     close $fh
     return $recs
@@ -107,10 +107,10 @@ check "the brief read from its own file is a turn start" \
 check "the brief read from its own file is a dialogue prompt" \
     [::logman::is_dialogue_prompt $brief] 1
 check "the same brief read without its path keeps the mark" \
-    [::logman::is_turn_start [::logman::parse_line \
+    [::logman::is_turn_start [::harness::claude::_parse_line \
         [string trim [lindex $SUB_LINES 0]]]] 0
 check "the dialogue context window over a subagent file keeps its reply" \
-    [lmap t [::logman::context_window $SUB 1 0 3 1] {
+    [lmap t [::logman::context_window claude $SUB 1 0 3 1] {
         list [dict get $t role] [dict get $t text]
     }] [list [list USER "Repository: /tmp/x. Find the bug."] {ASSISTANT {Found it.}}]
 check "a parent file opens only its own two turns" [turns_of $PARENT] 2

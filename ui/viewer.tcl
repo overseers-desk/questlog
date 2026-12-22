@@ -63,7 +63,7 @@ oo::class create ::questlog::ui::Viewer {
     variable ActionMenu       ;# the "⋯" head-strip menu (Font, and Stage 2 actions)
     variable Harness          ;# loaded session's harness
     variable Uuid             ;# loaded session's id, as its harness names it
-    variable Cwd              ;# loaded session's working directory (first_cwd)
+    variable Cwd              ;# loaded session's working directory (logman's first_cwd)
     variable CwdFull          ;# full ~-collapsed cwd string, kept for re-elision on resize
     variable Find             ;# find overlay frame
     variable FindExcerpt      ;# streamdoc's index -> excerpt for its find_extra hits
@@ -270,7 +270,7 @@ oo::class create ::questlog::ui::Viewer {
         set LineMap [dict create]
         set LoadedLines 0
         set Uuid [::harness::${Harness}::session_id $Path]
-        set Cwd [::logman::first_cwd $Path]
+        set Cwd [::logman::first_cwd $Harness $Path]
         # Show the working directory the session ran in (it survives a move,
         # unlike the encoded project folder the jsonl sits under). Fall back to
         # the jsonl's own directory when the file records no cwd.
@@ -1030,14 +1030,14 @@ oo::class create ::questlog::ui::Viewer {
     }
 
     method load {} {
-        set fh [open $Path r]
-        chan configure $fh -encoding utf-8 -profile replace
+        lassign [::harness::${Harness}::open $Path] fh st
+        set records ::harness::${Harness}::records
         set lineno 0
         while {[chan gets $fh line] >= 0} {
             incr lineno
             if {$line eq ""} continue
-            set rec [::logman::parse_line $line $Path]
-            if {$rec eq ""} {
+            set recs [$records $line st]
+            if {![llength $recs]} {
                 # A newline-less final line that does not parse is the tail
                 # claude is mid-write on: uncount it so append_new re-reads
                 # it once the writer completes it (counted here, it would sit
@@ -1047,9 +1047,11 @@ oo::class create ::questlog::ui::Viewer {
                 if {[chan eof $fh]} { incr lineno -1 }
                 continue
             }
-            dict unset rec toolUseResult
-            dict set rec _line $lineno
-            lappend Records $rec
+            foreach rec $recs {
+                dict unset rec toolUseResult
+                dict set rec _line $lineno
+                lappend Records $rec
+            }
         }
         close $fh
         set LoadedLines $lineno
@@ -1150,8 +1152,9 @@ oo::class create ::questlog::ui::Viewer {
     method append_new {} {
         if {$Path eq "" || ![winfo exists $Text]} { return 0 }
         ::questlog::watchdog::crumb "viewer tail $Path"
-        if {[catch {open $Path r} fh]} { return 0 }
-        chan configure $fh -encoding utf-8 -profile replace
+        if {[catch {::harness::${Harness}::open $Path} opened]} { return 0 }
+        lassign $opened fh st
+        set records ::harness::${Harness}::records
         set lineno 0
         set recs [list]
         while {1} {
@@ -1160,11 +1163,11 @@ oo::class create ::questlog::ui::Viewer {
             incr lineno
             if {$lineno <= $LoadedLines} continue
             if {$line eq ""} continue
-            set rec [::logman::parse_line $line $Path]
-            if {$rec eq ""} continue
-            dict unset rec toolUseResult
-            dict set rec _line $lineno
-            lappend recs $rec
+            foreach rec [$records $line st] {
+                dict unset rec toolUseResult
+                dict set rec _line $lineno
+                lappend recs $rec
+            }
         }
         close $fh
         set LoadedLines $lineno

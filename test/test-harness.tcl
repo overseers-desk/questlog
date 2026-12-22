@@ -44,6 +44,11 @@ module [file join $tmp mods] toy [string map [list @ROOT@ [file join $tmp link]]
     proc ::harness::toy::session_id {path} { return [file rootname [file tail $path]] }
     proc ::harness::toy::find {id} { return [glob -nocomplain -- {@ROOT@}/*/$id.jsonl] }
     proc ::harness::toy::folder_of {path} { return [file tail [file dirname $path]] }
+    proc ::harness::toy::open {path} { return [list [::open $path r] {}] }
+    proc ::harness::toy::row_line {line statevar} { return {} }
+    proc ::harness::toy::tail_line {line statevar} { return {} }
+    proc ::harness::toy::cost_line {line statevar} { return {} }
+    proc ::harness::toy::records {line statevar} { return {} }
     proc ::harness::toy::_helper {} { return 1 }
 }]
 ::tcl::tm::path add [file join $tmp mods]

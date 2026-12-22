@@ -63,9 +63,9 @@ set plain [join {
     "**ASSISTANT**\n\nafter compact"
 } "\n\n"]
 check "export_session: anchors off is the clean transcript" \
-    [::questlog::markdown::export_session $f 0] $plain
+    [::questlog::markdown::export_session claude $f 0] $plain
 check "export_session: default is anchors off" \
-    [::questlog::markdown::export_session $f] $plain
+    [::questlog::markdown::export_session claude $f] $plain
 
 set anchored [join {
     "**\[#1] USER**\n\nhello"
@@ -74,7 +74,7 @@ set anchored [join {
     "**\[#4] ASSISTANT**\n\nafter compact"
 } "\n\n"]
 check "export_session: anchors on prefix turns with their record number" \
-    [::questlog::markdown::export_session $f 1] $anchored
+    [::questlog::markdown::export_session claude $f 1] $anchored
 
 # Tool activity folds inline (the viewer's behaviour); the rendered call names
 # its tool, so a show consumer sees it rather than a silent drop.
@@ -82,7 +82,7 @@ set toolfix [file join /tmp questlog-show-tool-[pid].jsonl]
 write_file $toolfix \
     {{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}}
 check "export_session: a tool_use turn folds the call inline" \
-    [string match {*Bash*} [::questlog::markdown::export_session $toolfix]] 1
+    [string match {*Bash*} [::questlog::markdown::export_session claude $toolfix]] 1
 
 # Drafts of a message edited before the assistant answered are one turn in the
 # viewer, so this mirror shows the same one: the settled draft, its anchor its
@@ -94,10 +94,10 @@ write_file $draftfix [join {
     {{"type":"assistant","message":{"content":[{"type":"text","text":"gently"}]}}}
 } "\n"]
 check "export_session: a superseded draft gets no heading" \
-    [::questlog::markdown::export_session $draftfix 1] \
+    [::questlog::markdown::export_session claude $draftfix 1] \
     [join {"**\[#2] USER**\n\nhow do I frobnicate?" "**\[#3] ASSISTANT**\n\ngently"} "\n\n"]
 check "export_session: the dialogue view drops it too" \
-    [::questlog::markdown::export_session $draftfix 0 1] \
+    [::questlog::markdown::export_session claude $draftfix 0 1] \
     [join {"**USER**\n\nhow do I frobnicate?" "**ASSISTANT**\n\ngently"} "\n\n"]
 
 # A prompt typed while Claude works: the queue's enqueue and remove are
@@ -113,7 +113,7 @@ write_file $queuefix [join {
     {{"type":"last-prompt","lastPrompt":"also this"}}
 } "\n"]
 check "export_session: a queued prompt is one USER block at its attachment" \
-    [::questlog::markdown::export_session $queuefix 1] \
+    [::questlog::markdown::export_session claude $queuefix 1] \
     [join {"**\[#1] USER**\n\ngo" "**\[#3] ASSISTANT**\n\nworking" "**\[#5] USER**\n\nalso this"} "\n\n"]
 
 # Claude Code's notices inside a turn: each exports as a SYSTEM line with its
@@ -127,7 +127,7 @@ write_file $notefix [join {
     {{"type":"user","uuid":"c1","parentUuid":"k1","message":{"role":"user","content":"<command-name>/model</command-name>"}}}
     {{"type":"user","uuid":"o1","parentUuid":"c1","message":{"role":"user","content":"<local-command-stdout>Set model to Opus</local-command-stdout>"}}}
 } "\n"]
-set notes [::questlog::markdown::export_session $notefix 0]
+set notes [::questlog::markdown::export_session claude $notefix 0]
 check "export_session: notices are SYSTEM lines, raw text under <details>" \
     [list [regexp -all {\*\*SYSTEM\*\*} $notes] [regexp -all {<details><summary>notice</summary>} $notes] \
         [string match "*\*\*SYSTEM\*\*\n\n✓ Agent \"a\" finished\n\n<details>*" $notes] \
@@ -147,7 +147,7 @@ write_file $dlgfix [join {
     {{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"tool output here"}]}}}
     {{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}}
 } "\n"]
-set dlg [::questlog::markdown::export_session $dlgfix 1 1]
+set dlg [::questlog::markdown::export_session claude $dlgfix 1 1]
 check "dialogue: the slash command is a clean user turn" \
     [string match {*/x go*} $dlg] 1
 check "dialogue: assistant prose kept, both turns" \
@@ -174,7 +174,7 @@ write_file $rbfix [join {
     {{"type":"assistant","uuid":"a3","parentUuid":"p3","timestamp":"2026-10-17T13:05:00.000Z","message":{"content":[{"type":"text","text":"kept answer"}]}}}
 } "\n"]
 check "export_session: a rolled-back branch is a <details> block" \
-    [::questlog::markdown::export_session $rbfix 1] [join {
+    [::questlog::markdown::export_session claude $rbfix 1] [join {
         "**\[#1] USER**\n\nstart"
         "**\[#2] ASSISTANT**\n\nready"
         "<details><summary>ROLLED BACK · 1 turn · 13:02–13:03 · \"first? &lt;b&gt;\"</summary>"
@@ -186,7 +186,7 @@ check "export_session: a rolled-back branch is a <details> block" \
     } "\n\n"]
 check "export_session: the dialogue view wraps it too" \
     [string match "*<details>*abandoned answer*</details>*kept answer" \
-        [::questlog::markdown::export_session $rbfix 0 1]] 1
+        [::questlog::markdown::export_session claude $rbfix 0 1]] 1
 
 # ---- show's identifier resolution -----------------------------------------
 
