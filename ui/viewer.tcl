@@ -1525,7 +1525,7 @@ oo::class create ::questlog::ui::Viewer {
             my set_prompt_enabled 1
             if {$status} {
                 my prompt_status \
-                    "claude error: [string range [string trim $ErrBuf] end-80 end]"
+                    "[::harness::${RunHarness}::tag] error: [string range [string trim $ErrBuf] end-80 end]"
             } else {
                 my prompt_status ""
                 set PromptVar ""

@@ -209,6 +209,28 @@ proc ::questlog::harness::has {name entry} {
     return [expr {$entry in [dict get $Members $name]}]
 }
 
+# The harnesses whose own module defined the entry.
+proc ::questlog::harness::having {entry} {
+    return [lmap name [names] { expr {[has $name $entry] ? $name : [continue]} }]
+}
+
+# The harnesses a sentence written for the user names: those with a store, or
+# every one where none has, so the sentence says where questlog looked.
+proc ::questlog::harness::shown {} {
+    set stores [stored]
+    return [expr {[llength $stores] ? $stores : [names]}]
+}
+
+proc ::questlog::harness::labels {names {last and}} {
+    return [listed [lmap name $names { ::harness::${name}::label }] $last]
+}
+
+# Items as a sentence lists them: "a", "a and b", "a, b and c".
+proc ::questlog::harness::listed {items {last and}} {
+    if {[llength $items] < 2} { return [lindex $items 0] }
+    return "[join [lrange $items 0 end-1] {, }] $last [lindex $items end]"
+}
+
 # The line a reader runs in a shell to resume the session, or with fork 1 to
 # fork it: what the list copies and --json prints. "" when the harness has no
 # such command.

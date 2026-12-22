@@ -7,9 +7,10 @@ package require Tcl 9
 # skill: a user's skills directory is often a curated, version-controlled tree,
 # and a tool writing into it would pollute that repository, whereas the commands
 # directory is the conventional home for a tool to register itself. COMMAND below
-# is the single source of the file's content. Every launch keeps the installed
+# is the single source of the file's content, and `text` is that content with
+# the harnesses of this launch written in. Every launch keeps the installed
 # file equal to it: when the file is missing or differs, it is rewritten.
-# "Current" means byte-for-byte equal to COMMAND, so there is no version stamp to
+# "Current" means byte-for-byte equal to `text`, so there is no version stamp to
 # maintain and no per-release judgement about whether the command changed. A
 # same-named skill, if the user keeps one, supersedes the command and the refresh
 # leaves it alone.
@@ -35,7 +36,7 @@ allowed-tools: Bash
 
 # questlog
 
-questlog searches, reads, and totals the user's Claude Code sessions (the JSONL transcripts under ~/.claude/projects) through the questlog CLI. Live sessions are searched too, the one running the query among them, so a query's own words can come back as a hit. Each run takes one query and answers it on stdout under `--json`, `--markdown` or `--shortstat`; without one of these it opens the GUI instead, so drive it from Bash with one.
+questlog searches, reads, and totals the user's sessions with %LABELS% through the questlog CLI. A session's harness is the agent CLI that wrote it. Live sessions are searched too, the one running the query among them, so a query's own words can come back as a hit. Each run takes one query and answers it on stdout under `--json`, `--markdown` or `--shortstat`; without one of these it opens the GUI instead, so drive it from Bash with one.
 
 ## Searching
 
@@ -47,12 +48,12 @@ A session is returned when its clauses hold somewhere in its log. Clauses combin
 
 - `--keyword <text>` is a literal needle; `--regex <re>` is a pattern. Either takes an optional `:regions` suffix to confine the match, e.g. `--keyword:user`, `--regex:assistant,tool-use`, where a region is one of user, assistant, tool-use, tool-result, any (the default), or names: not a transcript slice but every title the session has worn, so `--keyword:names` finds a session by a name it once bore. A comma joins regions for OR, and an unambiguous prefix stands for a region.
 - `--tool:read|write|edit|file <path-tail>` finds a session that read, wrote, edited, or touched a file. The path-tail is a literal, not a glob, matched from the right and starting at a `/` or `.`: `scan.tcl` finds that file in any directory, `tcl` every Tcl file, `an.tcl` none.
-- `--tool:<name> <key>` finds a session that used a tool (Bash, Grep, ...) whose invocation contains the key, and an empty key means any use.
-- `--asked` in front of a tool clause narrows it to the calls Claude Code asked the user about before running them: approved or refused by the user, or refused because a headless run had nobody to ask. `questlog --json --since 7d --asked --tool:Bash ''` lists every Bash command that stopped to ask, each hit's `asked` naming the `answer` (approved or refused), `by` (you or nobody), `scope` (once or session, empty on a refusal), the `reason` Claude Code gave (empty where it recorded none) and its `detail`, such as `safetyCheck` and `dangerousRemoval`.
+- `--tool:<name> <key>` finds a session that used a tool whose invocation contains the key, and an empty key means any use. The name is the one the session's harness gives the tool, so `--tool:Bash` finds the sessions of a harness that has a tool of that name; `questlog --help` lists each harness's tools.
+- `--asked` in front of a tool clause narrows it to the calls the harness asked the user about before running them: approved or refused by the user, or refused because a headless run had nobody to ask. `questlog --json --since 7d --asked --tool:Bash ''` lists every Bash command that stopped to ask, each hit's `asked` naming the `answer` (approved or refused), `by` (you or nobody), `scope` (once or session, empty on a refusal), the `reason` the harness gave (empty where it recorded none) and its `detail`, such as `safetyCheck` and `dangerousRemoval`.%ASKED_ONLY%
 
 Bound the whole result with `--since <24h|7d|2w|2026-04-01|2026-04-01T13:37|all>`, `--until <...>` (a bare date covers that whole day), `--subtree <dir>` (sessions in the subtree of `<dir>`: the directory itself and everything below it), or `--limit <N>`. Without `--since` a query reads the whole history, so bound it unless the whole history is wanted. Use the words from the user's own request (a topic, a filename, a tool name), and reach for `--regex` only when a literal keyword will not do. The full clause and bound inventory is in `questlog --help`.
 
-The output is an array of project folders, each with its `sessions`, and each session its `subagents`: every subagent it ran, matched or not. A folder carries `project_path` (the session's original directory) and `totals`; a session carries `uuid`, `path`, `title`, `first_ts`, `cost_usd`, `turns`, `asks` (the calls Claude Code asked about, keyed by reason, `reason/detail` where it named a detail, `unrecorded` where it gave none), `duration_secs`, `human_secs`, and `matches`; a subagent carries `agent_id`, `agent_type`, `description`, the same figures, and `matches`. A match names its `line`, its `type` (the block kind, spelled with underscores: user, assistant, tool_use, tool_result, thinking, system, image, names), the `ts` and `cwd` of its record, and its `content` snippet. `matches` holds only the first few hits of each session and subagent: `--limit-matches <N>` sets the cap, and 0 drops the snippets. A session can match through a subagent alone, its own `matches` then empty. Slice it with `jq`; the `uuid` or `path` feeds the next step.
+The output is an array of project folders, each with its `sessions`, and each session its `subagents`: every subagent it ran, matched or not. A folder carries `project_path` (the session's original directory) and `totals`; a session carries `uuid`, `harness` (%HARNESS_VALUES%), `path`, `title`, `first_ts`, `cost_usd`, `turns`, `asks` (the calls the harness asked about, keyed by reason, `reason/detail` where it named a detail, `unrecorded` where it gave none), `duration_secs`, `human_secs`, and `matches`; a subagent carries `agent_id`, `agent_type`, `description`, the same figures, and `matches`. A match names its `line`, its `type` (the block kind, spelled with underscores: user, assistant, tool_use, tool_result, thinking, system, image, names), the `ts` and `cwd` of its record, and its `content` snippet. `matches` holds only the first few hits of each session and subagent: `--limit-matches <N>` sets the cap, and 0 drops the snippets. A session can match through a subagent alone, its own `matches` then empty. Slice it with `jq`; the `uuid` or `path` feeds the next step.
 
 A folder's `totals` object sums that folder's matching sessions: `sessions`, `subagent_sessions`, `turns`, `asks`, `input_tokens`, `output_tokens`, `cache_write_tokens`, `cache_read_tokens`, `cost_usd`, `human_secs` (working time) and `duration_secs` (the machine time those sessions took; a subagent's run lies inside its parent's and adds neither), `first_ts` and `last_ts`, and `days`, the number of distinct calendar days holding a matching session. Its `time_basis` field states what the time figures cannot know; quote it when reporting hours. For the whole result's totals ask `--shortstat`: `days` counts distinct dates, so it does not add across folders, and neither do `first_ts`, `last_ts` or `asks`.
 
@@ -91,7 +92,7 @@ questlog --json --dialogue:user --since 7d --keyword:user "refund flow"
 questlog --shortstat --since 7d
 ```
 
-Emits session and subagent counts, turns, the calls Claude Code asked about by reason, token categories, total cost, human and machine time, the first and last matching session and how many days hold one - over the same result set the matching `--json` query would return, and then again folder by folder, dearest first. This is the way to answer "what has this project cost me, in money and in hours": bound it with `--subtree <dir>` for one project. Human time counts a pause before a prompt in full up to a threshold and a longer one as a fixed credit; the line prints the values in force, and `--human-gap <min>[,<min>]` moves them.
+Emits session and subagent counts, turns, the calls the harness asked about by reason, token categories, total cost, human and machine time, the first and last matching session and how many days hold one - over the same result set the matching `--json` query would return, and then again folder by folder, dearest first. This is the way to answer "what has this project cost me, in money and in hours": bound it with `--subtree <dir>` for one project. Human time counts a pause before a prompt in full up to a threshold and a longer one as a fixed credit; the line prints the values in force, and `--human-gap <min>[,<min>]` moves them.
 
 ```bash
 questlog --shortstat --since all --subtree ~/code/proj
@@ -101,7 +102,40 @@ Cost is the recorded tokens priced at per-model API rates, an API-equivalent fig
 
 ## Reopening and renaming
 
-To reopen a found session, give the user the resume command `cd <project_path> && claude --resume <uuid>`, where `project_path`, quoted for the shell, is the folder object's `project_path` value (empty when the original directory no longer exists - then omit the cd) and `uuid` the session's from a `--json` hit; append `--fork-session` to branch instead of continue. `questlog rename <session.jsonl> [title]` sets a session's title, and an empty or omitted title reverts it to the auto title.
+To reopen a found session, give the user its `resume` field as it stands: the shell line that continues the session in the directory it ran in. Its `fork` field is the line that branches a new session from it and leaves the original as it was. Either is absent when that directory no longer exists or the harness has no such command; say so instead of composing one. `questlog rename <session.jsonl> [title]` sets a session's title, and an empty or omitted title reverts it to the auto title.%RENAME_ONLY%
+}
+
+# COMMAND with this launch's harnesses written in: those with a store, each
+# under its label. The description is written naming Claude Code, and the name
+# widens there to every harness the text names.
+proc ::questlog::claude::text {} {
+    set shown [::questlog::harness::shown]
+    set values [lmap name $shown {
+        string cat "`" $name "` for " [::harness::${name}::label]
+    }]
+    set text [string map [list \
+        %LABELS% [::questlog::harness::labels $shown] \
+        %HARNESS_VALUES% [::questlog::harness::listed $values] \
+        %ASKED_ONLY% [_only $shown line_asks \
+            "record what was asked, so `--asked` finds no session of another harness"] \
+        %RENAME_ONLY% [_only $shown rename_plan "can be renamed"] \
+    ] $::questlog::claude::COMMAND]
+    regexp -line -indices {^description: .*$} $text span
+    return [string replace $text {*}$span [string map \
+        [list "Claude Code" [::questlog::harness::labels $shown or]] \
+        [string range $text {*}$span]]]
+}
+
+# " Only <those with the entry> sessions <what>.", or "" where every harness
+# the text names has the entry and the reader needs no telling.
+proc ::questlog::claude::_only {shown entry what} {
+    set with [::questlog::harness::having $entry]
+    foreach name $shown {
+        if {$name ni $with} {
+            return " Only [::questlog::harness::labels $with] sessions $what."
+        }
+    }
+    return ""
 }
 
 proc ::questlog::claude::command_file {} {
@@ -138,14 +172,15 @@ proc ::questlog::claude::_read {path} {
     return $text
 }
 
-# Keep the installed commands/questlog.md equal to COMMAND. Silent, idempotent, and
+# Keep the installed commands/questlog.md equal to `text`. Silent, idempotent, and
 # best-effort: a missing Claude Code install or a same-named skill is left alone,
 # and a write failure (read-only home, etc.) does not disturb the launch.
 proc ::questlog::claude::refresh {} {
     if {[superseded]} return
     set f [command_file]
-    if {[file isfile $f] && [_read $f] eq $::questlog::claude::COMMAND} return
-    catch {_write $f $::questlog::claude::COMMAND}
+    set text [text]
+    if {[file isfile $f] && [_read $f] eq $text} return
+    catch {_write $f $text}
     return
 }
 
@@ -158,7 +193,7 @@ proc ::questlog::claude::install {} {
         return
     }
     set f [command_file]
-    if {[catch {_write $f $::questlog::claude::COMMAND} err]} {
+    if {[catch {_write $f [text]} err]} {
         puts stderr "questlog: could not write $f: $err"
         exit 1
     }

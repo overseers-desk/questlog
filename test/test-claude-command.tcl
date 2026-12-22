@@ -1,6 +1,6 @@
 #!/usr/bin/env tclsh9.0
 # Unit tests for cli/claude_command.tcl: the Claude Code command install. The
-# module keeps ~/.claude/commands/questlog.md byte-equal to COMMAND, skips when
+# module keeps ~/.claude/commands/questlog.md byte-equal to its text, skips when
 # Claude Code is absent or a same-named skill supersedes it, and is idempotent.
 # These drive it against a throwaway HOME so the real ~/.claude is untouched.
 # Headless, no Tk. Run:
@@ -33,14 +33,14 @@ proc read_file {path} {
 
 # ---- COMMAND frontmatter: the trigger surface a Claude Code session reads ----
 
-set C $::questlog::claude::COMMAND
-check "COMMAND opens with frontmatter at line 1" \
+set C [::questlog::claude::text]
+check "the text opens with frontmatter at line 1" \
     [string match "---\nname: questlog\n*" $C] 1
-check "COMMAND declares a description" \
+check "the text declares a description" \
     [regexp -line {^description: \S} $C] 1
-check "COMMAND closes its frontmatter" \
+check "the text closes its frontmatter" \
     [regexp {^---\n.*?\n---\n} $C] 1
-check "COMMAND ends with a single trailing newline" \
+check "the text ends with a single trailing newline" \
     [expr {[string index $C end] eq "\n" && [string index $C end-1] ne "\n"}] 1
 
 # ---- Per-case HOME sandbox: the procs read $::env(HOME) live ------------------
@@ -71,17 +71,17 @@ check "not superseded with ~/.claude and no skill" \
 ::questlog::claude::refresh
 set f [::questlog::claude::command_file]
 check "refresh creates the command file" [file isfile $f] 1
-check "installed file is byte-equal to COMMAND" \
-    [read_file $f] $::questlog::claude::COMMAND
+check "installed file is byte-equal to the text" \
+    [read_file $f] [::questlog::claude::text]
 
 # Idempotent: a second refresh leaves the same content; a drifted file is healed.
 ::questlog::claude::refresh
 check "second refresh keeps content equal" \
-    [read_file $f] $::questlog::claude::COMMAND
+    [read_file $f] [::questlog::claude::text]
 set fh [open $f w]; puts $fh "stale"; close $fh
 ::questlog::claude::refresh
-check "refresh rewrites a drifted file back to COMMAND" \
-    [read_file $f] $::questlog::claude::COMMAND
+check "refresh rewrites a drifted file back to the text" \
+    [read_file $f] [::questlog::claude::text]
 
 # Case 3: a same-named skill supersedes the command -> refresh leaves it alone.
 use_home [file join $base with-skill]

@@ -70,7 +70,7 @@ $::questlog::cli::commandline::CL option --markdown -section output -selects mar
            {its hits as one-line snippets, or reading-view turns under -A/-B/-C.}}
 $::questlog::cli::commandline::CL option --shortstat -section output -selects shortstat \
     -help {{Emit a totals summary instead, headless: session and subagent}
-           {counts, turns, the calls Claude Code asked about by reason, tokens,}
+           {counts, turns, the calls the harness asked about by reason, tokens,}
            {cost, human and machine time, the first and last session and how}
            {many days hold one - over the whole result, then again folder by}
            {folder, dearest first.}}
@@ -210,7 +210,7 @@ $::questlog::cli::commandline::CL option --tool: -section clause -repeat -tag cl
 $::questlog::cli::commandline::CL option --asked -section clause -repeat \
     -modes {json markdown shortstat} -because {the GUI's tool criterion has no asked form} \
     -fold {set pending_asked 1} \
-    -help {{Narrow the tool clause after it to the calls Claude Code asked}
+    -help {{Narrow the tool clause after it to the calls the harness asked}
            {about before running them: approved or refused by you, or}
            {refused because a headless run had nobody to ask.}}
 

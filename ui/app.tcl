@@ -312,11 +312,11 @@ proc ::questlog::ui::app::maybe_show_onboarding {} {
     label $b.txt.h -anchor w -font QLBold \
         -background [::questlog::ui::theme::c onboard_bg] \
         -foreground [::questlog::ui::theme::c onboard_fg] \
-        -text "This is your Claude Code session history"
+        -text [lindex [onboarding_words] 0]
     label $b.txt.s -anchor w \
         -background [::questlog::ui::theme::c onboard_bg] \
         -foreground [::questlog::ui::theme::c onboard_sub] \
-        -text "questlog reads ~/.claude/projects on this machine; nothing leaves it."
+        -text [lindex [onboarding_words] 1]
     pack $b.txt.h -side top -anchor w
     pack $b.txt.s -side top -anchor w
     ttk::button $b.got -text "Got it" -command [namespace code dismiss_onboarding]
@@ -324,6 +324,22 @@ proc ::questlog::ui::app::maybe_show_onboarding {} {
     pack $b.txt -side left -fill x -expand 1 -pady 6
     pack $b.got -side right -padx 10 -pady 8
     pack $b -side top -fill x -before .top.pw
+}
+
+# The welcome strip's heading and the line under it.
+proc ::questlog::ui::app::onboarding_words {} {
+    set shown [::questlog::harness::shown]
+    set stores [lmap harness $shown {
+        ::questlog::path::pretty_home [::harness::${harness}::root]
+    }]
+    return [list \
+        "This is your [::questlog::harness::labels $shown] session history" \
+        "questlog reads [::questlog::harness::listed $stores] on this machine; nothing leaves it."]
+}
+
+# What the status bar calls the sessions questlog reads.
+proc ::questlog::ui::app::sessions_noun {} {
+    return "[::questlog::harness::labels [::questlog::harness::shown]] CLI sessions"
 }
 
 proc ::questlog::ui::app::dismiss_onboarding {} {
@@ -807,12 +823,10 @@ proc ::questlog::ui::app::update_spinner {} {
 # from a macOS mock; questlog is the native Linux tool.) It names the stores on
 # disk, or, with none, every place it looked.
 proc ::questlog::ui::app::bounds_status {} {
-    set stores [::questlog::harness::stored]
-    if {![llength $stores]} { set stores [::questlog::harness::names] }
-    set pretty [join [lmap harness $stores {
+    set pretty [join [lmap harness [::questlog::harness::shown] {
         ::questlog::path::pretty_home [::harness::${harness}::root]
     }] ", "]
-    return "$pretty · Claude Code CLI sessions · [corpus_count] total"
+    return "$pretty · [sessions_noun] · [corpus_count] total"
 }
 
 # Count the session files across every store folder, independent of the
@@ -980,9 +994,9 @@ proc ::questlog::ui::app::on_search_done {total matches} {
     set SearchActive 0
     set StatusMode search_done
     if {$matches == 0} {
-        set SearchSummary "No matches · searched $total Claude Code CLI sessions"
+        set SearchSummary "No matches · searched $total [sessions_noun]"
     } else {
-        set SearchSummary "Found $matches matches · searched $total Claude Code CLI sessions"
+        set SearchSummary "Found $matches matches · searched $total [sessions_noun]"
     }
     refresh_status
     update_spinner
@@ -1258,7 +1272,8 @@ proc ::questlog::ui::app::prompt_rename {current ident} {
     set RenameEntry $current
     set RenameOutcome ""
     ttk::label $dlg.lbl \
-        -text "Title (kebab-case; empty reverts to Claude's auto title):"
+        -text "Title (kebab-case; empty reverts to\
+            [::harness::[lindex $ident 0]::tag]'s auto title):"
     ttk::entry $dlg.ent -textvariable [namespace which -variable RenameEntry]
     ttk::frame $dlg.bf
     ttk::button $dlg.bf.ok -text "OK" \
