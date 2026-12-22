@@ -133,19 +133,19 @@ proc banner {} {
 proc settle {} { update; after 400; update }
 
 # What each filter knows outside the search: the live registry reports every session
-# running on this machine (uuid -> {path cwd}), the bookmark sweep every +x file
-# on disk (uuid -> {path}). Neither owes anything to the search's window.
+# running on this machine ({harness id} -> {path cwd}), the bookmark sweep every +x file
+# on disk ({harness id} -> {path}). Neither owes anything to the search's window.
 set RUN [dict create \
-    bbbb [dict create harness claude path $Bp cwd $INSIDE] \
-    cccc [dict create harness claude path $Cp cwd $INSIDE] \
-    dddd [dict create harness claude path $Dp cwd $OUTSIDE] \
-    eeee [dict create harness claude path $Ep cwd $ELSEWHERE]]
+    {claude bbbb} [dict create harness claude path $Bp cwd $INSIDE] \
+    {claude cccc} [dict create harness claude path $Cp cwd $INSIDE] \
+    {claude dddd} [dict create harness claude path $Dp cwd $OUTSIDE] \
+    {claude eeee} [dict create harness claude path $Ep cwd $ELSEWHERE]]
 set BM [dict create \
-    aaaa [dict create harness claude path $Ap] \
-    cccc [dict create harness claude path $Cp] \
-    dddd [dict create harness claude path $Dp]]
-set LIVE [dict create bbbb [dict create path $Bp harness claude] cccc [dict create path $Cp harness claude] \
-    dddd [dict create path $Dp harness claude] eeee [dict create path $Ep harness claude]]
+    {claude aaaa} [dict create harness claude path $Ap] \
+    {claude cccc} [dict create harness claude path $Cp] \
+    {claude dddd} [dict create harness claude path $Dp]]
+set LIVE [dict create {claude bbbb} [dict create path $Bp harness claude] {claude cccc} [dict create path $Cp harness claude] \
+    {claude dddd} [dict create path $Dp harness claude] {claude eeee} [dict create path $Ep harness claude]]
 
 # The poll's job, as app.tcl does it: gather a set for each filter that has one and
 # hand the list what they jointly claim. The filters live in the base class, so

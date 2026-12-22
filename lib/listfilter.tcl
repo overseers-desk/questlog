@@ -49,14 +49,14 @@ proc ::questlog::listfilter::member_filters {state} {
 }
 
 # The membership the active filters jointly claim, out of the sets the caller
-# gathered for member_filters (a list of uuid-keyed dicts, in that order).
+# gathered for member_filters (a list of dicts keyed by session, in that order).
 #
 # With both filters on, a row must be running AND bookmarked to show, so the
 # membership is the INTERSECTION: a session that is running but not bookmarked is
 # not a member of what the list is showing, and counting it would tell the reader
 # the search cut a member it never held. One set is its own membership; no set at
 # all is an empty membership, and a caller with none must not be told a cut
-# exists. A uuid in several sets keeps every key any of them recorded, so a
+# exists. A session in several sets keeps every key any of them recorded, so a
 # running bookmark still carries the cwd the registry knows for free (which names
 # it without opening its transcript) alongside the path the sweep found on disk.
 proc ::questlog::listfilter::filter_members {sets} {
@@ -64,9 +64,9 @@ proc ::questlog::listfilter::filter_members {sets} {
     set out [lindex $sets 0]
     foreach s [lrange $sets 1 end] {
         set both [dict create]
-        dict for {uuid m} $out {
-            if {[dict exists $s $uuid]} {
-                dict set both $uuid [dict merge $m [dict get $s $uuid]]
+        dict for {key m} $out {
+            if {[dict exists $s $key]} {
+                dict set both $key [dict merge $m [dict get $s $key]]
             }
         }
         set out $both
@@ -74,10 +74,10 @@ proc ::questlog::listfilter::filter_members {sets} {
     return $out
 }
 
-# The cut: the uuids in full_set that no loaded row carries - the members a filter
+# The cut: the keys in full_set that no loaded row carries - the members a filter
 # truly contains that the search never read. A caller that must NAME what it is
 # missing (the banner offering to load it) needs them, and a caller that must
-# count them takes the length. loaded is the uuid-keyed dict of what the list
+# count them takes the length. loaded is the dict of what the list
 # holds; full_set is the membership the active filters jointly claim. Empty with
 # no filter on, or with no membership context: a caller with neither must not be
 # told a cut exists, and a loaded row a filter merely hides is the filter working,
@@ -85,8 +85,8 @@ proc ::questlog::listfilter::filter_members {sets} {
 proc ::questlog::listfilter::filter_cut {state loaded full_set} {
     if {![llength [active_filters $state]] || ![dict size $full_set]} { return [list] }
     set out [list]
-    foreach uuid [dict keys $full_set] {
-        if {![dict exists $loaded $uuid]} { lappend out $uuid }
+    foreach key [dict keys $full_set] {
+        if {![dict exists $loaded $key]} { lappend out $key }
     }
     return $out
 }

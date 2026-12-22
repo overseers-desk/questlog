@@ -17,14 +17,15 @@ namespace eval ::questlog::ui::live {
     namespace export running_sessions
 }
 
-# Returns a dict: uuid -> {path <p> cwd <c> harness <h>}. The path is where
-# the running process would write; for a session the manager has moved this
-# no longer names the on-disk file, so callers MATCH by uuid (stable across a
-# move) and use the path only to scan a freshly-started session into view.
+# Returns a dict: {harness id} -> {path <p> cwd <c> harness <h>}. The path is
+# where the running process would write; for a session the manager has moved
+# this no longer names the on-disk file, so callers MATCH by harness and id
+# (stable across a move) and use the path only to scan a freshly-started
+# session into view.
 # The cwd is the project the session runs in, as the registry recorded it: it
 # names a live session for a reader (the list's cut banner) without opening
 # its transcript. A registry that lists a session twice yields it once here,
-# the dict being keyed by id.
+# the dict being keyed by its identity.
 #
 # This is the Running filter's whole membership, and it owes nothing to the
 # search: a session running right now is here whether or not the search's
@@ -34,7 +35,7 @@ proc ::questlog::ui::live::running_sessions {} {
     foreach harness [::questlog::harness::names] {
         foreach rec [::harness::${harness}::running] {
             if {![proc_alive_matching [dict get $rec pid] [dict get $rec start]]} continue
-            dict set out [dict get $rec id] [dict create path [dict get $rec path] \
+            dict set out [list $harness [dict get $rec id]] [dict create path [dict get $rec path] \
                 cwd [dict get $rec cwd] harness $harness]
         }
     }

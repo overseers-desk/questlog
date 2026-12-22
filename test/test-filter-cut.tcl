@@ -111,8 +111,8 @@ proc settle {} { update; after 400; update }
 # What the live registry reports (ui/live.tcl's shape: uuid -> {path cwd}), and
 # the running set the list already takes each tick. B is running; no search the
 # list ran would have loaded it.
-set MEMBERS [dict create bbbb [dict create harness claude path $Bp cwd $OUTSIDE]]
-set LIVE    [dict create bbbb [dict create path $Bp harness claude]]
+set MEMBERS [dict create {claude bbbb} [dict create harness claude path $Bp cwd $OUTSIDE]]
+set LIVE    [dict create {claude bbbb} [dict create path $Bp harness claude]]
 
 proc snap {args} {
     return [dict merge [dict create since all min_turns 1 search "" \
@@ -215,7 +215,7 @@ $SL apply_filter $OPEN
 $SL attr_filter_set running 0
 $SL attr_filter_set bookmarked 1
 $SL reconcile_running [dict create]
-$SL set_filter_members [dict create cccc [dict create harness claude path $Cp]]
+$SL set_filter_members [dict create {claude cccc} [dict create harness claude path $Cp]]
 settle
 check "the bookmarked session was not loaded" [$SL has_session $Cp] 0
 check "the banner blames no criterion, and does not deny the file" \

@@ -82,7 +82,7 @@ proc check {label expected} {
 }
 
 # Bug 1: running fork the store has never seen -> must be a single entry.
-$SL reconcile_running [dict create $uF [dict create path $FP harness claude]]
+$SL reconcile_running [dict create [list claude $uF] [dict create path $FP harness claude]]
 check "running fork (unseen by the store)" 1
 
 # Bug 2: it quits and its file is removed -> must be forgotten.

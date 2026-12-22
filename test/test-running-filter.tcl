@@ -102,7 +102,7 @@ check "B hidden (filter on, not live)" [$SL sflag $Bp rendered] 0
 #        the running filter's job is to show live sessions - it hides rows,
 #        it never blocks liveness from arriving. Only running sessions can
 #        enter this way: the import loop iterates the running set alone.
-$SL reconcile_running [dict create cccc [dict create path $Cp harness claude]]
+$SL reconcile_running [dict create {claude cccc} [dict create path $Cp harness claude]]
 update
 check "C imported under the running filter" [$SL has_session $Cp] 1
 check "C rendered (it is running)"    [$SL sflag $Cp rendered] 1
@@ -110,7 +110,7 @@ check "C rendered (it is running)"    [$SL sflag $Cp rendered] 1
 # --- 4. A loaded session that becomes running shows in place; a running-only
 #        import that stops running and is below the min-turns floor leaves the
 #        model with its liveness.
-$SL reconcile_running [dict create $Buuid [dict create path $Bp harness claude]]
+$SL reconcile_running [dict create [list claude $Buuid] [dict create path $Bp harness claude]]
 update
 check "B shown once it is running"  [$SL sflag $Bp rendered] 1
 check "A still hidden (not running)" [$SL sflag $Ap rendered] 0

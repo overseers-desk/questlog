@@ -183,7 +183,8 @@ proc ::questlog::ui::app::start {root {seed {}}} {
         [namespace code on_subagent_cost] \
         [namespace code on_widen] \
         [namespace code on_folder_bound] \
-        [namespace code on_filter_change]]
+        [namespace code on_filter_change] \
+        [namespace code viewer_follow]]
     pack $list_frame.s -side top -fill both -expand 1
     $PW add $list_frame -weight 58
 
@@ -410,7 +411,7 @@ proc ::questlog::ui::app::run_tick {} {
     # After reconcile, so freshen_attached reads the fresh running set.
     # Browse-only like reconcile's import (on_scan_row bails under criteria).
     if {![::questlog::ui::any_criteria $PrevSnapshot]} {
-        dict for {uuid live} $running {
+        dict for {_ live} $running {
             set path [dict get $live path]
             if {![$SessionList has_session $path]} continue
             if {[catch {file mtime $path} m]} continue
@@ -461,7 +462,7 @@ proc ::questlog::ui::app::on_filter_change {state} {
     refresh_filter_members
 }
 
-# Every bookmarked session on disk, uuid -> {path harness}: a walk of each
+# Every bookmarked session on disk, {harness id} -> {path harness}: a walk of each
 # store and one stat per file, window or no window. It opens nothing and
 # resolves no folder - this runs on the filter fast path and every poll tick,
 # and a filter may not read a transcript; the one or two members the banner
@@ -472,7 +473,7 @@ proc ::questlog::ui::app::bookmarked_members {} {
         if {![::questlog::path::bookmarkable $harness]} continue
         foreach {path _} [dict get [::questlog::harness::walk $harness {stat 0}] files] {
             if {![file executable $path]} continue
-            dict set out [::harness::${harness}::session_id $path] \
+            dict set out [list $harness [::harness::${harness}::session_id $path]] \
                 [dict create path $path harness $harness]
         }
     }
@@ -489,11 +490,12 @@ proc ::questlog::ui::app::on_labels {} {
             on_bookmark [namespace code on_bookmark_toggle] \
             on_rename [namespace code on_rename_request]]]
     }
+    # The labels store and this window key a session by its bare id.
     set members [dict create]
-    dict for {uuid m} [bookmarked_members] {
+    dict for {ident m} [bookmarked_members] {
         set path [dict get $m path]
         set harness [dict get $m harness]
-        dict set members $uuid [dict create path $path harness $harness \
+        dict set members [lindex $ident 1] [dict create path $path harness $harness \
             cwd [folder_cwd $harness [::harness::${harness}::folder_of $path]]]
     }
     $LabelsWin show $members
@@ -1057,11 +1059,10 @@ proc ::questlog::ui::app::live_move_names {paths} {
     set out [list]
     foreach p $paths {
         if {[$SessionList session_node $p] eq ""} continue
-        set uuid [$SessionList sget $p uuid]
-        if {![$SessionList is_running $uuid]} continue
+        if {![$SessionList is_running [$SessionList identity $p]]} continue
         set name [$SessionList sget $p slug]
         if {$name eq ""} { set name [$SessionList sget $p first_user] }
-        if {$name eq ""} { set name $uuid }
+        if {$name eq ""} { set name [$SessionList sget $p uuid] }
         lappend out $name
     }
     return $out
@@ -1106,8 +1107,6 @@ proc ::questlog::ui::app::do_move_batch {paths dst_cwd} {
 # reaches do_move_batch).
 proc ::questlog::ui::app::move_one {src_path dst_cwd} {
     variable SessionList
-    variable Viewer
-    variable ViewerPath
     # A live session must not be moved: renaming its jsonl out from under the
     # running process splits the transcript. The move dialog disables Move while
     # any are live; this guards the drag path too (and a race in either).
@@ -1115,7 +1114,7 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
     if {![::questlog::harness::has $harness move_plan]} {
         error "[::harness::${harness}::label] sessions cannot be moved"
     }
-    if {[$SessionList is_running [$SessionList sget $src_path uuid]]} {
+    if {[$SessionList is_running [$SessionList identity $src_path]]} {
         error "session is live; close it before moving"
     }
     set src_cwd [::questlog::path::canon_dir [$SessionList sget $src_path folder_cwd]]
@@ -1132,13 +1131,19 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
         set new_path [::questlog::path::move_session $harness $src_path $dst_cwd]
     }
     $SessionList relocate_card $src_path $new_path $new_folder $dst_cwd
-    # When the open session is the one moved, follow it in the viewer too, so its
-    # ⋯ verbs act on the new location instead of the vanished old path (Move would
-    # no-op, Bookmark/Rename would throw). A subagent transcript of the moved
-    # parent counts: it moved with the parent, keeping its place relative to the
-    # parent's folder, so a child open in the viewer must repoint to its new path
-    # under the parent's new residence. The bottom bar's path line tracks the
-    # same move.
+    viewer_follow $harness $src_path $new_path
+}
+
+# When the open session is the one moved, or whose row followed it to a new
+# file, follow it in the viewer too, so its ⋯ verbs act on the new location
+# instead of the vanished old path (Move would no-op, Bookmark/Rename would
+# throw). A subagent transcript of the moved parent counts: it moved with the
+# parent, keeping its place relative to the parent's folder, so a child open in
+# the viewer must repoint to its new path under the parent's new residence. The
+# bottom bar's path line tracks the same move.
+proc ::questlog::ui::app::viewer_follow {harness src_path new_path} {
+    variable Viewer
+    variable ViewerPath
     if {[info exists Viewer] && $Viewer ne ""} {
         set vp [$Viewer current_path]
         set new_vp ""
@@ -1214,7 +1219,7 @@ proc ::questlog::ui::app::on_rename_request {harness path} {
     set row [$Scan scan_one $harness $path]
     set current [dict getdef $row slug ""]
     set uuid    [dict getdef $row uuid [::harness::${harness}::session_id $path]]
-    set entered [prompt_rename $current $uuid]
+    set entered [prompt_rename $current [list $harness $uuid]]
     if {$entered eq "<cancelled>"} return
     set slug [::questlog::rename::apply $harness $path $entered]
     # Re-scan into the model so the new title is fresh everywhere: the rename
@@ -1236,7 +1241,7 @@ proc ::questlog::ui::app::on_rename_request {harness path} {
 # While the session runs OK is disabled (the dialog still opens, current title
 # visible); OK re-enables live the instant the session stops, so a dialog held
 # open across a quit needs no reopening.
-proc ::questlog::ui::app::prompt_rename {current uuid} {
+proc ::questlog::ui::app::prompt_rename {current ident} {
     variable RenameEntry
     variable RenameOutcome
     variable RenamePoll
@@ -1269,7 +1274,7 @@ proc ::questlog::ui::app::prompt_rename {current uuid} {
     # interleaves with claude's own appends, and OK re-enables the instant the
     # session stops, even with the dialog already open.
     set RenamePoll ""
-    track_rename_ok $dlg $uuid
+    track_rename_ok $dlg $ident
     focus $dlg.ent
     $dlg.ent selection range 0 end
     grab set $dlg
@@ -1288,18 +1293,18 @@ proc ::questlog::ui::app::prompt_rename {current uuid} {
 # wholesale each poll tick, so re-reading it here picks up a session that quits
 # while the dialog is open and re-enables OK (and the Return accelerator) with
 # no reopen.
-proc ::questlog::ui::app::track_rename_ok {dlg uuid} {
+proc ::questlog::ui::app::track_rename_ok {dlg ident} {
     variable SessionList
     variable RenamePoll
     if {![winfo exists $dlg]} { set RenamePoll ""; return }
-    if {[$SessionList is_running $uuid]} {
+    if {[$SessionList is_running $ident]} {
         $dlg.bf.ok state disabled
         bind $dlg.ent <Return> {}
     } else {
         $dlg.bf.ok state !disabled
         bind $dlg.ent <Return> [list $dlg.bf.ok invoke]
     }
-    set RenamePoll [after 300 [list [namespace current]::track_rename_ok $dlg $uuid]]
+    set RenamePoll [after 300 [list [namespace current]::track_rename_ok $dlg $ident]]
 }
 
 # Synchronously scan one file and publish it through the row stream, for the

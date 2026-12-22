@@ -62,12 +62,12 @@ write_rec dead.json  $deadpid dead-uuid  /home/test/code/bar 12345
 write_rec reuse.json $me      reuse-uuid /home/test/code/baz 0   ;# pid alive, wrong start
 
 set running [::questlog::ui::live::running_sessions]
-check alive_present 1 [dict exists $running alive-uuid]
-check dead_absent   0 [dict exists $running dead-uuid]
-check reuse_absent  0 [dict exists $running reuse-uuid]
+check alive_present 1 [dict exists $running {claude alive-uuid}]
+check dead_absent   0 [dict exists $running {claude dead-uuid}]
+check reuse_absent  0 [dict exists $running {claude reuse-uuid}]
 check alive_path \
     $LIVEHOME/.claude/projects/-home-test-code-foo/alive-uuid.jsonl \
-    [dict get $running alive-uuid path]
+    [dict get $running {claude alive-uuid} path]
 
 # ---- a session under another ~/.claude* profile --------------------
 # It counts as running, and its path is under the current profile's projects
@@ -76,11 +76,11 @@ set sdir $LIVEHOME/.claude-other/sessions
 ::questlog::path::_real_file mkdir $sdir
 write_rec other.json $me other-uuid /srv/code/qux $mystart
 set running [::questlog::ui::live::running_sessions]
-check other_profile_present 1 [dict exists $running other-uuid]
+check other_profile_present 1 [dict exists $running {claude other-uuid}]
 check other_profile_path \
     $LIVEHOME/.claude/projects/-srv-code-qux/other-uuid.jsonl \
-    [dict get $running other-uuid path]
-check home_profile_still_present 1 [dict exists $running alive-uuid]
+    [dict get $running {claude other-uuid} path]
+check home_profile_still_present 1 [dict exists $running {claude alive-uuid}]
 
 # A profile whose registry is a symlink to another's yields each uuid once.
 ::questlog::path::_real_file mkdir $LIVEHOME/.claude-shared

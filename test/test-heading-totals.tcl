@@ -164,7 +164,7 @@ $SL attr_filter_set model [list]
 update
 
 # --- running: only A runs, so only A is counted and summed.
-$SL reconcile_running [dict create aaaa [dict create path $Ap harness claude]]
+$SL reconcile_running [dict create {claude aaaa} [dict create path $Ap harness claude]]
 $SL attr_filter_set running 1
 update
 check "running: visible count" [dict get [$SL node_aggregate [$SL fid [fk]] 1] count] 1

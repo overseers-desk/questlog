@@ -113,10 +113,11 @@ oo::class create ::questlog::ui::SessionList {
     variable OnWiden          ;# cb: criterion -> relax it in the toolbar and republish
     variable OnFolderBound    ;# cb: folder -> bound the toolbar search to that folder, or ""
     variable OnFilterChange   ;# cb: state -> the app learns a strip filter changed, or ""
+    variable OnFollow         ;# cb: harness old-path new-path -> a held session's row followed it to a new file, or ""
     variable Snapshot
-    variable RunningSet       ;# dict uuid -> {path cwd harness}, replaced wholesale each tick
+    variable RunningSet       ;# dict {harness id} -> {path cwd harness}, replaced wholesale each tick
     variable PrevRunning      ;# the prior tick's running set, to redraw only the rows that flipped
-    variable FilterMembers    ;# dict uuid -> {path ?cwd?}: what the active filters jointly claim
+    variable FilterMembers    ;# dict {harness id} -> {path ?cwd?}: what the active filters jointly claim
     variable FilterNote       ;# the status line's filter clause, "" when no filter or no membership
     variable CutMembers       ;# the members with no loaded row, as {path ?cwd? resolved} dicts
     variable CutReason        ;# the criterion that cut them: subtree|search|since|""
@@ -135,9 +136,11 @@ oo::class create ::questlog::ui::SessionList {
     variable Guides           ;# {width height folders} -> depth-guide photo
     variable HitTags
     # Domain indices into the node store: a folder key or a session/subagent
-    # path to its node id.
+    # path to its node id, and a session's identity to its node ids.
     variable FolderNode       ;# folder key -> node id
     variable PathNode         ;# session path OR subagent path -> node id
+    variable IdNode           ;# {harness id} -> session node ids, more than one only
+                              ;# where the harness's heads keeps several files of one session
     variable SelectedSet      ;# ordered set (dict sid->1) of selected sessions
     variable SelectAnchor     ;# sid a Shift-range extends from, or ""
     variable DoubleRelease    ;# 1 while a double-click's own release is pending
@@ -166,7 +169,7 @@ oo::class create ::questlog::ui::SessionList {
                  on_scan_path cancel_cb \
                  on_subagents on_subagent_cost \
                  {on_widen ""} \
-                 {on_folder_bound ""} {on_filter_change ""}} {
+                 {on_folder_bound ""} {on_filter_change ""} {on_follow ""}} {
         set Top $parent
         set ResolveFolder $resolve_cb
         set OnOpen $on_open
@@ -182,6 +185,7 @@ oo::class create ::questlog::ui::SessionList {
         set OnWiden $on_widen
         set OnFolderBound $on_folder_bound
         set OnFilterChange $on_filter_change
+        set OnFollow $on_follow
         set PeekByTag [dict create]
         set HeaderPeek ""
         set StatusVar "Idle"
@@ -278,6 +282,7 @@ oo::class create ::questlog::ui::SessionList {
         next
         set FolderNode [dict create]
         set PathNode [dict create]
+        set IdNode [dict create]
         # A wholesale clear can delete the hovered row out from under a parked
         # pointer; a reveal must not outlive its row, and Tk is not guaranteed
         # to synthesize the <Leave>.
@@ -306,6 +311,8 @@ oo::class create ::questlog::ui::SessionList {
     #       shows here as a node absent from its own reverse index. A folder's
     #       key is its directory, or the {harness folder} pair of a store folder
     #       placed nowhere, so two rows for one directory show here too.
+    #       IdNode holds each session node once, under the {harness uuid} its
+    #       payload carries, and nothing else.
     #   (b) no node's children list names a child twice, the fault that paints a
     #       row twice when sort_siblings maps a repeated key back through sid.
     #   (c) every folder sits under the folder whose directory most closely
@@ -336,10 +343,24 @@ oo::class create ::questlog::ui::SessionList {
                 lappend probs "FolderNode\[$folder] -> node keyed '[my node_field $id key]'"
             }
         }
+        dict for {ident ids} $IdNode {
+            foreach id $ids {
+                if {![dict exists $Nodes $id]} {
+                    lappend probs "IdNode\[$ident] -> missing node $id"
+                } elseif {[my node_field $id kind] ne "session" || [my identity_of $id] ne $ident} {
+                    lappend probs "IdNode\[$ident] -> [my node_field $id kind] identified '[my identity_of $id]'"
+                }
+            }
+        }
         foreach id [my all_node_ids] {
             set key [my node_field $id key]
             switch [my node_field $id kind] {
                 session - subagent {
+                    if {[my node_field $id kind] eq "session"} {
+                        set ident [my identity_of $id]
+                        set n [llength [lsearch -all -exact [dict getdef $IdNode $ident {}] $id]]
+                        if {$n != 1} { lappend probs "session $key held $n times under IdNode\[$ident]" }
+                    }
                     if {![dict exists $PathNode $key]} {
                         lappend probs "[my node_field $id kind] $key not in PathNode"
                     } elseif {[dict get $PathNode $key] ne $id} {
@@ -411,6 +432,11 @@ oo::class create ::questlog::ui::SessionList {
     # speak the domain vocabulary and never touch node ids directly.
 
     method has_session {path} { return [dict exists $PathNode $path] }
+
+    # A session's identity, {harness id}: what the running set, the filter
+    # membership and the guards key by, since a path is only where it is now.
+    method identity_of {id} { return [list [my node_pget $id harness] [my node_pget $id uuid]] }
+    method identity {path} { return [my identity_of [my sid $path]] }
     method has_folder {folder} { return [dict exists $FolderNode $folder] }
 
     # The store node holding this path, or "" when the store has never seen it.
@@ -936,7 +962,7 @@ oo::class create ::questlog::ui::SessionList {
     method attr_value {node id} {
         if {[my node_field $node kind] ne "session"} { return "" }
         switch -- $id {
-            running    { return [expr {[dict exists $RunningSet [my node_pget $node uuid]] ? 1 : 0}] }
+            running    { return [expr {[dict exists $RunningSet [my identity_of $node]] ? 1 : 0}] }
             bookmarked { return [my session_bookmarked [my node_field $node key]] }
             model      { return [my node_pget $node model ""] }
             default    { return [my node_pget $node $id] }
@@ -1012,7 +1038,7 @@ oo::class create ::questlog::ui::SessionList {
         # each time: while it runs the priced fields carry over, lagged, and
         # the quit tick (reconcile_running) settles the one re-price.
         if {![dict exists $row cost_usd]
-            && [my is_running [my sget $path uuid]]} {
+            && [my is_running [my identity $path]]} {
             foreach k {cost turns duration_secs human_secs model context_pct
                        own_cost own_turns own_duration_secs own_human_secs
                        own_model own_context_pct input_tokens output_tokens
@@ -1081,10 +1107,9 @@ oo::class create ::questlog::ui::SessionList {
             my freshen_attached $path $row
             return
         }
-        my model_add_session $path $row
         # The model holds every in-bounds session; the filters decide only what
         # paints, and draw_arrival owns which arrivals paint now.
-        my draw_arrival $path
+        if {[my admit_session $path $row]} { my draw_arrival $path }
     }
 
     # The base class's batch bracket, which a whole idle flush holds open so
@@ -1149,8 +1174,7 @@ oo::class create ::questlog::ui::SessionList {
             set row [dict create harness $harness folder $folder \
                 uuid [::harness::${harness}::session_id $path]]
         }
-        if {[my has_session $path]} return
-        my model_add_session $path $row
+        if {[my has_session $path] || ![my admit_session $path $row]} return
         if {[my sget $path cost] eq ""} { {*}$OnSubagentCost $path }
     }
 
@@ -1192,6 +1216,7 @@ oo::class create ::questlog::ui::SessionList {
         set path  [dict get $first path]
         if {![my has_session $path]} {
             my hydrate_session [dict get $first harness] $path [dict get $first folder] $row
+            if {![my has_session $path]} return
         }
         my draw_arrival $path
         set cap [::questlog::config::get snippets_per_session]
@@ -1285,6 +1310,58 @@ oo::class create ::questlog::ui::SessionList {
             sub_total 0 children_listed 0 all_child_paths [list]]
     }
 
+    # A row for a path the store does not hold, read from that path: 1 iff the
+    # store holds the path after. A session the store holds under another path
+    # follows the row there when the held file is gone or the harness's heads
+    # says the new one stands for the session, and turns the row away when
+    # heads says the held one does: the arrival poll lists only directories
+    # that changed, so it can hand over an older file of a session held under
+    # its newer one. Only where heads keeps both is the row a second node.
+    method admit_session {path row} {
+        set harness [dict get $row harness]
+        set ident [list $harness [dict getdef $row uuid ""]]
+        if {[lindex $ident 1] ne ""} {
+            foreach sid [dict getdef $IdNode $ident {}] {
+                set held [my node_field $sid key]
+                set heads [expr {[file exists $held]
+                    ? [::harness::${harness}::heads [list $held $path]] : [list $path]}]
+                if {$path ni $heads} { return 0 }
+                if {$held ni $heads} {
+                    my follow_session $sid $path $row
+                    return 1
+                }
+            }
+        }
+        my model_add_session $path $row
+        return 1
+    }
+
+    # Re-key a held session to the file that now stands for it by the move's
+    # own operation (relocate_card), then refill its row from row, read from
+    # that file: nothing read from the old file stands for the new one, so its
+    # subagents are re-enumerated and its cost is left for the app's cost gate
+    # to derive for the new path. What keys by node id (selection, pin, anchor)
+    # stays, and the app's on_follow repoints the viewer as after a move.
+    method follow_session {sid path row} {
+        set old [my node_field $sid key]
+        my begin_batch
+        my detach_session_children $old
+        my node_set $sid expanded 0
+        my drop_child_nodes $sid
+        my node_pset $sid all_child_paths [list]
+        my relocate_card $old $path [dict get $row folder] [dict getdef $row folder_cwd ""]
+        dict set Nodes $sid payload [my row_payload $path $row]
+        if {[dict getdef $row has_subagents 0]} {
+            my ensure_children_enumerated $path [dict getdef $row children ""]
+            my recompute_parent_totals $path
+        }
+        my node_set $sid hidden [expr {![my attr_admits $sid]}]
+        my mark_heading_dirty [my session_folder $path]
+        my end_batch
+        my check_invariant follow_session
+        if {$OnFollow ne ""} { {*}$OnFollow [dict get $row harness] $old $path }
+    }
+
     # Record a session in the model without drawing it. A collapsed folder
     # holds its sessions here only; they are drawn lazily on expand. This is
     # what keeps a folded list cheap and free of hidden (elided) lines.
@@ -1294,6 +1371,7 @@ oo::class create ::questlog::ui::SessionList {
         set folder [my node_field $fid key]
         set sid [my node_new session $fid $path [my row_payload $path $row]]
         dict set PathNode $path $sid
+        dict lappend IdNode [my identity_of $sid] $sid
         my node_set $fid children [linsert [my node_field $fid children] end $sid]
         # The filters settle the hidden flag before the heading below is
         # redrawn from it: a row added hidden and flagged after the fact reads
@@ -3437,10 +3515,10 @@ oo::class create ::questlog::ui::SessionList {
 
     # ---- running / bookmark reconciliation ---------------------------
 
-    # Whether the session with this uuid is in the live running set. The app
-    # keeps no running mirror; this is the uuid-keyed reader its move and rename
-    # guards ask, over the set reconcile_running writes each poll tick.
-    method is_running {uuid} { return [dict exists $RunningSet $uuid] }
+    # Whether the session with this identity, {harness id}, is in the live
+    # running set. The app keeps no running mirror; this is the reader its move
+    # and rename guards ask, over the set reconcile_running writes each poll tick.
+    method is_running {ident} { return [dict exists $RunningSet $ident] }
 
     # Re-derive the running glyph for every shown session from a fresh
     # running set and re-apply the running-only / bookmarked-only filter to
@@ -3453,7 +3531,7 @@ oo::class create ::questlog::ui::SessionList {
     # missed tick self-corrects on the next.
     method reconcile_running {running} {
         set RunningSet $running
-        # A uuid in PrevRunning but not here quit this tick. Its modelled mtime
+        # A session in PrevRunning but not here quit this tick. Its modelled mtime
         # froze at the last live refresh and the retention pass below reads that
         # cached value, so under a short window the row would drop the moment
         # the session stops: freshen it from disk first, letting the quit
@@ -3464,8 +3542,8 @@ oo::class create ::questlog::ui::SessionList {
         # either way. Before the state/anchor bracket below: the freshen owns
         # its own.
         if {![::questlog::ui::any_criteria $Snapshot]} {
-            dict for {uuid live} $PrevRunning {
-                if {[dict exists $running $uuid]} continue
+            dict for {ident live} $PrevRunning {
+                if {[dict exists $running $ident]} continue
                 set path [dict get $live path]
                 if {![my has_session $path]} continue
                 if {![catch {file mtime $path} m] && $m != [my sget $path mtime 0]} {
@@ -3484,7 +3562,7 @@ oo::class create ::questlog::ui::SessionList {
         my anchor_save
         set imported [dict create]
         if {![::questlog::ui::any_criteria $Snapshot]} {
-            dict for {uuid live} $running {
+            dict for {ident live} $running {
                 set path [dict get $live path]
                 if {[my has_session $path]} continue
                 if {![file isfile $path]} continue
@@ -3510,7 +3588,7 @@ oo::class create ::questlog::ui::SessionList {
                 if {[my has_session $path]} continue
                 if {[llength $subtree] > 0 \
                     && ![::questlog::scan::row_subtree_match $row $subtree]} continue
-                my model_add_session $path $row
+                if {![my admit_session $path $row]} continue
                 if {[my sget $path cost] eq ""} { {*}$OnSubagentCost $path }
                 # Drawing is the dirty pass's job below: rebuild is
                 # hidden-aware and creates the folder heading, which this
@@ -3525,8 +3603,8 @@ oo::class create ::questlog::ui::SessionList {
         set dirty $imported
         foreach path [my all_session_paths] {
             if {![my has_session $path]} continue
-            set uuid [my sget $path uuid]
-            set is_running [dict exists $running $uuid]
+            set ident [my identity $path]
+            set is_running [dict exists $running $ident]
             # Phantom: not running and the backing jsonl is gone (a Resume-fork that quit
             # before any input). Drop it from every mode.
             if {!$is_running && ![file isfile $path]} { my forget_session $path; continue }
@@ -3558,7 +3636,7 @@ oo::class create ::questlog::ui::SessionList {
             # Running glyph flip: redraw the header only when it changed AND the folder is
             # not being re-rendered below (the re-render redraws it anyway), and only when
             # the row is actually drawn.
-            if {$is_running != [dict exists $PrevRunning $uuid] \
+            if {$is_running != [dict exists $PrevRunning $ident] \
                 && [my sflag $path rendered] \
                 && ![dict exists $dirty [my sget $path folder]]} {
                 my redraw_header $path
@@ -3698,6 +3776,9 @@ oo::class create ::questlog::ui::SessionList {
             }
         }
         dict unset PathNode $path
+        set ident [my identity_of $id]
+        set ids [lsearch -all -inline -not -exact [dict getdef $IdNode $ident {}] $id]
+        if {[llength $ids]} { dict set IdNode $ident $ids } else { dict unset IdNode $ident }
         dict unset SelectedSet $id
         dict unset Pinned $id
         if {$SelectAnchor eq $id} { set SelectAnchor "" }
@@ -3711,8 +3792,9 @@ oo::class create ::questlog::ui::SessionList {
         my delete [my fid $folder]
     }
 
-    # After a move renames the file, re-key the model and move the node under its
-    # new folder. The move primitive reparents the node off the old folder and
+    # After a move renames the file, or a session's row follows it to another
+    # file (follow_session), re-key the model and move the node under its new
+    # folder. The move primitive reparents the node off the old folder and
     # onto the new and rebuilds, which keeps the mark scheme consistent; moves
     # are rare, so the cost is not on a hot path.
     method relocate_card {old_path new_path new_folder new_cwd} {
@@ -3875,9 +3957,9 @@ oo::class create ::questlog::ui::SessionList {
     # Bookmarked. filter_cut in lib/listfilter.tcl does the arithmetic; the status
     # line says the cut, and the banner names it and offers the two escapes.
 
-    # The membership the active filters claim, uuid -> {path ?cwd?}, as the caller
-    # gathered it outside the search: with both filters on it is the intersection of
-    # the two sets, so every uuid here is a session the list would show. A running
+    # The membership the active filters claim, {harness id} -> {path ?cwd?}, as the
+    # caller gathered it outside the search: with both filters on it is the
+    # intersection of the two sets, so every member is a session the list would show. A running
     # member carries the cwd its process runs in, which the registry knows for
     # free; a bookmarked one carries none, because finding it would mean reading a
     # transcript on a path that must not (member_name resolves what it needs, when
@@ -3905,14 +3987,14 @@ oo::class create ::questlog::ui::SessionList {
         set shown 0
         set loaded [dict create]
         foreach path [my all_session_paths] {
-            dict set loaded [my sget $path uuid] 1
+            dict set loaded [my identity $path] 1
             if {[my attr_admits [my sid $path]]} { incr shown }
         }
         set FilterNote "[my filter_phrase $filters] · showing $shown\
             of [dict size $FilterMembers]"
         set CutMembers [list]
-        foreach uuid [::questlog::listfilter::filter_cut $state $loaded $FilterMembers] {
-            set m [dict get $FilterMembers $uuid]
+        foreach ident [::questlog::listfilter::filter_cut $state $loaded $FilterMembers] {
+            set m [dict get $FilterMembers $ident]
             dict set m resolved [my member_file $m]
             lappend CutMembers $m
         }
@@ -4156,8 +4238,9 @@ oo::class create ::questlog::ui::SessionList {
             # entered the model (and left the widget disabled) on the way; add it
             # only if it did not, and re-assert the state the inserts below need.
             $Text configure -state normal
-            if {![my has_session $path]} { my model_add_session $path $row }
+            set held [expr {[my has_session $path] || [my admit_session $path $row]}]
             $Text configure -state disabled
+            if {!$held} continue
             dict set Pinned [my sid $path] 1
             lappend shown $path
             set added 1

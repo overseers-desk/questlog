@@ -884,9 +884,11 @@ oo::class create ::questlog::ui::Viewer {
     # asks this to tell whether a move it just made touched the open session.
     method current_path {} { return $Path }
 
-    # The open session's jsonl moved on disk (a list move of the shown session):
-    # follow it so the ⋯ verbs (Move/Bookmark/Rename act on $Path) and the growth
-    # watch hit the new location. Content is unchanged, so nothing re-renders.
+    # The open session is now at another path (a list move of the shown session,
+    # or its row following it to a newer file): follow it so the ⋯ verbs
+    # (Move/Bookmark/Rename act on $Path) and the growth watch hit the new
+    # location. Nothing re-renders, so after a follow the pane still shows
+    # what it read from the old file.
     method relocate {new_path} {
         if {$Path eq ""} return
         set Path $new_path
@@ -1341,7 +1343,7 @@ oo::class create ::questlog::ui::Viewer {
         if {$Path eq "" || $Uuid eq ""} return
         set prompt [string trim $PromptVar]
         if {$prompt eq ""} return
-        if {[dict exists [::questlog::ui::live::running_sessions] $Uuid]} {
+        if {[dict exists [::questlog::ui::live::running_sessions] [list $Harness $Uuid]]} {
             my prompt_status "session is already running"
             return
         }

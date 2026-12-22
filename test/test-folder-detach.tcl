@@ -107,7 +107,7 @@ check "P2 count = 1 viewable" [dict get [$SL node_aggregate [$SL fid [fk -tmp-fd
 #        the view each tick, so mark only P2's session running and let a poll pass:
 #        P1 and P3 have no running row and detach, P2 stays.
 $SL attr_filter_set running 1
-$SL reconcile_running [dict create bbbb [dict create path $Bp harness claude]]
+$SL reconcile_running [dict create {claude bbbb} [dict create path $Bp harness claude]]
 update
 check "P1 detached (no running session)"  [$SL folder_attached [fk -tmp-fd-p1]] 0
 check "P3 detached (no running session)"  [$SL folder_attached [fk -tmp-fd-p3]] 0
