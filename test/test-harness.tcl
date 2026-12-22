@@ -58,6 +58,8 @@ module [file join $tmp mods] toy [string map [list @ROOT@ [file join $tmp link]]
 check "a module on the module path is a member" [::questlog::harness::load] toy
 check "its entries answer" [::harness::toy::label] Toy
 check "an entry it defined is one it has" [::questlog::harness::has toy label] 1
+check "a harness without a tag is known by its label" \
+    [list [::harness::toy::tag] [::questlog::harness::has toy tag]] {Toy 0}
 
 write [file join $tmp store deep s1.jsonl] "{\"other\":1}"
 write [file join $tmp elsewhere s2.jsonl] "\n{\"toy\":1}"

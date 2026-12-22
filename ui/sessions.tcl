@@ -28,10 +28,10 @@ namespace eval ::questlog::ui {
 # row's "⋯" overflow control and is not sortable.
 #
 # Agent names the harness that wrote the session, and on a folder row every
-# harness whose sessions it holds; it sorts as text. It leads the strip, so it
-# is the last column a narrowing pane drops. It is laid only for a non-empty
-# `agents`, the harness labels a folder row can hold (the list's Agents), and
-# its sample is a folder holding them all.
+# harness whose sessions it holds, each by its tag; it sorts as text. It leads
+# the strip, so it is the last column a narrowing pane drops. It is laid only
+# for a non-empty `agents`, the harness tags a folder row can hold (the list's
+# Agents), and its sample is a folder holding them all.
 proc ::questlog::ui::session_columns {{agents {}}} {
     set cols {
         {date     Date     {Wed 30 May 12:30} right 1}
@@ -170,7 +170,7 @@ oo::class create ::questlog::ui::SessionList {
     variable OnSubagentCost   ;# cb: child path -> start the cost pass for it
     variable PeekByTag        ;# dict: row tag -> {kind text cursor sub}; hover reveal and hit menu resolve from it at event time
     variable HeaderPeek       ;# the column id the pointer last rested over in the header, or ""
-    variable Agents           ;# the labels of the harnesses with a session store on disk
+    variable Agents           ;# the tags of the harnesses with a session store on disk
                               ;# when the list was made, if more than one, else {}: the
                               ;# Agent column and filter exist only when it is non-empty
 
@@ -202,7 +202,7 @@ oo::class create ::questlog::ui::SessionList {
         set OnFollow $on_follow
         set PeekByTag [dict create]
         set HeaderPeek ""
-        set Agents [lmap h [::questlog::harness::stored] { ::harness::${h}::label }]
+        set Agents [lmap h [::questlog::harness::stored] { ::harness::${h}::tag }]
         if {[llength $Agents] < 2} { set Agents {} }
         set StatusVar "Idle"
         set StatusBase ""
@@ -251,7 +251,7 @@ oo::class create ::questlog::ui::SessionList {
         # and builds the strip filter controls. attr_value below answers running
         # from the live set, bookmarked from the row, model from the row label,
         # agent from the row's harness; loaded_models provides the model roster
-        # (hidden rows included), and the agent roster is the labels the rows
+        # (hidden rows included), and the agent roster is the tags the rows
         # carry. The controls' colours ride LV.* styles so they
         # sit on the strip band; the popover keeps the stock look off the strip.
         # A change fires on_filter_change.
@@ -2142,12 +2142,12 @@ oo::class create ::questlog::ui::SessionList {
         return $cells
     }
 
-    # The labels of the named harnesses, in the registry's order, as the Agent
+    # The tags of the named harnesses, in the registry's order, as the Agent
     # column and filter word them.
     method agent_text {harnesses} {
         return [join [lmap h [::questlog::harness::names] {
             if {$h ni $harnesses} continue
-            ::harness::${h}::label
+            ::harness::${h}::tag
         }] ", "]
     }
 
@@ -2589,12 +2589,19 @@ oo::class create ::questlog::ui::SessionList {
         # a pixel past that stop puts the whole strip of aggregates on the next
         # one, a column right of the rows'. With nothing left for a label the
         # count keeps the strip in place on its own, so the joining space goes
-        # with the label.
+        # with the label. With the Agent column the first stop carries the
+        # heading's Agent cell, right-aligned, so the label stops a gap short
+        # of that cell's text.
+        set room $LabelMax
+        if {[llength $Agents]} {
+            set agent [my agent_text [dict keys [dict get [my node_aggregate $node 1] harnesses]]]
+            set room [expr {$room - [font measure QLList $agent] - $ColGap}]
+        }
         set fixed [expr {[font measure QLList "$marker "] \
                          + [font measure QLList $count_str] \
                          + [my indent_px $node]}]
         set full [my folder_label $node]
-        set label [my truncate_px $full [expr {$LabelMax - $fixed}] QLList]
+        set label [my truncate_px $full [expr {$room - $fixed}] QLList]
         set gap [expr {$label eq "" ? "" : " "}]
         set tags [list [list foldchevron 0 1]]
         # A project path is long and cut from the front of the aggregates, so a

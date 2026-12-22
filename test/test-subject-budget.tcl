@@ -280,6 +280,24 @@ check "a heading with a three-digit count stays within the budget" \
 check "and keeps the count it was cut for" \
     [regexp {\(130\)$} [dict get $res subject]] 1
 
+# With the Agent column the first stop carries the heading's Agent cell, so a
+# long label stops a gap short of that cell's text rather than at the stop.
+set ns [info object namespace $SL]
+set ${ns}::Agents {Claude Codex}
+set LONG /srv/work/a-long-organisation-name/magazines/skills/linkedin.com
+folder_at "-agent" $LONG 200
+set fid [$SL ensure_folder claude "-agent" $LONG]
+$SL node_set $fid children [list \
+    [$SL node_new session $fid a/1 [dict create size 1 harness claude]] \
+    [$SL node_new session $fid a/2 [dict create size 1 harness codex]]]
+set res [$SL folder_subject $fid]
+set cellw [font measure QLList [$SL agent_text {claude codex}]]
+check "with the Agent column a long heading stops short of its Agent cell" \
+    [expr {[font measure QLList [dict get $res subject]] + $cellw \
+           + [set ${ns}::ColGap] <= 200}] 1
+check "and is cut, with the reveal" [expr {[reveal_entry $res] ne ""}] 1
+set ${ns}::Agents {}
+
 ::questlog::path::_real_file delete -force $SAND
 if {$fails > 0} {
     puts "$fails failures"

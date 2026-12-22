@@ -127,9 +127,9 @@ check "it is the last column a narrow pane keeps" \
     [apply {{sl} { wm geometry . 360x600; update; lmap c [$sl laid_columns] { lindex $c 0 } }} $SL] agent
 wm geometry . 1400x800; update
 check "its header reads Agent" [lindex [lsearch -inline -index 0 [$SL column_spec] agent] 1] Agent
-check "a Claude Code session shows its harness" [cell $SL [$SL sid $c1] agent] "Claude Code"
+check "a Claude Code session shows its harness" [cell $SL [$SL sid $c1] agent] Claude
 check "a Codex thread shows its harness" [cell $SL [$SL sid $x1] agent] Codex
-check "a folder holding both shows both" [cell $SL $WFID agent] "Claude Code, Codex"
+check "a folder holding both shows both" [cell $SL $WFID agent] "Claude, Codex"
 check "a folder holding one shows that one" [cell $SL $GFID agent] Codex
 check "the strip has an agent filter" [winfo exists .s.lvt.attr_agent] 1
 check "the agent filter starts off" [$SL attr_filter_get agent] {}
@@ -145,15 +145,15 @@ $SL set_sort date
 $SL attr_filter_set agent [list Codex]
 check "the filter is active" [::questlog::listfilter::active_filters [$SL attr_filter_all]] agent
 check "excluding Codex leaves the Claude Code session" [session_order $SL] widgets-1.jsonl
-check "the mixed folder now shows one harness" [cell $SL $WFID agent] "Claude Code"
+check "the mixed folder now shows one harness" [cell $SL $WFID agent] Claude
 check "a folder left with no shown session drops from view" \
     [$SL node_field $GFID rendered] 0
-$SL attr_filter_set agent [list "Claude Code"]
+$SL attr_filter_set agent [list Claude]
 check "excluding Claude Code leaves the Codex threads" [lsort [session_order $SL]] \
     [lsort [list [file tail $x1] [file tail $x2]]]
 $SL attr_filter_set agent [list]
 check "clearing the filter shows every session again" [llength [session_order $SL]] 3
-check "and the folder both harnesses again" [cell $SL $WFID agent] "Claude Code, Codex"
+check "and the folder both harnesses again" [cell $SL $WFID agent] "Claude, Codex"
 check "the store audit is clean" [$SL audit] {}
 
 # ---- one store on disk -----------------------------------------------------------

@@ -356,13 +356,26 @@ proc ::questlog::ui::theme::build_chrome {} {
     # running / bookmarked checkbuttons and the model menubutton sit flat on the
     # #ececec band in the muted heading ink, brightening to full ink under the
     # pointer, so the strip reads as one row of controls rather than raised widgets.
+    # They sit closer than expand-all's padding would set them, so that the strip
+    # holds every one whole at the width the window opens at.
     ttk::style configure LV.TCheckbutton -background [c strip] -foreground [c muted] \
-        -borderwidth 0 -padding {6 0} -focuscolor [c strip]
+        -borderwidth 0 -padding {4 0} -focuscolor [c strip]
     ttk::style map LV.TCheckbutton \
         -background [list active [c strip] pressed [c strip]] \
         -foreground [list active [c ink] pressed [c ink]]
+    # A filter menubutton's label carries its own arrow, so the layout drops the
+    # theme's indicator, a second arrow beside it.
+    ttk::style layout LV.TMenubutton {
+        Menubutton.border -sticky nswe -children {
+            Menubutton.focus -sticky nswe -children {
+                Menubutton.padding -sticky we -children {
+                    Menubutton.label -side left -sticky {}
+                }
+            }
+        }
+    }
     ttk::style configure LV.TMenubutton -background [c strip] -foreground [c muted] \
-        -borderwidth 0 -padding {6 0} -relief flat
+        -borderwidth 0 -padding {4 0} -relief flat
     ttk::style map LV.TMenubutton \
         -background [list active [c strip] pressed [c strip]] \
         -foreground [list active [c ink] pressed [c ink]]

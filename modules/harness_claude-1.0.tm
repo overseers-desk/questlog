@@ -32,6 +32,7 @@ package require logman 2
 namespace eval ::harness::claude {}
 
 proc ::harness::claude::label {} { return "Claude Code" }
+proc ::harness::claude::tag {} { return Claude }
 
 # The shared cache stands in when the user's own store is absent.
 proc ::harness::claude::root {} {

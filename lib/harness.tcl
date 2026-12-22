@@ -21,6 +21,8 @@
 namespace eval ::questlog::harness {
     # entry -> {argument names, required, the answer of a harness without it}
     #   label           the name a reader knows the harness by
+    #   tag             a one-word name for it, for places too narrow for its
+    #                   label; a harness without one is known by its label
     #   root            the directory its session store lives in
     #   layout          the shape of the store under root, as a dict: levels,
     #                   a glob pattern per level of directories from root
@@ -98,6 +100,7 @@ namespace eval ::questlog::harness {
     #                   appending to it and never replacing it
     variable Interface {
         label          {{}       1 {}}
+        tag            {{}       0 {return [label]}}
         root           {{}       1 {}}
         layout         {{}       1 {}}
         owns_line      {{line}   1 {}}
