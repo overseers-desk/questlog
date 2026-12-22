@@ -4,7 +4,7 @@ namespace eval ::questlog::path {
     namespace export pretty_home display_label \
         list_all_projects candidate_cwds_for apply_plan \
         move_session bookmarkable set_bookmark clear_bookmark launch_cwd \
-        canon_dir container_tree
+        canon_dir resolved container_tree
 }
 
 # Architectural gate. Rename Tcl's `file` command and replace it with a
@@ -42,14 +42,23 @@ if {[info commands ::questlog::path::_real_file] eq ""} {
 # expands ~ nowhere - file normalize treats a leading ~ as an ordinary
 # relative segment - so a typed ~/x would ride through every comparison as
 # a literal and the bound would silently match nothing. Expand the tilde
-# here and normalize, so the predicates in ::questlog::scan only ever see
-# the same absolute form Claude Code records as a session cwd. A ~user for
+# here and resolve, so the predicates in ::questlog::scan only ever see
+# the form a session's folder_cwd is stamped in. A ~user for
 # an unknown user throws (the caller turns that into its own loud failure);
 # existence is not required, since scoping to a since-deleted directory is
 # how sessions of a removed repo are found.
 proc ::questlog::path::canon_dir {dir} {
     if {$dir eq ""} { return "" }
-    return [file normalize [file tildeexpand $dir]]
+    return [resolved [file tildeexpand $dir]]
+}
+
+# What identifies a directory wherever questlog keys or compares one: its
+# absolute path with every symbolic link followed, the last component
+# included, which `file normalize` leaves as written. Components past the
+# last one that exists stay as written, so a directory that is gone keeps the
+# path it had under its resolved living prefix.
+proc ::questlog::path::resolved {path} {
+    return [file dirname [file normalize [file join $path _]]]
 }
 
 # Display-only: abbreviate a leading $HOME to ~. The model keeps absolute

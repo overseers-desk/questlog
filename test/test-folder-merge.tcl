@@ -4,11 +4,15 @@
 # folders' sessions and adds them up once. The row's actions act on its
 # directory: a subtree bound loads both folders' sessions, a reveal opens the
 # directory, and a drop moves a session into the directory's own store folder.
+# A directory is its path with every symlink followed, the last component
+# included, so a bound given in either spelling is the same bound.
 #
 # The corpus, under a sandbox $HOME (every name fictional):
 #   ~/src/widgets          one session, run from this spelling
 #   ~/work/widgets         one session; ~/work is a symlink to ~/src
 #   ~/src/gears            one session, the one moved onto the widgets row
+#   ~/src/gizmo            one session, run from this spelling
+#   ~/gizmo                one session; ~/gizmo itself is a symlink to ~/src/gizmo
 
 package require Tcl 9
 package require Tk
@@ -53,12 +57,18 @@ proc write_session {cwd name ago} {
 set WIDGETS [file join $SAND src widgets]
 set GEARS   [file join $SAND src gears]
 set VIA     [file join $SAND work widgets]
+set GIZMO   [file join $SAND src gizmo]
+set GLINK   [file join $SAND gizmo]
 ::questlog::path::_real_file mkdir $WIDGETS
 ::questlog::path::_real_file mkdir $GEARS
+::questlog::path::_real_file mkdir $GIZMO
 ::questlog::path::_real_file link -symbolic [file join $SAND work] [file join $SAND src]
+::questlog::path::_real_file link -symbolic $GLINK $GIZMO
 set w1 [write_session $WIDGETS widgets-1 1]
 set w2 [write_session $VIA     widgets-2 2]
 set g1 [write_session $GEARS   gears-1   3]
+set z1 [write_session $GIZMO   gizmo-1   4]
+set z2 [write_session $GLINK   gizmo-2   5]
 
 set SL ""
 # The GUI's scanner: no transcript peek, the cache warmed from each row's cwd.
@@ -110,11 +120,13 @@ proc folder_keys {} {
 
 scan_with [dict create since 30d]
 set WKEY [file normalize $WIDGETS]
+set ZKEY [file normalize $GIZMO]
 
 # ---- one row for the directory --------------------------------------------
 check "the two sessions sit in two store folders" \
     [expr {[$SL sget $w1 folder] ne [$SL sget $w2 folder]}] 1
-check "one folder row for each directory" [folder_keys] [lsort [list $WKEY [file normalize $GEARS]]]
+check "one folder row for each directory" [folder_keys] \
+    [lsort [list $WKEY [file normalize $GEARS] $ZKEY]]
 check "both sessions sit under the widgets row" \
     [list [$SL session_folder $w1] [$SL session_folder $w2]] [list $WKEY $WKEY]
 check "the row is labelled by its directory" [$SL folder_label [$SL fid $WKEY]] ~/src/widgets
@@ -142,6 +154,23 @@ check "under that bound both store folders' sessions load, the other project's d
     [loaded] {widgets-1.jsonl widgets-2.jsonl}
 scan_with [dict create since 30d]
 
+# ---- a project directory that is itself a symlink (issue #84's case) -------
+check "the gizmo sessions sit in two store folders" \
+    [expr {[$SL sget $z1 folder] ne [$SL sget $z2 folder]}] 1
+check "both sit under one row, keyed by the directory the link leads to" \
+    [list [$SL session_folder $z1] [$SL session_folder $z2]] [list $ZKEY $ZKEY]
+check "the row counts both" [dict get [$SL node_aggregate [$SL fid $ZKEY]] count] 2
+check "a bound in either spelling is the same bound" \
+    [list [::questlog::path::canon_dir $GLINK] [::questlog::path::canon_dir ~/gizmo]] \
+    [list $ZKEY $ZKEY]
+foreach spelling [list $GIZMO $GLINK] {
+    scan_with [dict create since 30d subtree [list [::questlog::path::canon_dir $spelling]]]
+    check "a bound given as [::questlog::path::pretty_home $spelling] loads both gizmo sessions" \
+        [loaded] {gizmo-1.jsonl gizmo-2.jsonl}
+}
+scan_with [dict create since 30d]
+check "the store audit is clean after the gizmo bounds" [$SL audit] {}
+
 # ---- move ----------------------------------------------------------------------
 # A drop of a session already filed under the row moves nothing.
 ::questlog::ui::app::on_drop_move [list $w2] $WKEY
@@ -156,7 +185,7 @@ check "a drop from another project raises nothing" $::refused ""
 check "the file moved into the directory's own store folder" \
     [list [file isfile $moved] [file isfile $g1]] {1 0}
 check "the row now holds three sessions" [dict get [$SL node_aggregate [$SL fid $WKEY]] count] 3
-check "the emptied project's row is gone" [folder_keys] [list $WKEY]
+check "the emptied project's row is gone" [folder_keys] [lsort [list $WKEY $ZKEY]]
 check "the store audit is clean after the move" [$SL audit] {}
 
 ::questlog::path::_real_file delete -force $SAND

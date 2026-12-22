@@ -885,7 +885,7 @@ proc ::questlog::ui::app::restamp_subtree {} {
         set cwd [$Scan folder_cwd [$SessionList sget $path harness] \
                      [$SessionList sget $path folder]]
         if {$cwd eq ""} continue
-        $SessionList sset $path folder_cwd [file normalize $cwd]
+        $SessionList sset $path folder_cwd [::questlog::path::resolved $cwd]
         if {![::questlog::scan::row_in_bounds $PrevSnapshot \
                 [$SessionList payload_bounds_row $path]]} {
             $SessionList forget_session $path

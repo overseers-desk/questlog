@@ -2292,7 +2292,7 @@ oo::class create ::questlog::ui::SessionList {
         set raw [list $harness $folder]
         if {[my has_folder $raw]} { return $raw }
         if {$cwd eq ""} { set cwd [{*}$ResolveFolder $harness $folder] }
-        return [expr {$cwd eq "" ? $raw : [file normalize $cwd]}]
+        return [expr {$cwd eq "" ? $raw : [::questlog::path::resolved $cwd]}]
     }
 
     # The node of folder_key's folder, created when absent; returns its id.
@@ -2608,7 +2608,7 @@ oo::class create ::questlog::ui::SessionList {
         set dir [my node_pget $fid dir]
         if {$dir ne "" || [my node_pget $fid name] eq ""} { return $dir }
         set cwd [{*}$ResolveFolder [my node_pget $fid harness] [my node_pget $fid name]]
-        return [expr {$cwd eq "" ? "" : [file normalize $cwd]}]
+        return [expr {$cwd eq "" ? "" : [::questlog::path::resolved $cwd]}]
     }
 
     # Open or shut a folder: the base class's expand draws what is due under it,
@@ -2699,7 +2699,7 @@ oo::class create ::questlog::ui::SessionList {
                 if {[my has_folder [list $harness $folder]]} continue
                 set cwd [{*}$ResolveFolder $harness $folder]
                 if {$cwd eq ""} continue
-                set dir [file normalize $cwd]
+                set dir [::questlog::path::resolved $cwd]
                 if {[my has_folder $dir] || [dict exists $rest $dir]} continue
                 dict set rest $dir [dict create key $dir dir $dir \
                     label [::questlog::path::pretty_home $dir] parent ""]
@@ -3733,7 +3733,7 @@ oo::class create ::questlog::ui::SessionList {
         my node_pset $sid bookmarked [file executable $new_path]
         my node_pset $sid mtime [file mtime $new_path]
         my node_pset $sid size [file size $new_path]
-        my node_pset $sid folder_cwd [file normalize $new_cwd]
+        my node_pset $sid folder_cwd [::questlog::path::resolved $new_cwd]
         # The subagent transcripts moved with the session (path::move_session),
         # each keeping its place relative to the session's folder: re-key its
         # PathNode entry, node key, folder and parent_path so apply_child_cost's
@@ -3983,7 +3983,9 @@ oo::class create ::questlog::ui::SessionList {
     # to its encoded folder name, the same evidence the scanner's walk uses.
     method member_in_subtree {member subtree} {
         set cwd [dict getdef $member cwd ""]
-        if {$cwd ne ""} { return [::questlog::scan::in_subtree_of $cwd $subtree] }
+        if {$cwd ne ""} {
+            return [::questlog::scan::in_subtree_of [::questlog::path::resolved $cwd] $subtree]
+        }
         set path [dict get $member path]
         if {[my has_session $path]} {
             return [::questlog::scan::row_subtree_match \

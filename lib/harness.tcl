@@ -178,11 +178,11 @@ proc ::questlog::harness::has {name entry} {
 # named on the command line may lie under no store). Rows and worker jobs
 # carry their harness, so only an entry point that is handed a bare path asks.
 proc ::questlog::harness::of_file {path} {
-    set p [resolved $path]
+    set p [::questlog::path::resolved $path]
     foreach name [names] {
         set root [::harness::${name}::root]
         if {$root eq ""} continue
-        set r [resolved $root]/
+        set r [::questlog::path::resolved $root]/
         if {[string equal -length [string length $r] $r $p]} { return $name }
     }
     if {[catch {open $path r} fh]} { return "" }
@@ -194,10 +194,4 @@ proc ::questlog::harness::of_file {path} {
         if {[::harness::${name}::owns_line $line]} { return $name }
     }
     return ""
-}
-
-# A path with every symbolic link followed, its last component included, which
-# `file normalize` leaves as written: a store root is often itself a link.
-proc ::questlog::harness::resolved {path} {
-    return [file dirname [file normalize [file join $path _]]]
 }

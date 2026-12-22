@@ -6,6 +6,7 @@
 package require Tcl 9
 set ROOT [file dirname [file dirname [file normalize [info script]]]]
 source [file join $ROOT lib harness.tcl]
+source [file join $ROOT lib path.tcl]
 
 set fails 0
 proc check {name got want} {
@@ -19,9 +20,9 @@ proc check {name got want} {
 
 set tmp [file join [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}] \
     ql-harness-[pid]]
-file delete -force $tmp
-file mkdir [file join $tmp mods] [file join $tmp store deep] [file join $tmp elsewhere]
-file link -symbolic [file join $tmp link] [file join $tmp store]
+::questlog::path::_real_file delete -force $tmp
+::questlog::path::_real_file mkdir [file join $tmp mods] [file join $tmp store deep] [file join $tmp elsewhere]
+::questlog::path::_real_file link -symbolic [file join $tmp link] [file join $tmp store]
 
 proc module {dir name body} {
     set fh [open [file join $dir harness_$name-1.0.tm] w]
@@ -84,7 +85,7 @@ dict unset ::questlog::harness::Interface nickname
 # nothing behind.
 proc refusal {name body} {
     set dir [file join $::tmp bad-$name]
-    file mkdir $dir
+    ::questlog::path::_real_file mkdir $dir
     module $dir $name $body
     set i [interp create]
     $i eval [list source [file join $::ROOT lib harness.tcl]]
@@ -109,7 +110,7 @@ check "a proc the table does not name is refused" [refusal typo {
     proc ::harness::typo::owns_lines {line} { return 0 }
 }] "harness typo: owns_lines is not an entry of the harness interface"
 
-file delete -force $tmp
+::questlog::path::_real_file delete -force $tmp
 if {$fails > 0} { puts "$fails failures"; exit 1 }
 puts "all tests passed"
 exit 0

@@ -247,7 +247,7 @@ proc ::questlog::scan::row_subtree_match {row subtree_list} {
     }
     set cwd_hint [dict getdef $row cwd_hint ""]
     if {$cwd_hint ne ""} {
-        return [in_subtree_of $cwd_hint $subtree_list]
+        return [in_subtree_of [::questlog::path::resolved $cwd_hint] $subtree_list]
     }
     return [folder_subtree_candidate [dict get $row harness] [dict get $row folder] \
         $subtree_list]
@@ -661,7 +661,7 @@ oo::class create ::questlog::Scan {
     method placed_within {harness folder subtree_list} {
         set key [list $harness $folder]
         if {![dict exists $Folders $key]} { return 0 }
-        return [::questlog::scan::in_subtree_of [file normalize [dict get $Folders $key]] \
+        return [::questlog::scan::in_subtree_of [::questlog::path::resolved [dict get $Folders $key]] \
                     $subtree_list]
     }
 
@@ -729,9 +729,9 @@ oo::class create ::questlog::Scan {
     }
 
     # Stamp a row with folder_cwd: the directory its project folder resolves
-    # to, normalized so a symlinked recorded spelling compares equal to a
-    # canon_dir-normalized subtree bound (a directory that is gone normalizes
-    # as far as its living prefix reaches), or "" when the folder is
+    # to, in path::resolved's form, so every spelling of it compares equal to
+    # a canon_dir subtree bound (a directory that is gone resolves as far as
+    # its living prefix reaches), or "" when the folder is
     # unresolvable (the encoded basename is ambiguous and no transcript names
     # it). row_subtree_match reads the field as the residence
     # authority; the stamping lives here because Scan owns the resolver and
@@ -742,7 +742,7 @@ oo::class create ::questlog::Scan {
     method stamp_subtree {row} {
         if {[dict exists $row folder_cwd]} { return $row }
         set cwd [my resolve_folder [dict get $row harness] [dict get $row folder]]
-        if {$cwd ne ""} { set cwd [file normalize $cwd] }
+        if {$cwd ne ""} { set cwd [::questlog::path::resolved $cwd] }
         dict set row folder_cwd $cwd
         return $row
     }
