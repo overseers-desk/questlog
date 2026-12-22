@@ -370,10 +370,11 @@ set pool [::questlog::cli::main::worker_pool 2]
 check "cli pool: the toy is a member in a worker" \
     [dict get [::questlog::cli::main::run_jobs $pool \
         [dict create n {::questlog::harness::names}]] n] $NAMES
+set r [::questlog::cli::main::run_jobs $pool [dict create \
+    a {::questlog::harness::has toy resume} b {::questlog::harness::has toy tag} \
+    c {::harness::toy::tag}]]
 check "cli pool: with its own entries and the table's defaults" \
-    [dict values [::questlog::cli::main::run_jobs $pool [dict create \
-        a {::questlog::harness::has toy resume} b {::questlog::harness::has toy tag} \
-        c {::harness::toy::tag}]]] {1 0 Toy}
+    [lmap k {a b c} { dict get $r $k }] {1 0 Toy}
 # scan_file's answer for every session from the pool, in PATHS order.
 proc pooled {pool clauses} {
     set jobs [dict create]
