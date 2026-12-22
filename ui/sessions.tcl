@@ -3396,7 +3396,7 @@ oo::class create ::questlog::ui::SessionList {
     method is_running {uuid} { return [dict exists $RunningSet $uuid] }
 
     # Re-derive the running glyph for every shown session from a fresh
-    # running set (ui::live::running_sessions) and re-apply the running-only / bookmarked-only filter to
+    # running set and re-apply the running-only / bookmarked-only filter to
     # the loaded model (hiding rows that no longer pass, showing rows that
     # now do). In plain browse it also surfaces a newly-started running
     # session that the scan has not reached yet; under running-only it is a

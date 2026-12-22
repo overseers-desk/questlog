@@ -820,7 +820,6 @@ proc ::questlog::ui::app::bounds_status {} {
 proc ::questlog::ui::app::corpus_count {} {
     set n 0
     foreach harness [::questlog::harness::names] {
-        if {![::questlog::harness::has $harness bookmark]} continue
         set root [::harness::${harness}::root]
         if {![file isdirectory $root]} continue
         foreach folder [glob -nocomplain -directory $root -type d -- *] {

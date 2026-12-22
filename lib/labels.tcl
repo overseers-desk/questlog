@@ -5,10 +5,12 @@ package require logman
 package require tallyman
 
 # ::questlog::labels - what each session waits on, as one state ordered by the
-# user's effort to move it (ready, needs_answer, blocked, handed_on, done), asked of the
-# session's harness's classifier from the session's first prompt, its last prompts and its last reply, and kept as one
-# JSON file per session uuid under the XDG state directory. Derived data: losing a file costs a re-run. The scanner never
-# reads the store, so session data keeps its one home in the list's node store.
+# user's effort to move it (ready, needs_answer, blocked, handed_on, done),
+# asked of the session's harness's classifier from the session's first prompt,
+# its last prompts and its last reply, and kept as one JSON file per session
+# uuid under the XDG state directory. Derived data: losing a file costs a
+# re-run. The scanner never reads the store, so session data keeps its one
+# home in the list's node store.
 
 namespace eval ::questlog::labels {
     variable MAX_RUNNING 4

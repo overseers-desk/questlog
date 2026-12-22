@@ -47,7 +47,7 @@ namespace eval ::questlog::harness {
     #                   {id pid start cwd path}: start is the process start
     #                   time as recorded, which ui/live.tcl checks against the
     #                   process table, and path is where the session writes
-    #   bookmark        1: a session file is never replaced, so its
+    #   bookmark        1 iff a session file is never replaced, so its
     #                   owner-execute bit can hold a bookmark
     # A plan is a list of steps that lib/path.tcl's apply_plan carries out:
     # {append path text}, {mkdir dir}, {rename from to}.

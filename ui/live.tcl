@@ -23,7 +23,8 @@ namespace eval ::questlog::ui::live {
 # move) and use the path only to scan a freshly-started session into view.
 # The cwd is the project the session runs in, as the registry recorded it: it
 # names a live session for a reader (the list's cut banner) without opening
-# its transcript.
+# its transcript. A registry that lists a session twice yields it once here,
+# the dict being keyed by id.
 #
 # This is the Running filter's whole membership, and it owes nothing to the
 # search: a session running right now is here whether or not the search's

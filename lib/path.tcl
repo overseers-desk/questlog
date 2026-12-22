@@ -132,9 +132,12 @@ proc ::questlog::path::apply_plan {plan} {
         lassign $step op a b
         switch -- $op {
             append {
-                set fh [open $a a]
-                chan configure $fh -encoding utf-8 -translation lf
-                puts -nonewline $fh $b
+                # One write call, so another writer's append cannot land
+                # inside the text.
+                set bytes [encoding convertto utf-8 $b]
+                set fh [open $a ab]
+                chan configure $fh -buffersize [expr {max(4096, [string length $bytes] + 1)}]
+                puts -nonewline $fh $bytes
                 close $fh
             }
             mkdir {

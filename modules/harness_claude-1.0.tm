@@ -110,8 +110,9 @@ proc ::harness::claude::classify {prompt} {
 }
 
 # The custom-title record is what Claude Code's own picker reads; the
-# agent-name record is the name questlog's list shows. One append of both
-# lines stays under PIPE_BUF, so it is atomic against a live session's own.
+# agent-name record is the name questlog's list shows. Both lines are one
+# append step, to be written in one call, so that a live session's own appends
+# cannot land between them.
 proc ::harness::claude::rename_plan {path custom name} {
     set id [_json_string [session_id $path]]
     set text "{\"type\":\"custom-title\",\"customTitle\":[_json_string $custom],\"sessionId\":$id}\n"
