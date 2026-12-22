@@ -24,8 +24,9 @@ namespace eval ::questlog::ui {
 # context occupancy of the transcript's final request against its model's
 # window, how full the session is if resumed; Model is the session's last
 # non-sidechain assistant model and is not sortable (the per-session sort
-# keys are numeric, and a model name has none). The actions column carries the
-# row's "⋯" overflow control and is not sortable.
+# keys are numeric, and a model name has none), and its sample is the shape of
+# a label, a name and a version. The actions column carries the row's "⋯"
+# overflow control and is not sortable.
 #
 # Agent names the harness that wrote the session, and on a folder row every
 # harness whose sessions it holds, each by its tag; it sorts as text. It sits
@@ -42,7 +43,7 @@ proc ::questlog::ui::session_columns {{agents {}}} {
         {duration Duration {0:00:00}          right 1}
         {ah       A/H      {999.9}            right 1}
         {context  Ctx%     {100%}             right 1}
-        {model    Model    {Sonnet 4.6}       right 0}
+        {model    Model    {Xxxxxx 9.99}      right 0}
         {actions  {}       {⋯}                right 0}
     }
     if {[llength $agents]} {
