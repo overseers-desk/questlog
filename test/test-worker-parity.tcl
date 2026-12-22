@@ -37,9 +37,9 @@ proc check {name a b} {
     }
 }
 
-# A fixture session exercising each cap path: a content block past content_cap,
-# a long tool_use parameter, a tool_result, and an edit on a
-# known path. NEEDLE appears in several block kinds so a terms search matches.
+# A fixture session holding a content block past content_cap, a long tool_use
+# parameter, a tool_result, and an edit on a known path. NEEDLE appears in
+# several block kinds so a terms search matches.
 set long [string repeat "x" 500]
 set bigparam [string repeat "p" 200]
 set fix [file join [file dirname [info script]] _parity_fixture.jsonl]
@@ -88,7 +88,7 @@ set rec [::harness::claude::_parse_line "{\"type\":\"assistant\",\"message\":{\"
 set leaf [::questlog::match::kw_leaf echo {} 0]
 set main_rh   [::questlog::match::leaf_record_hit $leaf $rec 1]
 set worker_rh [thread::send $tid [list ::questlog::match::leaf_record_hit $leaf $rec 1]]
-check "leaf_record_hit parity (cap path)" $main_rh $worker_rh
+check "leaf_record_hit parity (rendered tool_use)" $main_rh $worker_rh
 
 thread::release $tid
 file delete $fix

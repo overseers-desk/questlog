@@ -337,7 +337,7 @@ proc ::questlog::ui::app::onboarding_words {} {
         "questlog reads [::questlog::harness::listed $stores] on this machine; nothing leaves it."]
 }
 
-# What the status bar calls the sessions questlog reads.
+# What the status line and the search summary call the sessions questlog reads.
 proc ::questlog::ui::app::sessions_noun {} {
     return "[::questlog::harness::labels [::questlog::harness::shown]] CLI sessions"
 }

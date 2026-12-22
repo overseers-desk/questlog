@@ -9,7 +9,7 @@ package require Tcl 9
 # directory is the conventional home for a tool to register itself. COMMAND below
 # is the single source of the file's content, and `text` is that content with
 # the harnesses of this launch written in. Every launch keeps the installed
-# file equal to it: when the file is missing or differs, it is rewritten.
+# file equal to `text`: when the file is missing or differs, it is rewritten.
 # "Current" means byte-for-byte equal to `text`, so there is no version stamp to
 # maintain and no per-release judgement about whether the command changed. A
 # same-named skill, if the user keeps one, supersedes the command and the refresh
