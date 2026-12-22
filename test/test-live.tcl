@@ -69,6 +69,16 @@ check alive_path \
     $LIVEHOME/.claude/projects/-home-test-code-foo/alive-uuid.jsonl \
     [dict get $running alive-uuid]
 
+# A session run from a directory whose project folder is a symlink to another is
+# held under that folder's own name, which is where the list has it.
+::questlog::path::_real_file mkdir $LIVEHOME/.claude/projects/-srv-own
+::questlog::path::_real_file link -symbolic $LIVEHOME/.claude/projects/-srv-second -srv-own
+write_rec second.json $me second-uuid /srv/second $mystart
+check second_name_path \
+    $LIVEHOME/.claude/projects/-srv-own/second-uuid.jsonl \
+    [dict get [::questlog::ui::live::running_uuids] second-uuid]
+::questlog::path::_real_file delete [file join $sdir second.json]
+
 # ---- a session under another ~/.claude* profile --------------------
 # It counts as running, and its path is under the current profile's projects
 # root, not the launching profile's.

@@ -36,7 +36,8 @@ namespace eval ::questlog::ui::live {
 # registry two profiles share by symlink yields each uuid once. The path is
 # still under questlog's own projects_root, never the launching profile's:
 # where profiles share one projects/ (by symlink) that names the file the list
-# holds, and a different spelling of it would not match the row's path.
+# holds, and a different spelling of it would not match the row's path. For the
+# same reason the project folder goes by its own name (own_folder).
 proc ::questlog::ui::live::running_sessions {} {
     set out [dict create]
     foreach dir [registry_dirs] {
@@ -51,8 +52,9 @@ proc ::questlog::ui::live::running_sessions {} {
             set cwd ""
             regexp {"cwd":"([^"]+)"} $txt -> cwd
             if {![proc_alive_matching $pid $procstart]} continue
-            set path [file join [::questlog::path::projects_root] \
-                          [::questlog::path::encode_cwd $cwd] $uuid.jsonl]
+            set folder [::questlog::path::own_folder \
+                [file join [::questlog::path::projects_root] [::questlog::path::encode_cwd $cwd]]]
+            set path [file join $folder $uuid.jsonl]
             dict set out $uuid [dict create path $path cwd $cwd]
         }
     }

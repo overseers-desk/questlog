@@ -139,6 +139,17 @@ set n [$Scan poll_arrivals]
 check "new-folder arrival modelled" [$SL has_session $sessB] 1
 check "root pass reported one file" $n 1
 
+# --- 2b. A symlink to a listed folder is that folder under a second name: the
+# root pass takes no new folder from it, and its sessions are not modelled again.
+foreach d [list $PROOT $dirA $dirB] { file mtime $d [expr {$NOW - 100}] }
+$Scan poll_arrivals
+set second [file join $PROOT -second-name]
+::questlog::path::_real_file link -symbolic $second [file tail $dirA]
+set n [$Scan poll_arrivals]
+check "a second name for a listed folder models nothing" \
+    [list $n [$SL has_session [file join $second [file tail $sessA]]]] {0 0}
+::questlog::path::_real_file delete $second
+
 # --- 3. Quiescent corpus: the dir-mtime memo suppresses the globs, so the poll
 # reads nothing and reports zero. Backdate the folders past the same-second guard
 # and warm the memo first, so the second poll truly rests on the memo.

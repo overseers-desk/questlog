@@ -469,7 +469,8 @@ proc ::questlog::ui::app::bookmarked_members {} {
     set out [dict create]
     set root [::questlog::path::projects_root]
     if {![file isdirectory $root]} { return $out }
-    foreach folder [glob -nocomplain -directory $root -type d -- *] {
+    foreach folder [::questlog::path::distinct_folders \
+            [glob -nocomplain -directory $root -type d -- *]] {
         foreach path [glob -nocomplain -directory $folder -- *.jsonl] {
             if {![file executable $path]} continue
             dict set out [file rootname [file tail $path]] [dict create path $path]
@@ -811,7 +812,8 @@ proc ::questlog::ui::app::corpus_count {} {
     set root [::questlog::path::projects_root]
     if {![file isdirectory $root]} { return 0 }
     set n 0
-    foreach folder [glob -nocomplain -directory $root -type d -- *] {
+    foreach folder [::questlog::path::distinct_folders \
+            [glob -nocomplain -directory $root -type d -- *]] {
         incr n [llength [glob -nocomplain -directory $folder -- *.jsonl]]
     }
     return $n

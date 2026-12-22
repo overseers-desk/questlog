@@ -618,10 +618,15 @@ oo::class create ::questlog::Scan {
         # lossy); row_subtree_match confirms each kept row. An empty subtree
         # walks every folder (the show-all path).
         set subtree [dict getdef $snapshot subtree {}]
+        set folders [glob -nocomplain -directory $root -type d -- *]
+        if {[llength $subtree] > 0} {
+            set folders [lmap folder $folders {
+                if {![::questlog::scan::folder_subtree_candidate [file tail $folder] $subtree]} continue
+                set folder
+            }]
+        }
         set pairs [list]
-        foreach folder [glob -nocomplain -directory $root -type d -- *] {
-            if {[llength $subtree] > 0 \
-                && ![::questlog::scan::folder_subtree_candidate [file tail $folder] $subtree]} continue
+        foreach folder [::questlog::path::distinct_folders $folders] {
             foreach f [glob -nocomplain -directory $folder -- *.jsonl] {
                 # Vanished between glob and stat (transcript pruning): skip.
                 if {[catch {file mtime $f} m]} continue
@@ -855,7 +860,8 @@ oo::class create ::questlog::Scan {
         catch {file mtime $root} rootm
         if {![dict exists $DirMtime $root] || [dict get $DirMtime $root] ne $rootm
             || $rootm >= [clock seconds] - 2} {
-            foreach child [glob -nocomplain -directory $root -type d -- *] {
+            foreach child [::questlog::path::distinct_folders \
+                    [glob -nocomplain -directory $root -type d -- *]] {
                 if {![dict exists $DirMtime $child]} { dict set DirMtime $child "" }
             }
             foreach dir [dict keys $DirMtime] {

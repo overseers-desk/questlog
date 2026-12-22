@@ -119,6 +119,31 @@ proc ::questlog::path::display_label {cwd folder_basename {parent_cwd ""}} {
     return [string range $cwd [string length $pre] end]
 }
 
+# A project folder under its own name. One that is a symlink to another is that
+# folder under a second name, with the same transcripts in it.
+proc ::questlog::path::own_folder {folder} {
+    set real [_resolved $folder]
+    set own [file join [file dirname $folder] [file tail $real]]
+    return [expr {[_resolved $own] eq $real ? $own : $folder}]
+}
+
+# These project folders, each once: a second name gives way to the folder's own
+# where both are here, since walking both would list, price and total the same
+# sessions twice.
+proc ::questlog::path::distinct_folders {folders} {
+    return [lmap f $folders {
+        set own [own_folder $f]
+        if {$own ne $f && $own in $folders} continue
+        set f
+    }]
+}
+
+# A directory's path with every symlink followed. file normalize leaves the last
+# component as it finds it, so it is handed one more to leave.
+proc ::questlog::path::_resolved {dir} {
+    return [file dirname [file normalize [file join $dir _]]]
+}
+
 # Every project folder basename on disk under ~/.claude/projects/, sorted:
 # what exists whether or not the session list has loaded a session from it.
 proc ::questlog::path::list_all_projects {} {
