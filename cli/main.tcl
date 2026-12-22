@@ -821,9 +821,13 @@ proc ::questlog::cli::main::run {q} {
     # loop below, so a few of these costs go unused - the parallel pass more than
     # pays for that. The output loop reads each cost from here rather than
     # computing it inline.
+    # A session's subagents are listed once, here: one that starts while the
+    # costs run has none to read below.
     set cost_jobs [dict create]
+    set subagents_of [dict create]
     dict for {pp gd} $session_groups {
-        foreach cp [linsert [lmap sub [$scan subagents_for $pp] {dict get $sub path}] 0 $pp] {
+        dict set subagents_of $pp [$scan subagents_for $pp]
+        foreach cp [linsert [lmap sub [dict get $subagents_of $pp] {dict get $sub path}] 0 $pp] {
             if {$accrued} {
                 dict set cost_jobs $cp [list ::questlog::cost::accrue_window $cp $acc_lo $acc_hi]
             } else {
@@ -872,7 +876,7 @@ proc ::questlog::cli::main::run {q} {
         # can be dropped (and never counted) if nothing in it landed in the window.
         set subagents_list [list]
         set sub_totals [::questlog::cli::main::totals_zero]
-        foreach sub [$scan subagents_for $parent_path] {
+        foreach sub [dict get $subagents_of $parent_path] {
             set sub_path [dict get $sub path]
             set sub_cost_info [dict get $costs $sub_path]
             # In accrued mode drop a subagent with no in-window spend.
