@@ -6,7 +6,7 @@
 # left it two files, and a compressed thread where zstd is installed. Each is
 # one row with its id, name, directory, origin, turn count and previews; a
 # Claude Code session run in the same directory shares the thread's folder
-# object in --json; `show` finds a thread by id and prints its newest file;
+# object in --json; `show` finds a thread by id and prints the whole thread;
 # and without zstd a compressed thread is still listed. Headless, no Tk. Run:
 #   tclsh9.0 test/test-harness-codex.tcl
 package require Tcl 9
@@ -184,8 +184,8 @@ check "an exec run is headless, its prompt a turn" \
     [row $exec] [list $EXEC "" $DIR2 headless 1 "summarise the log" "summarise the log" "a short summary"]
 check "the review subagent's thread is headless, its brief no turn" \
     [row $guard] [list $GUARD "" $DIR headless 0 "" "" "approve"]
-check "the newer file of a rewound thread" \
-    [row $second] [list $REWOUND "" $DIR interactive 1 "second try" "second try" "second answer"]
+check "a rewound thread's row begins where the thread did and ends in its newer file" \
+    [row $second] [list $REWOUND "" $DIR interactive 3 "first try" "second try" "second answer"]
 check "a compressed thread is read [expr {$HAVE_ZSTD ? {through zstd} : {(zstd absent: plain)}}]" \
     [row $zipped] [list $ZIPPED "" $DIR3 interactive 1 "old work" "old work" "old answer"]
 
@@ -238,8 +238,8 @@ foreach f $doc { foreach s [dict get $f sessions] { if {[dict get $s harness] eq
 check "five threads in all" $n 5
 
 set code [catch {exec [info nameofexecutable] $QL show $REWOUND} msg]
-check "show finds a thread by id and prints its newest file" \
-    [list $code [string match "*second try*second answer*" $msg] [string match "*first try*" $msg]] {0 1 0}
+check "show finds a thread by id and prints the whole thread" \
+    [list $code [string match "*first try*second try*second answer*" $msg]] {0 1}
 
 ::questlog::path::_real_file delete -force $SAND
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]

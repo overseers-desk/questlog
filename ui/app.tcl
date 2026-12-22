@@ -1134,17 +1134,18 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
         set new_path [::questlog::path::move_session $harness $src_path $dst_cwd]
     }
     $SessionList relocate_card $src_path $new_path $new_folder $dst_cwd
-    viewer_follow $harness $src_path $new_path
+    viewer_follow $harness $src_path $new_path 0
 }
 
 # When the open session is the one moved, or whose row followed it to a new
 # file, follow it in the viewer too, so its ⋯ verbs act on the new location
 # instead of the vanished old path (Move would no-op, Bookmark/Rename would
-# throw). A subagent transcript of the moved parent counts: it moved with the
+# throw); after a row's follow (reread 1) the viewer reads the session again.
+# A subagent transcript of the moved parent counts: it moved with the
 # parent, keeping its place relative to the parent's folder, so a child open in
 # the viewer must repoint to its new path under the parent's new residence. The
 # bottom bar's path line tracks the same move.
-proc ::questlog::ui::app::viewer_follow {harness src_path new_path} {
+proc ::questlog::ui::app::viewer_follow {harness src_path new_path {reread 1}} {
     variable Viewer
     variable ViewerPath
     if {[info exists Viewer] && $Viewer ne ""} {
@@ -1157,7 +1158,7 @@ proc ::questlog::ui::app::viewer_follow {harness src_path new_path} {
                 [string length [file dirname $src_path]] end]
         }
         if {$new_vp ne ""} {
-            $Viewer relocate $new_vp
+            $Viewer relocate $new_vp $reread
             set ViewerPath $new_vp
             refresh_status
         }

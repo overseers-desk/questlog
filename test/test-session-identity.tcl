@@ -4,9 +4,10 @@
 # in its own date directory or another, keeps one row, now at the newer file,
 # with its selection, pin and anchor; an older file arriving after the newer
 # one does not displace it; a rollout compressed to .jsonl.zst takes the row
-# with it; the open viewer follows. A Claude Code session and a Codex thread
-# given one id are two rows, and the running set, the bookmark sweep and the
-# filter cut tell them apart. The corpus, under a sandbox $HOME, is invented.
+# with it; the open viewer follows and reads the thread again. A Claude Code
+# session and a Codex thread given one id are two rows, and the running set,
+# the bookmark sweep and the filter cut tell them apart. The corpus, under a
+# sandbox $HOME, is invented.
 
 package require Tcl 9
 package require Tk
@@ -137,12 +138,16 @@ set x1b [rollout $WIDGETS 1 1 02 "rewound ask" 20]
 arrive $x1b
 check "a newer file in the same directory: one row" [thread_paths 1] [list $x1b]
 check "the row is the same node" [$SL session_node $x1b] $sid
-check "the row is read from the new file" [$SL sget $x1b first_user] "rewound ask"
+check "the row is read again, its last prompt the new file's" \
+    [list [$SL sget $x1b first_user] [$SL sget $x1b last_user]] {{first ask} {rewound ask}}
 check "its cost is left to be derived for the new path" [$SL sget $x1b cost] ""
 check "the selection is kept" [$SL selection_paths] [list $x1b]
 check "the pin is kept" [dict exists [set ${NS}::Pinned] $sid] 1
 check "the anchor is kept" [set ${NS}::SelectAnchor] $sid
 check "the open viewer follows the thread" [$VW current_path] $x1b
+update
+check "and reads it again: the new file's prompt shows" \
+    [expr {[[$VW textwidget] search -elide "rewound ask" 1.0 end] ne ""}] 1
 check "the store audit is clean" [$SL audit] {}
 
 set x1c [rollout $WIDGETS 1 2 03 "rewound again" 10]

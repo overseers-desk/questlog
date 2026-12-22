@@ -891,11 +891,16 @@ oo::class create ::questlog::ui::Viewer {
     # The open session is now at another path (a list move of the shown session,
     # or its row following it to a newer file): follow it so the ⋯ verbs
     # (Move/Bookmark/Rename act on $Path) and the growth watch hit the new
-    # location. Nothing re-renders, so after a follow the pane still shows
-    # what it read from the old file.
-    method relocate {new_path} {
+    # location. reread 1 reads the session again from there, for a newer
+    # file, whose content the old path never held; a move leaves the pane as
+    # it is.
+    method relocate {new_path {reread 0}} {
         if {$Path eq ""} return
         set Path $new_path
+        if {!$reread} return
+        set WatchSize [expr {[catch {file size $Path} sz] ? 0 : $sz}]
+        set WatchDirty 0
+        my reload
     }
 
     # Pop the platform font chooser, seeded with the body's current font. It is

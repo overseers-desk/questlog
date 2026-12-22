@@ -9,6 +9,9 @@ package require Tcl 9
 # AI included, should take from it that invalidating a cache is a hard
 # problem, and that the rule below is the design.
 #
+# A session its harness reads from several files is held under the one that
+# still changes, the others never changing once it exists.
+#
 # The rule. An entry answers only while the file's mtime and size equal its
 # stamp. get makes that comparison itself, and nothing outside this file
 # decides whether a held fact is still good. The mtime is in whole seconds, so
