@@ -257,12 +257,7 @@ proc ::questlog::ui::app::start {root {seed {}}} {
 
     bind . <Control-q> [namespace code quit]
     bind . <Control-b> [namespace code toggle_sidebar]
-    # The menu's advertised keys (issue #53): Return opens the selected session,
-    # Ctrl+R copies its resume command. Ctrl+R is the chosen copy-resume key -
-    # the app's keys are all Control-based, and R reads as "resume". Both honour
-    # the sole selection and no-op otherwise, so the accelerator hints stay true.
-    bind . <Return> [list $SessionList open_selected]
-    bind . <Control-r> [list $SessionList copy_selected_resume]
+    bind_session_keys
 
     maybe_show_onboarding
 
@@ -345,6 +340,34 @@ proc ::questlog::ui::app::sessions_noun {} {
 proc ::questlog::ui::app::dismiss_onboarding {} {
     ::questlog::ui::state::flag_set onboarded
     if {[winfo exists .top.onboard]} { destroy .top.onboard }
+}
+
+# The menus' advertised keys (issue #53): Return opens the selected session,
+# Ctrl+R copies a resume command. Ctrl+R is the chosen copy-resume key - the
+# app's keys are all Control-based, and R reads as "resume". A key bound on .
+# arrives from every widget in the window after that widget's own binding, so
+# an entry's Return arrives too; each key therefore acts on the pane holding the
+# focus. Return opens the list's sole selection only from the list; Ctrl+R
+# copies the viewer's session from the viewer, and the list's sole selection
+# from anywhere else.
+proc ::questlog::ui::app::bind_session_keys {} {
+    bind . <Return>    [namespace code open_key]
+    bind . <Control-r> [namespace code resume_key]
+}
+
+proc ::questlog::ui::app::open_key {} {
+    variable SessionList
+    if {[$SessionList owns_focus]} { $SessionList open_selected }
+}
+
+proc ::questlog::ui::app::resume_key {} {
+    variable SessionList
+    variable Viewer
+    if {[$Viewer owns_focus]} {
+        $Viewer copy_resume
+    } else {
+        $SessionList copy_selected_resume
+    }
 }
 
 # Fold the list column away so the viewer fills the window (Ctrl+B, or the

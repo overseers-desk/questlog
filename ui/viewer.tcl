@@ -916,6 +916,15 @@ oo::class create ::questlog::ui::Viewer {
     # only the abbreviated first4…last4 form).
     method copy_uuid {} { if {$Uuid ne ""} { my clipboard_set $Uuid } }
 
+    # The loaded session's resume command, when the ⋯ menu would offer it.
+    method copy_resume {} {
+        if {$Path eq "" || ![::questlog::harness::has $Harness resume]
+            || ![file isdirectory $Cwd]} return
+        my clipboard_set [::questlog::harness::resume_line $Harness $Uuid $Cwd]
+    }
+
+    method owns_focus {} { return [string match $Top.* [focus]] }
+
     # The "⋯" overflow menu: the shared session action set for the loaded
     # session, then the viewer-local reading-font picker below a separator.
     # "Open in viewer" is omitted (the session is already shown). The folder is

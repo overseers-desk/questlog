@@ -3,7 +3,7 @@
 # selected session and Ctrl+R copies its resume command; the app binds both to
 # SessionList open_selected / copy_selected_resume. Each acts on a lone
 # selection and no-ops otherwise, so the -accelerator hints never lie. This
-# drives those two methods directly (the bindings are one-line delegations).
+# drives those two methods directly.
 
 package require Tcl 9
 package require Tk

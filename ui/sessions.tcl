@@ -3219,6 +3219,8 @@ oo::class create ::questlog::ui::SessionList {
         {*}$OnOpen $harness $path $lineno
     }
 
+    method owns_focus {} { return [expr {[focus] eq $Text}] }
+
     # The keyboard verbs the context menu advertises (issue #53). Both act on a
     # lone selection and no-op otherwise: the single-session menu is the only one
     # carrying "Open in viewer" / "Copy resume command", so a multi-selection has
