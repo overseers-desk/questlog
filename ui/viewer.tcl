@@ -1054,7 +1054,7 @@ oo::class create ::questlog::ui::Viewer {
             set recs [$records $line st]
             if {![llength $recs]} {
                 # A newline-less final line that does not parse is the tail
-                # the session's writer is mid-write on: uncount it so append_new re-reads
+                # its writer is mid-write on: uncount it so append_new re-reads
                 # it once the writer completes it (counted here, it would sit
                 # under LoadedLines and the finished record would be skipped
                 # forever - append_new never counts such a tail). A complete

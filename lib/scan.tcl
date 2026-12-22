@@ -607,8 +607,8 @@ oo::class create ::questlog::Scan {
     # needs them up front, so include_subagents appends each kept session's
     # subagent transcripts (issue #13, search case B/C) - GUI search and the CLI both pass it, so
     # whatever the list can show, a search can find.
-    # interactive_only drops headless sessions (a run a harness spawned
-    # rather than a person typing, its origin) from the result; no shipped consumer passes it -
+    # interactive_only drops headless sessions (by origin: those a program
+    # started, not a person) from the result; no shipped consumer passes it -
     # headless sessions are browse rows and search rows alike - it is the
     # switch a future automation-exhaust toggle would flip (the headless file
     # count dwarfs interactive ~70x).
@@ -619,9 +619,9 @@ oo::class create ::questlog::Scan {
         # only the folders whose encoded name places them at or below a subtree
         # directory, or which the resolver cache has already placed there, so
         # sessions outside the bounds are never enumerated or opened. The name is
-        # tested against the bound resolved and as typed (subtree_typed): a harness
-        # (harness_claude's encode_segment) names a folder for the cwd as spelled, so a symlink's spelling
-        # matches only the typed bound. The name test can over-include a
+        # tested against the bound resolved and as typed (subtree_typed): a
+        # harness's encode_segment names a folder for the cwd as spelled, so a
+        # symlink's spelling matches only the typed bound. The name test can over-include a
         # hyphenated sibling (the encoding is lossy); row_subtree_match confirms
         # each kept row against the resolved bound. An empty subtree walks every
         # folder (the show-all path), and so does a harness without
@@ -852,10 +852,11 @@ oo::class create ::questlog::Scan {
     }
 
     # Poll each store for session files that appeared without a live-
-    # registry entry - a session started under a config dir outside a harness's store roots,
-    # or a file synced in by syncthing - which the running reconciler never
-    # sees. Detection comes from the tree itself, cheaply, and each in-window
-    # arrival is published through scan_path -> on_scan_row like any browse row.
+    # registry entry - a session started under a config dir outside a
+    # harness's root, or a file synced in by syncthing - which the running
+    # reconciler never sees. Detection comes from the tree itself, cheaply, and
+    # each in-window arrival is published through scan_path -> on_scan_row like
+    # any browse row.
     # Returns the number of files scanned.
     #
     # Cost bound per tick: one stat per directory of each store; a glob only

@@ -161,7 +161,8 @@ namespace eval ::questlog::config {
     dict set Config min_turns_default 1
 
     # ---- display caps ------------------------------------------------------
-    # Tail bytes read for the most-recent rename records (harness_claude's agentName/aiTitle).
+    # Tail bytes read for the most-recent rename records (harness_claude's
+    # agentName/aiTitle).
     dict set Config tail_window_bytes 65536
     # A search-hit snippet leads with the matched term: snippet_lead characters
     # of context (with a leading "…") sit before the hit, snippet_trail after.
