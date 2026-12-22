@@ -172,22 +172,22 @@ set clauses [dict create leaves {} tree {t and nodes {}} nocase 1 turn_count_cap
 proc row {path {cl ""}} {
     if {$cl eq ""} { set cl $::clauses }
     lassign [::questlog::match::scan_file codex $path $cl] row
-    return [lmap k {uuid slug folder kind nturns first_user last_user last_reply} {
+    return [lmap k {uuid slug folder origin nturns first_user last_user last_reply} {
         dict get $row $k
     }]
 }
 check "a typed thread: named from the index, filed under its directory, two turns" \
-    [row $typed] [list $TYPED "Widget plans" $DIR cli 2 "plan the widget" "now build it" "built and tested"]
+    [row $typed] [list $TYPED "Widget plans" $DIR interactive 2 "plan the widget" "now build it" "built and tested"]
 check "a single file read without the job's titles reads the index itself" \
     [lindex [row $typed [dict remove $clauses titles]] 1] "Widget plans"
 check "an exec run is headless, its prompt a turn" \
-    [row $exec] [list $EXEC "" $DIR2 sdk 1 "summarise the log" "summarise the log" "a short summary"]
+    [row $exec] [list $EXEC "" $DIR2 headless 1 "summarise the log" "summarise the log" "a short summary"]
 check "the review subagent's thread is headless, its brief no turn" \
-    [row $guard] [list $GUARD "" $DIR sdk 0 "" "" "approve"]
+    [row $guard] [list $GUARD "" $DIR headless 0 "" "" "approve"]
 check "the newer file of a rewound thread" \
-    [row $second] [list $REWOUND "" $DIR cli 1 "second try" "second try" "second answer"]
+    [row $second] [list $REWOUND "" $DIR interactive 1 "second try" "second try" "second answer"]
 check "a compressed thread is read [expr {$HAVE_ZSTD ? {through zstd} : {(zstd absent: plain)}}]" \
-    [row $zipped] [list $ZIPPED "" $DIR3 cli 1 "old work" "old work" "old answer"]
+    [row $zipped] [list $ZIPPED "" $DIR3 interactive 1 "old work" "old work" "old answer"]
 
 # A tail window that begins inside the last line gives nothing; the file is
 # read whole for the last prompt.

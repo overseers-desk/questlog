@@ -1,14 +1,15 @@
 package require Tcl 9
 package require Tk
 
-# MODEL_ANY is the word the model filter carries when no model is chosen
-# (read by the strip's model control for its rest label).
+# MODEL_ANY and AGENT_ANY are the words the model and agent filters carry when
+# none is chosen (read by the strip's controls for their rest labels).
 namespace eval ::questlog::ui {
     variable GLYPH_RUNNING  ●
     variable GLYPH_BOOKMARK ★
     variable GLYPH_ACTIONS  ⋯
     variable GLYPH_GONE     †     ;# a folder whose directory no longer exists
     variable MODEL_ANY "any model"
+    variable AGENT_ANY "any agent"
 }
 
 # The one place that decides which columns appear, their order, the header
@@ -25,8 +26,13 @@ namespace eval ::questlog::ui {
 # non-sidechain assistant model and is not sortable (the per-session sort
 # keys are numeric, and a model name has none). The actions column carries the
 # row's "⋯" overflow control and is not sortable.
-proc ::questlog::ui::session_columns {} {
-    return {
+#
+# Agent names the harness that wrote the session, and on a folder row every
+# harness whose sessions it holds; it sorts as text. It is laid only for a
+# non-empty `agents`, the harness labels a folder row can hold (the list's
+# Agents), and its sample is a folder holding them all.
+proc ::questlog::ui::session_columns {{agents {}}} {
+    set cols {
         {date     Date     {Wed 30 May 12:30} right 1}
         {size     Size     {999.9 MB}         right 1}
         {cost     Cost     {$9999.99}         right 1}
@@ -37,6 +43,10 @@ proc ::questlog::ui::session_columns {} {
         {model    Model    {Sonnet 4.6}       right 0}
         {actions  {}       {⋯}                right 0}
     }
+    if {[llength $agents]} {
+        set cols [linsert $cols 6 [list agent Agent [join $agents ", "] right 1]]
+    }
+    return $cols
 }
 
 # ::questlog::ui::SessionList - the left pane: one read-only text widget that is
@@ -159,6 +169,9 @@ oo::class create ::questlog::ui::SessionList {
     variable OnSubagentCost   ;# cb: child path -> start the cost pass for it
     variable PeekByTag        ;# dict: row tag -> {kind text cursor sub}; hover reveal and hit menu resolve from it at event time
     variable HeaderPeek       ;# the column id the pointer last rested over in the header, or ""
+    variable Agents           ;# the labels of the harnesses with a session store on disk
+                              ;# when the list was made, if more than one, else {}: the
+                              ;# Agent column and filter exist only when it is non-empty
 
     # on_widen is optional: without it the cut banner still names what the search
     # left behind and still offers to load it (that is this object's own doing),
@@ -188,6 +201,8 @@ oo::class create ::questlog::ui::SessionList {
         set OnFollow $on_follow
         set PeekByTag [dict create]
         set HeaderPeek ""
+        set Agents [lmap h [::questlog::harness::stored] { ::harness::${h}::label }]
+        if {[llength $Agents] < 2} { set Agents {} }
         set StatusVar "Idle"
         set StatusBase ""
         set Busy 0
@@ -230,21 +245,28 @@ oo::class create ::questlog::ui::SessionList {
             -resortdelay [::questlog::config::get resort_debounce_ms] \
             -motioncb {::questlog::ui::drag::motion %X %Y} \
             -cursorcb [list [self] on_cursor]
-        # The three list-view filters declared to the base class, which renders the
+        # The list-view filters declared to the base class, which renders the
         # running/bookmarked glyphs (trailing the subject, per-attribute tag attr-<id>)
         # and builds the strip filter controls. attr_value below answers running
-        # from the live set, bookmarked from the row, model from the row label;
-        # loaded_models provides the enum roster (hidden rows included). The
-        # controls' colours ride LV.* styles so they sit on the strip band; the
-        # popover keeps the stock look off the strip. A change fires on_filter_change.
+        # from the live set, bookmarked from the row, model from the row label,
+        # agent from the row's harness; loaded_models provides the model roster
+        # (hidden rows included), and the agent roster is the labels the rows
+        # carry. The controls' colours ride LV.* styles so they
+        # sit on the strip band; the popover keeps the stock look off the strip.
+        # A change fires on_filter_change.
+        set attrs [list \
+            [dict create id running label "running only" kind bool \
+                glyph $::questlog::ui::GLYPH_RUNNING place trail filterable 1] \
+            [dict create id bookmarked label "bookmarked only" kind bool \
+                glyph $::questlog::ui::GLYPH_BOOKMARK place trail filterable 1] \
+            [dict create id model label $::questlog::ui::MODEL_ANY kind enum \
+                filterable 1 values [list [self] loaded_models]]]
+        if {[llength $Agents]} {
+            lappend attrs [dict create id agent label $::questlog::ui::AGENT_ANY \
+                kind enum filterable 1]
+        }
         my configure \
-            -attrs [list \
-                [dict create id running label "running only" kind bool \
-                    glyph $::questlog::ui::GLYPH_RUNNING place trail filterable 1] \
-                [dict create id bookmarked label "bookmarked only" kind bool \
-                    glyph $::questlog::ui::GLYPH_BOOKMARK place trail filterable 1] \
-                [dict create id model label $::questlog::ui::MODEL_ANY kind enum \
-                    filterable 1 values [list [self] loaded_models]]] \
+            -attrs $attrs \
             -attrstyles [dict create \
                 check LV.TCheckbutton menu LV.TMenubutton \
                 popcheck LV.TCheckbutton popbtn LV.TButton popframe LVStrip.TFrame] \
@@ -717,7 +739,7 @@ oo::class create ::questlog::ui::SessionList {
 
     # The metadata columns (a base-class hook): id, label, width sample,
     # alignment, and whether the header sorts. The single home is session_columns.
-    method column_spec {} { return [::questlog::ui::session_columns] }
+    method column_spec {} { return [::questlog::ui::session_columns $Agents] }
 
     # The header label over the subject column (a base-class hook).
     method subject_label {} { return "Session" }
@@ -956,7 +978,7 @@ oo::class create ::questlog::ui::SessionList {
     # ---- declarative-attribute hooks (the base class's filter and glyph facility) -
 
     # The value of a declared attribute on a node (a base-class hook). Only a
-    # session answers: a folder or subagent returns "" for all three, so a
+    # session answers: a folder or subagent returns "" for every one, so a
     # container is never glyphed and never filtered (a bool absent shows and
     # draws no mark, an enum empty always shows).
     method attr_value {node id} {
@@ -965,6 +987,7 @@ oo::class create ::questlog::ui::SessionList {
             running    { return [expr {[dict exists $RunningSet [my identity_of $node]] ? 1 : 0}] }
             bookmarked { return [my session_bookmarked [my node_field $node key]] }
             model      { return [my node_pget $node model ""] }
+            agent      { return [my agent_text [list [my node_pget $node harness]]] }
             default    { return [my node_pget $node $id] }
         }
     }
@@ -2072,7 +2095,7 @@ oo::class create ::questlog::ui::SessionList {
     # cost) stays blank.
     method meta_cells {s} {
         set cells [dict create]
-        foreach col [::questlog::ui::session_columns] {
+        foreach col [::questlog::ui::session_columns $Agents] {
             lassign $col id
             switch -- $id {
                 date { set v [dict getdef $s when ""] }
@@ -2109,12 +2132,22 @@ oo::class create ::questlog::ui::SessionList {
                     set v [expr {$p ne "" ? "$p%" : ""}]
                 }
                 model { set v [dict getdef $s model ""] }
+                agent { set v [my agent_text [list [dict getdef $s harness ""]]] }
                 actions { set v $::questlog::ui::GLYPH_ACTIONS }
                 default { set v "" }
             }
             dict set cells $id $v
         }
         return $cells
+    }
+
+    # The labels of the named harnesses, in the registry's order, as the Agent
+    # column and filter word them.
+    method agent_text {harnesses} {
+        return [join [lmap h [::questlog::harness::names] {
+            if {$h ni $harnesses} continue
+            ::harness::${h}::label
+        }] ", "]
     }
 
     # ---- base-class hooks: cell values and tags -------------------------
@@ -2124,19 +2157,24 @@ oo::class create ::questlog::ui::SessionList {
     # A folder heading carries the sums of what it shows, formatted as the rows
     # format their own, through the date cell (empty, so its sums tab under
     # the rows' columns) to A/H; a sum with nothing in it is blank rather
-    # than "$0.00" or "00:00".
+    # than "$0.00" or "00:00". Agent, which follows A/H, names the harnesses
+    # of the sessions it shows.
     method cell_values {node} {
         set kind [my node_field $node kind]
         if {$kind eq "folder"} {
             set agg [my node_aggregate $node 1]
-            set cells [my meta_cells [dict filter $agg script {k v} {expr {$v > 0}}]]
-            return [lmap col {date size cost turns duration ah} {
+            set harnesses [dict keys [dict get $agg harnesses]]
+            set cells [my meta_cells [dict filter [dict remove $agg harnesses] \
+                script {k v} {expr {$v > 0}}]]
+            set out [lmap col {date size cost turns duration ah} {
                 list $col [dict get $cells $col]
             }]
+            if {[llength $Agents]} { lappend out [list agent [my agent_text $harnesses]] }
+            return $out
         }
         set cells [my meta_cells [my node_payload $node]]
         set out [list]
-        foreach col [::questlog::ui::session_columns] {
+        foreach col [::questlog::ui::session_columns $Agents] {
             lassign $col id
             lappend out [list $id [dict get $cells $id]]
         }
@@ -2148,10 +2186,12 @@ oo::class create ::questlog::ui::SessionList {
     # red from $1; below that the muted meta grey shows through); the actions cell
     # is marked so a click on it is told apart from the row, and brightens while
     # the row is selected. A heading's sums are bold; the cost also takes the
-    # tier colour, so the project that ate the most reads bold red.
+    # tier colour, so the project that ate the most reads bold red. Its Agent
+    # cell is not a sum and reads as a row's does.
     method cell_tag {node col} {
         set kind [my node_field $node kind]
         if {$kind eq "folder"} {
+            if {$col eq "agent"} { return meta }
             if {$col ni {size cost duration ah}} { return {} }
             set ctag meta
             if {$col eq "cost"} {
@@ -2217,10 +2257,10 @@ oo::class create ::questlog::ui::SessionList {
     }
 
     # The leftmost subject zone sorts the folders by their displayed path; a
-    # path reads naturally A->Z, so it adopts ascending while the metric columns
-    # keep descending.
+    # path reads naturally A->Z, so it adopts ascending, as Agent does, while
+    # the metric columns keep descending.
     method subject_sort_id {} { return "path" }
-    method default_sort_dir {id} { return [expr {$id eq "path" ? "asc" : "desc"}] }
+    method default_sort_dir {id} { return [expr {$id in {path agent} ? "asc" : "desc"}] }
 
     # Rows stream in newest first, so under the date sort descending an arrival
     # is already in place and the debounced resort can stay unarmed.
@@ -2818,12 +2858,14 @@ oo::class create ::questlog::ui::SessionList {
 
     # What a node adds up to (the base class's fold hooks, node_aggregate):
     # the sessions beneath it counted, with their bytes, spend, machine time
-    # and human time summed, and the newest of them dated. Only a session
+    # and human time summed, the newest of them dated, and their harnesses
+    # gathered as a set. Only a session
     # adds: a subagent's spend is already rolled into its parent's cost, and
     # a folder is only its subtree. An unpriced session adds nothing to the
     # figures it lacks.
     method aggregate_seed {} {
-        return [dict create count 0 size 0 cost 0.0 duration_secs 0 human_secs 0 mtime 0]
+        return [dict create count 0 size 0 cost 0.0 duration_secs 0 human_secs 0 mtime 0 \
+            harnesses {}]
     }
     method aggregate_add {acc id} {
         set node [dict get $Nodes $id]
@@ -2831,6 +2873,7 @@ oo::class create ::questlog::ui::SessionList {
         set s [dict get $node payload]
         dict incr acc count
         dict incr acc size [dict getdef $s size 0]
+        dict set acc harnesses [dict getdef $s harness ""] 1
         if {[dict getdef $s mtime 0] > [dict get $acc mtime]} {
             dict set acc mtime [dict get $s mtime]
         }
@@ -3860,7 +3903,8 @@ oo::class create ::questlog::ui::SessionList {
     # by the active sort: a summed column by the heading's sum, date by the
     # newest session anywhere beneath (so the roots read by recency, as the
     # sessions of one folder do), path by label, else arrival order; sessions
-    # by their payloads; subagents keep arrival order.
+    # by their payloads; subagents keep arrival order. Agent orders folders and
+    # sessions alike by the column's text.
     method sort_siblings {ids} {
         if {[llength $ids] == 0} { return $ids }
         set bykey [dict create]
@@ -3881,9 +3925,24 @@ oo::class create ::questlog::ui::SessionList {
                     set valmap [dict create]
                     foreach id $ids { dict set valmap [my node_field $id key] [my folder_label $id] }
                     set order [my sort_by_value $order $valmap -dictionary]
+                } elseif {$key eq "agent"} {
+                    set valmap [dict create]
+                    foreach id $ids {
+                        dict set valmap [my node_field $id key] [my agent_text \
+                            [dict keys [dict get [my node_aggregate $id 1] harnesses]]]
+                    }
+                    set order [my sort_by_value $order $valmap -dictionary]
                 }
             }
             session {
+                if {$key eq "agent"} {
+                    set valmap [dict create]
+                    foreach id $ids {
+                        dict set valmap [my node_field $id key] [my attr_value $id agent]
+                    }
+                    set order [my sort_by_value $order $valmap -dictionary]
+                    return [lmap k $order { dict get $bykey $k }]
+                }
                 set payloads [dict create]
                 foreach id $ids { dict set payloads [my node_field $id key] [my node_payload $id] }
                 set order [my sort_by_payload $order $payloads]

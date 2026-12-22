@@ -328,7 +328,7 @@ proc ::questlog::match::leaf_name_hit {leaf names nocase} {
 # The one session-row extractor (issue #30), reading a file once for both the
 # browse and the search pass. Returns {row matches}:
 #   row     the unified row dict - harness path mtime size folder uuid first_ts
-#           nturns kind first_user last_user last_reply slug ai_title
+#           nturns origin first_user last_user last_reply slug ai_title
 #           has_subagents bookmarked cwd_hint
 #           is_child parent_path parent_uuid - or "" if $path could not be opened
 #           or the scan was cancelled. is_first is the caller's to derive (per
@@ -543,7 +543,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set last_reply ""
     set cwd_hint ""
     set first_ts ""
-    set kind ""
+    set origin ""
     set agent_name ""
     set ai_title ""
     set lineno 0
@@ -587,7 +587,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
             if {$line eq ""} continue
             set r [expr {$do_row ? [$row_line $line st] : ""}]
             if {$r ne ""} {
-                if {[dict exists $r origin]} { set kind [dict get $r origin] }
+                if {[dict exists $r origin]} { set origin [dict get $r origin] }
                 if {[dict exists $r cwd]} { set cwd_hint [dict get $r cwd] }
                 if {[dict exists $r ts]} { set first_ts [dict get $r ts] }
             }
@@ -844,7 +844,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
         uuid $uuid \
         first_ts $first_ts \
         nturns [expr {$cap > 0 ? min($users, $cap) : $users}] \
-        kind [expr {$kind eq "" ? "cli" : $kind}] \
+        origin [expr {$origin eq "" ? "interactive" : $origin}] \
         first_user [::questlog::match::clean_preview $first_user \
             [dict getdef $clauses first_user_cap 0]] \
         last_user [::questlog::match::clean_preview $last_user \

@@ -2,15 +2,16 @@ package require Tcl 9
 
 # ::questlog::listfilter - the session list's view-filter arithmetic.
 #
-# The left pane's view filters - Running, Bookmarked and the Model filter - live
-# on the list strip and are owned and evaluated by the streamtree base class,
-# the one filter evaluator: its AttrFilter holds the state, attr_admits answers
-# whether a node passes. This namespace holds only the pure arithmetic the base
-# class does not do: which filters are active, which of them can name what the
-# search left on disk, the membership two filters jointly claim, and the cut -
-# the members no loaded row carries. Each reads the base class's filter state
-# dict (attr_filter_all shape: running 0|1, bookmarked 0|1, model {excluded
-# labels}) and answers without touching Tk or a node.
+# The left pane's view filters - the attributes the session list declares
+# filterable - live on the list strip and are owned and evaluated by the
+# streamtree base class, the one filter evaluator: its AttrFilter holds the
+# state, attr_admits answers whether a node passes. This namespace holds only
+# the pure arithmetic the base class does not do: which filters are active,
+# which of them can name what the search left on disk, the membership two
+# filters jointly claim, and the cut - the members no loaded row carries. Each reads the base class's filter state
+# dict (attr_filter_all shape: one entry per filterable attribute in the order
+# the list declares them, a bool's flag 0|1 or an enum's excluded values) and
+# answers without touching Tk or a node.
 #
 # A namespace of pure functions over that state, not a class: the same issue-67
 # reasoning as ::questlog::scan - no joint state, no named global, tell-don't-ask
@@ -20,26 +21,29 @@ namespace eval ::questlog::listfilter {
     namespace export active_filters member_filters filter_members filter_cut
 }
 
-# Which filters are narrowing the list, in the order a caller words them: running,
-# bookmarked, model. Empty when none is, and the list shows every row it loaded.
-# Each filter latches on its own, so any combination is reachable and the list
-# then shows the rows that pass all of them: running and bookmarked both on means
-# running AND bookmarked, one set of rows, not two. A bool filter is on when its
-# flag is 1, the model filter when its excluded-label list is non-empty.
+# Which filters are narrowing the list, in the order the state holds them. Empty
+# when none is, and the list shows every row it loaded. Each filter latches on
+# its own, so any combination is reachable and the list then shows the rows that
+# pass all of them: running and bookmarked both on means running AND bookmarked,
+# one set of rows, not two. A bool filter is on when its flag is 1, an enum
+# filter when its excluded set is non-empty; the base class keeps a bool's flag
+# as 0 or 1, so the one test serves both, short of an enum whose only excluded
+# value is spelt 0.
 proc ::questlog::listfilter::active_filters {state} {
     set out [list]
-    if {[dict getdef $state running 0]}          { lappend out running }
-    if {[dict getdef $state bookmarked 0]}       { lappend out bookmarked }
-    if {[llength [dict getdef $state model {}]]} { lappend out model }
+    dict for {id v} $state {
+        if {[llength $v] && $v ne "0"} { lappend out $id }
+    }
     return $out
 }
 
 # The active filters that HAVE a membership outside the search - the ones a caller
 # can gather a full set for, and so the only ones that can say what the search
-# left on disk. Running is the live registry, bookmarked is the +x bit; the model
-# filter has neither, because a row's model is known only once its transcript is
-# parsed, and a filter reads no transcript. So the model filter hides loaded rows
-# like any other and claims nothing about what it cannot see.
+# left on disk. Running is the live registry, bookmarked is the +x bit; any other
+# filter has neither. The model filter cannot, because a row's model is known
+# only once its transcript is parsed, and a filter reads no transcript; the agent
+# filter has no set of its own to gather. Each hides loaded rows and claims
+# nothing about what it cannot see.
 proc ::questlog::listfilter::member_filters {state} {
     set out [list]
     foreach f [active_filters $state] {

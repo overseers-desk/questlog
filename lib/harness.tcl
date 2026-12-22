@@ -58,8 +58,9 @@ namespace eval ::questlog::harness {
     #                   holds the state, and the text it returns is plain, not
     #                   JSON-escaped.
     #   row_line        what the line adds to the session's row: a dict with
-    #                   any of origin (cli or sdk, from the opening line), cwd,
-    #                   ts (the first timestamp that counts), assistant 1,
+    #                   any of origin (interactive or headless, from the
+    #                   opening line), cwd, ts (the first timestamp that
+    #                   counts), assistant 1,
     #                   turn 1 (a prompt of any kind, typed or queued) with prompt <text> on
     #                   the session's first, name (one given to the session)
     #                   and title (one the harness generated)
@@ -180,6 +181,14 @@ proc ::questlog::harness::admit {name} {
 proc ::questlog::harness::names {} {
     variable Members
     return [lsort [dict keys $Members]]
+}
+
+# The harnesses whose session store is on disk now, in names order.
+proc ::questlog::harness::stored {} {
+    return [lmap name [names] {
+        if {![file isdirectory [::harness::${name}::root]]} continue
+        set name
+    }]
 }
 
 # 1 iff the harness's own module defined the entry: what enables an action

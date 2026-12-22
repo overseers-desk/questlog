@@ -11,7 +11,7 @@ package require leash
 # through the known_mtime callback, so an unchanged corpus re-extends without
 # re-reading a file. Scan keeps only disk-derived memos of its own: the
 # folder->cwd resolver cache (Folders) with its per-pass negative twin
-# (NegFolders), the session-origin cache (Kind), both used headlessly by
+# (NegFolders), the session-origin cache (Origin), both used headlessly by
 # the CLI, and the arrival poll's directory-mtime memo (DirMtime).
 #
 # A class under the issue-67 trial: named globals absorbed, joint
@@ -304,9 +304,10 @@ oo::class create ::questlog::Scan {
     variable KnownMtime   ;# cb {path} -> the consumer's stored mtime for a
                           ;# scanned path, or "" when it holds none; the
                           ;# differential skip's memory. {} scans every path.
-    variable Kind         ;# dict: path -> {mtime kind}; memoised session origin
-                          ;# (cli|sdk), so the search corpus gate pays one head
-                          ;# read per file once, not on every query
+    variable Origin       ;# dict: path -> {mtime origin}; memoised session
+                          ;# origin (interactive|headless), so the search corpus
+                          ;# gate pays one head read per file once, not on every
+                          ;# query
     variable NegFolders   ;# dict used as a set: {harness folder}s that failed to
                           ;# resolve during the current scan pass. Reset at the
                           ;# top of each pass (run_scan), so an unresolvable folder
@@ -347,7 +348,7 @@ oo::class create ::questlog::Scan {
         set Active 0
         set IsTyping $is_typing
         set KnownMtime $known_mtime
-        set Kind [dict create]
+        set Origin [dict create]
         set NegFolders [dict create]
         set DirMtime [dict create]
         set PoolEpoch ""
@@ -365,24 +366,25 @@ oo::class create ::questlog::Scan {
     # reclassifies. scan_one fills this cache for free as it reads each head, so
     # a warm corpus answers without a second read; an unscanned path (a wider
     # search window than the browse scan covered) is classified here on demand.
-    # Returns cli|sdk.
-    method session_kind {harness path} {
-        if {[catch {file mtime $path} m]} { return cli }
-        if {[dict exists $Kind $path] && [lindex [dict get $Kind $path] 0] == $m} {
-            return [lindex [dict get $Kind $path] 1]
+    # Returns interactive|headless.
+    method session_origin {harness path} {
+        if {[catch {file mtime $path} m]} { return interactive }
+        if {[dict exists $Origin $path] && [lindex [dict get $Origin $path] 0] == $m} {
+            return [lindex [dict get $Origin $path] 1]
         }
-        set kind cli
+        set origin interactive
         if {![catch {::harness::${harness}::open $path} opened]} {
             lassign $opened fh st
             while {[chan gets $fh line] >= 0} {
                 if {$line eq ""} continue
-                set kind [dict getdef [::harness::${harness}::row_line $line st] origin cli]
+                set origin [dict getdef [::harness::${harness}::row_line $line st] \
+                    origin interactive]
                 break
             }
             close $fh
         }
-        dict set Kind $path [list $m $kind]
-        return $kind
+        dict set Origin $path [list $m $origin]
+        return $origin
     }
 
     # A stale coroutine drains itself at its next yield boundary; a pool pass
@@ -605,11 +607,12 @@ oo::class create ::questlog::Scan {
     # needs them up front, so include_subagents appends each kept session's
     # subagent transcripts (issue #13, search case B/C) - GUI search and the CLI both pass it, so
     # whatever the list can show, a search can find.
-    # cli_only drops sdk-cli (skill / Agent-SDK) sessions from the result; no
-    # shipped consumer passes it - sdk sessions are browse rows and search
-    # rows alike - it is the switch a future automation-exhaust toggle would
-    # flip (the sdk file count dwarfs interactive ~70x).
-    method list_pairs_for {snapshot {include_subagents 0} {cli_only 0}} {
+    # interactive_only drops headless sessions (a skill's, the Agent SDK's, a
+    # `codex exec` run) from the result; no shipped consumer passes it -
+    # headless sessions are browse rows and search rows alike - it is the
+    # switch a future automation-exhaust toggle would flip (the headless file
+    # count dwarfs interactive ~70x).
+    method list_pairs_for {snapshot {include_subagents 0} {interactive_only 0}} {
         set cutoff [::questlog::scan::cutoff_for $snapshot]
         set ceiling [::questlog::scan::ceiling_for $snapshot]
         # `subtree` is the scan's root, not an after-the-fact cut: when it is set, walk
@@ -647,10 +650,12 @@ oo::class create ::questlog::Scan {
             }
         }
         set out [lsort -integer -decreasing -index 1 $pairs]
-        if {$cli_only} {
+        if {$interactive_only} {
             set keep [list]
             foreach p $out {
-                if {[my session_kind [lindex $p 2] [lindex $p 0]] eq "cli"} { lappend keep $p }
+                if {[my session_origin [lindex $p 2] [lindex $p 0]] eq "interactive"} {
+                    lappend keep $p
+                }
             }
             set out $keep
         }
@@ -706,14 +711,14 @@ oo::class create ::questlog::Scan {
     # retained home is the consumer's; here the row only feeds Scan's own
     # disk-derived memos on its way out. A scan_file republish (the search
     # path) carries neither the cost fields nor the tail-read identity fields
-    # (slug, ai_title, kind).
+    # (slug, ai_title, origin).
     method publish_row {row} {
         set row [my stamp_subtree $row]
         set path [dict get $row path]
         # Carry the origin classification into the search-corpus cache for free;
-        # scan_file republishes (the search path) carry no kind, so guard on it.
-        if {[dict exists $row kind]} {
-            dict set Kind $path [list [dict getdef $row mtime 0] [dict get $row kind]]
+        # scan_file republishes (the search path) carry no origin, so guard on it.
+        if {[dict exists $row origin]} {
+            dict set Origin $path [list [dict getdef $row mtime 0] [dict get $row origin]]
         }
         set harness [dict get $row harness]
         set key [list $harness [dict get $row folder]]

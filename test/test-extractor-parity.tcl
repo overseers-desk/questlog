@@ -3,13 +3,13 @@
 #
 # Scan.scan_one (browse) and ::questlog::match::scan_file (search) once each
 # rebuilt the whole row independently and drifted - nturns was capped in browse
-# but not in search, and slug/ai_title/kind rode only the browse row. They are
+# but not in search, and slug/ai_title/origin rode only the browse row. They are
 # now one extractor: scan_one delegates to scan_file with an empty clause set, so
 # a single dict-build serves both passes and the row shape cannot diverge.
 #
 # Part A (no store): the browse row and the search row for the SAME file are
 # identical in every shared field, including the three that used to be
-# browse-only (slug, ai_title, kind) and the capped turn count.
+# browse-only (slug, ai_title, origin) and the capped turn count.
 #
 # Part B (the store): a search-discovered session enters the session list from
 # the complete row the search pass already produced - NO second full-file read.
@@ -56,7 +56,7 @@ proc check {name expected actual} {
 proc noop {args} {}
 
 # ---- fixture --------------------------------------------------------------
-# One cli session: 12 real user turns (past turn_count_cap = 9, so a correct
+# One interactive session: 12 real user turns (past turn_count_cap = 9, so a correct
 # nturns saturates at 9), a recorded cwd and a first timestamp, and a rename tail
 # (agentName + aiTitle) so the slug/ai_title fields have something to carry. The
 # keyword "findme" in the opening prompt is what Part A's search clause matches.
@@ -97,14 +97,14 @@ check "search actually matched (row has a match)" 1 [expr {[llength $matches] > 
 # The three fields that used to be browse-only now ride the search row too.
 check "slug present in search row"     the-worn-name [dict getdef $search_row slug ""]
 check "ai_title present in search row" ""            [dict getdef $search_row ai_title ""]
-check "kind present in search row"     cli           [dict getdef $search_row kind ""]
+check "origin present in search row"   interactive   [dict getdef $search_row origin ""]
 
 # nturns is capped identically (12 real turns -> saturates at turn_count_cap 9).
 check "nturns capped in browse" 9 [dict get $browse_row nturns]
 check "nturns capped in search" 9 [dict get $search_row nturns]
 
 # Every shared field agrees field by field...
-foreach k {path mtime size folder uuid first_ts nturns kind first_user slug \
+foreach k {path mtime size folder uuid first_ts nturns origin first_user slug \
            ai_title has_subagents bookmarked cwd_hint is_child parent_path \
            parent_uuid} {
     check "shared field '$k' identical" [dict get $browse_row $k] [dict get $search_row $k]

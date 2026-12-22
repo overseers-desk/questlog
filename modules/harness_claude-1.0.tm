@@ -231,16 +231,16 @@ proc ::harness::claude::open {path} {
         need_origin 1 need_cwd 1 need_ts 1 need_prompt 1 replied 0 ask_ids {}]]
 }
 
-# origin is sdk for a spawned run (a skill's or the Agent SDK's), which opens
-# with a queue-operation record. A file-history snapshot's timestamp (nested,
-# and able to predate the session) is not the first. A turn is _is_user_turn's.
+# origin is headless for a spawned run (a skill's or the Agent SDK's), which
+# opens with a queue-operation record. A file-history snapshot's timestamp
+# (nested, and able to predate the session) is not the first. A turn is _is_user_turn's.
 # name is agentName (customTitle feeds Claude Code's own picker and is not
 # read), title aiTitle.
 proc ::harness::claude::row_line {line statevar} {
     upvar 1 $statevar st
     set out {}
     if {[dict get $st need_origin]} {
-        dict set out origin [expr {[regexp {"type":"queue-operation"} $line] ? "sdk" : "cli"}]
+        dict set out origin [expr {[regexp {"type":"queue-operation"} $line] ? "headless" : "interactive"}]
         dict set st need_origin 0
     }
     if {[dict get $st need_cwd] && [regexp {"cwd":"([^"]+)"} $line -> m]} {

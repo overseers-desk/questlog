@@ -168,13 +168,13 @@ proc ::harness::codex::open {path} {
     return [list $fh $st]
 }
 
-# origin is sdk for a thread nobody typed into: a `codex exec` run, one an MCP
-# client drove, or one Codex started itself; read off the session_meta that
-# opens the file.
+# origin is headless for a thread nobody typed into: a `codex exec` run, one
+# an MCP client drove, or one Codex started itself; read off the session_meta
+# that opens the file.
 proc ::harness::codex::_origin {line} {
-    if {![regexp {"type":\s*"session_meta"} [string range $line 0 199]]} { return cli }
-    if {[regexp {"source":\s*(?:"(?:exec|mcp)"|\{\s*"subagent")} $line]} { return sdk }
-    return cli
+    if {![regexp {"type":\s*"session_meta"} [string range $line 0 199]]} { return interactive }
+    if {[regexp {"source":\s*(?:"(?:exec|mcp)"|\{\s*"subagent")} $line]} { return headless }
+    return interactive
 }
 
 # The type of the item an item_completed line finished, "" for any other line.

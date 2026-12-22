@@ -424,8 +424,8 @@ oo::class create ::questlog::Search {
         set clauses [dict replace [::questlog::search::build_clauses $snapshot] \
             titles [::questlog::match::store_titles]]
         # The search corpus is the browse corpus plus each session's subagent
-        # transcripts: whatever the list can show, a search can find (sdk-cli
-        # automation runs included - they are browse rows too), and a phrase
+        # transcripts: whatever the list can show, a search can find (headless
+        # runs included - they are browse rows too), and a phrase
         # remembered from a subagent's work still finds its parent session.
         set pairs [$Scan list_pairs_for $snapshot 1 0]
         set total [llength $pairs]

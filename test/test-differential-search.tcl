@@ -79,9 +79,9 @@ proc write_session {folder uuid cwd needle age_days} {
     return $path
 }
 
-# An sdk-cli session (opens with a queue-operation record): a browse row, so
+# A headless session (opens with a queue-operation record): a browse row, so
 # search must find it too.
-proc write_sdk_session {folder uuid cwd needle age_days} {
+proc write_headless_session {folder uuid cwd needle age_days} {
     global CORPUS
     set dir [file join $CORPUS $folder]
     ::questlog::path::_real_file mkdir $dir
@@ -124,8 +124,8 @@ write_session -home-test-code-proja nnnn $PROJA plainword 2
 write_session -home-test-code-projb bbbb $PROJB shimmer 2
 # sC: in projb, hits "shimmer", but 40 days old (since control).
 write_session -home-test-code-projb cccc $PROJB shimmer 40
-# sS: an sdk-cli session in proja; its needle appears nowhere else.
-write_sdk_session -home-test-code-proja ssss $PROJA glassine 2
+# sS: a headless session in proja; its needle appears nowhere else.
+write_headless_session -home-test-code-proja ssss $PROJA glassine 2
 # a subagent of sA; its needle appears nowhere else.
 write_subagent -home-test-code-proja aaaa agent-x1 fumarole 2
 
@@ -218,8 +218,8 @@ run_case "A all/no-subtree"     shimmer all {}     {aaaa bbbb cccc}
 run_case "B all/subtree-proja"  shimmer all $PROJA {aaaa}
 run_case "C 7d/no-subtree"      shimmer 7d  {}     {aaaa bbbb}
 run_case "D 7d/subtree-projb"   shimmer 7d  $PROJB {bbbb}
-# E: the search corpus is the browse corpus - an sdk session is findable.
-run_case "E sdk-in-corpus"      glassine 7d {}      {ssss}
+# E: the search corpus is the browse corpus - a headless session is findable.
+run_case "E headless-in-corpus" glassine 7d {}      {ssss}
 # F: a needle only in a subagent transcript finds its parent session.
 run_case "F subagent-hit"       fumarole 7d {}      {aaaa}
 
