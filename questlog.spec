@@ -1,5 +1,5 @@
 Name:           questlog
-Version:        1.3.6
+Version:        1.3.7
 Release:        1%{?dist}
 Summary:        GUI for finding, reading, and reopening past Claude Code sessions
 License:        MIT
@@ -60,6 +60,10 @@ install -D -m 0644 assets/questlog-512.png \
 %{_datadir}/icons/hicolor/512x512/apps/questlog.png
 
 %changelog
+* Fri Dec 25 2026 Weiwu Zhang <a@colourful.land> - 1.3.7-1
+- Cost: a model this version has no price for is named beside the cost that leaves it out (tallyman 2.2, #87): in a strip under the window's total, on a "not priced" line with its tokens in --shortstat, in unpriced_tokens beside every cost_usd in --json, and after the cost in --markdown; such a cost had read as complete
+- Claude command: the /questlog command has Claude say when a cost is too low, and which model it leaves out
+
 * Tue Dec 22 2026 Weiwu Zhang <a@colourful.land> - 1.3.6-1
 - Rates: Claude Opus 5.6 and Claude Sonnet 5.6 are priced (released 2026-12-21; $4/$20 and $2/$10 per MTok, cache reads at $0.20 and $0.10); a session on either had shown a blank cost, or a false low where other models shared it
 - Cost: a request that ran more than one model is priced step by step, each step at the rates of the model that ran it (tallyman 2.1); an advisor's calls, and an attempt one model refused partway before another answered, had been left out of every cost, so past sessions that have them now cost more
