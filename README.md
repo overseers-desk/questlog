@@ -2,7 +2,7 @@
 
 In a role-playing game, the quest log is the screen you open when you cannot remember what you were doing: every quest listed with its objective, its cost, and a way to pick it back up. questlog is that screen for your sessions with a coding agent: Claude Code sessions and the threads of OpenAI's Codex CLI.
 
-A native GUI for finding, reading, and resuming past sessions, on Linux, macOS and Windows: Claude Code's, stored under `~/.claude/projects/`, and Codex's, stored under `~/.codex/sessions/`. It offers one session list across the agents, grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session in its current project directory, with `claude` or `codex` as the session requires.
+A native GUI for finding, reading, and resuming past sessions, on Linux, macOS and Windows: Claude Code's, stored under `~/.claude/projects/`, and Codex's, stored under `~/.codex/sessions/`. It offers one session list across the agents, grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session with `claude` or `codex` as the session requires.
 
 questlog reads `~/.claude/projects` and `~/.codex/sessions` on this machine; nothing leaves it.
 

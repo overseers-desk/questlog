@@ -1166,8 +1166,7 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
     }
     set new_folder [::harness::${harness}::folder_for_dir $dst_cwd]
     if {$new_folder eq ""} {
-        # A store filed by date can change the directory without a rename.
-        # Show the same location a fresh launch would read.
+        # A fresh launch will read the directory from the log.
         set new_path [::questlog::path::move_session $harness $src_path $dst_cwd]
         set row [$Scan scan_one $harness $new_path]
         set new_folder [dict getdef $row folder ""]

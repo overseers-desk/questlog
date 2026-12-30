@@ -66,9 +66,8 @@ proc ::questlog::match::clean_preview {s {limit 0}} {
     return $s
 }
 
-# Read from the channel's current position to EOF with the harness's tail_line
-# and return {name title prompt reply cwd}. When a browse stops counting
-# turns early it can still need the latest recorded directory.
+# Return the last {name title prompt reply cwd} seen from here to EOF.
+# A browse can stop counting turns before the last change of directory.
 proc ::questlog::match::last_seen {harness fh statevar {read_cwd 0}} {
     upvar 1 $statevar st
     set tail_line ::harness::${harness}::tail_line
@@ -649,9 +648,6 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
                 if {$users == 1} { set first_user [dict getdef $r prompt ""] }
             }
             if {!$matching} {
-                # Browse: the early break scan_one relied on - once turn_count_cap
-                # turns, the cwd and the first timestamp are known, the tail read
-                # below supplies the title, so the middle of a big file is skipped.
                 if {$seekable && $cap > 0 && $users >= $cap && $cwd_hint ne "" && $first_ts ne ""} break
                 continue
             }

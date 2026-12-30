@@ -133,8 +133,8 @@ proc ::harness::codex::resume {id cwd fork} {
     return [list [list codex [expr {$fork ? "fork" : "resume"}] $id] $cwd]
 }
 
-# Let Codex write its settings record and update its index together. Resume
-# addresses the thread (forks share a session id). No turn is submitted.
+# Codex saves the directory on resume without a model turn. Its threadId
+# selects one branch even when several share the app server's sessionId.
 proc ::harness::codex::move_plan {path dir} {
     package require json::write
     set id [lindex [_name $path] 0]
@@ -609,9 +609,10 @@ proc ::harness::codex::row_line {line statevar} {
     }
     _track $line st
     if {[dict get $st inherited]} { return $out }
-    # A resume in another directory records the new home even without a
-    # turn. Only settings for this thread count, never a tool's own cwd.
-    if {[string first thread_settings_applied [string range $line 0 255]] >= 0
+    # A resume can change the thread's cwd without starting a turn.
+    # A tool's own cwd has no bearing on the thread's directory.
+    if {[string first thread_settings_applied $line] >= 0
+        && [regexp {"type":\s*"thread_settings_applied"} $line]
         && ![catch {::json::json2dict $line} event]
         && [dict getdef $event type ""] eq "event_msg"
         && [dict getdef $event payload type ""] eq "thread_settings_applied"

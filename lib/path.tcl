@@ -106,7 +106,7 @@ proc ::questlog::path::list_all_projects {harness} {
 }
 
 # Refile a session under the directory dst_cwd by its harness's move plan,
-# returning its new path. The destination must already name a real directory,
+# returning its path after the move. The destination must name a real directory,
 # so a typed path cannot leave an orphan folder in the store.
 proc ::questlog::path::move_session {harness src_path dst_cwd} {
     if {![file isfile $src_path]} {
@@ -132,10 +132,8 @@ proc ::questlog::path::move_session {harness src_path dst_cwd} {
     error "the move plan does not move $src_path"
 }
 
-# Carry out a harness's plan: the one place a store is written. Every rename's
-# destination is checked free before any step runs, so a refused plan changes
-# nothing. A step reaches the filesystem through _real_file because the public
-# `file` is the trap.
+# Check for rename conflicts before any step can change the store.
+# Use _real_file because the public `file` is the trap.
 proc ::questlog::path::apply_plan {plan} {
     foreach step $plan {
         lassign $step op from to
@@ -165,8 +163,7 @@ proc ::questlog::path::apply_plan {plan} {
     }
 }
 
-# One local server per plan. Wait for each reply before the next request.
-# The server can interleave notifications with replies, or fail to start.
+# The server can interleave notifications with replies.
 proc ::questlog::path::run_requests {argv requests} {
     package require json
     package require json::write
@@ -180,7 +177,7 @@ proc ::questlog::path::run_requests {argv requests} {
             set name [::json::write string $method]
             set fields [list method $name]
             if {$params ne ""} { lappend fields id [incr id] params $params }
-            # json::write may indent objects. The transport takes one line.
+            # The server expects each message on a single line.
             puts $ch [string map [list \n ""] [::json::write object {*}$fields]]
             if {$params eq ""} continue
             while 1 {

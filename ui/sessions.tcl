@@ -1048,10 +1048,9 @@ oo::class create ::questlog::ui::SessionList {
             nturns     [my sget $path nturns]]
     }
 
-    # A re-scanned row arriving for an attached path: the file changed on disk
-    # (an unchanged mtime is a no-op), so replace the payload in place and
-    # settle what depends on it. The enumerated children are dropped for
-    # re-enumeration - a changed transcript may have grown or lost subagents.
+    # A rescan can move a session between folders without changing its path
+    # even when the mtime matches. A changed transcript may have gained or
+    # lost subagents, so its children need a fresh enumeration.
     # Cost fields do not ride a scan row, so the freshened payload is costless
     # and the app's cost gate re-prices it - correct for a file whose spend
     # just changed, except while the session runs (the carry below). Selection,
@@ -1059,7 +1058,6 @@ oo::class create ::questlog::ui::SessionList {
     method freshen_attached {path row} {
         set folder [dict get $row folder]
         if {$folder ne [my sget $path folder]} {
-            # A change of directory can leave the file and its id in place.
             my follow_session [my sid $path] $path $row
             return
         }
@@ -3851,11 +3849,8 @@ oo::class create ::questlog::ui::SessionList {
         my delete [my fid $folder]
     }
 
-    # After a move renames the file, or a session's row follows it to another
-    # file (follow_session), re-key the model and move the node under its new
-    # folder. The move primitive reparents the node off the old folder and
-    # onto the new and rebuilds, which keeps the mark scheme consistent; moves
-    # are rare, so the cost is not on a hot path.
+    # Rebuilding after a move keeps the marks consistent. Moves are rare,
+    # so the cost is off the hot path.
     method relocate_card {old_path new_path new_folder new_cwd} {
         if {![my has_session $old_path]} return
         set sid [my sid $old_path]

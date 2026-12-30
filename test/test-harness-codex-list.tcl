@@ -110,7 +110,6 @@ check "the shared row counts both" [dict get [$SL node_aggregate [$SL fid $WKEY]
 check "the row is labelled by its directory" [$SL folder_label [$SL fid $WKEY]] ~/src/widgets
 check "the store audit is clean" [$SL audit] {}
 
-# Codex can change a thread's directory without changing its path.
 set fh [open $x1 a]
 puts $fh [format {{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"%s","thread_settings":{"cwd":"%s"}}}} [::harness::codex::session_id $x1] $GEARS]
 close $fh
@@ -120,8 +119,7 @@ check "the source still holds the Claude session" [dict get [$SL node_aggregate 
 check "the destination counts both threads" [dict get [$SL node_aggregate [$SL fid $GKEY]] count] 2
 check "the refiled list passes the audit" [$SL audit] {}
 
-# Substitute a local peer for the app server. It accepts a resume only,
-# records a directory in the same rollout and never starts a model turn.
+# Stand in for the Codex app server so the test needs no CLI.
 set peer [file join $SAND peer.tcl]
 set fh [open $peer w]
 puts $fh {
@@ -186,7 +184,7 @@ foreach p [list $x1 $x2] {
     check "the new cwd survives a fresh read" [dict get [$::Scan scan_one codex $p] cwd_hint] $target
 }
 check "the server can refuse the move" [catch {::questlog::ui::app::move_one $x1 $refused} msg] 1
-check "the refusal reaches the user" $msg "move refused"
+check "the move passes the server's reason to the caller" $msg "move refused"
 check "a refused thread stays put" [$SL session_folder $x1] $target
 check "moves leave the list consistent" [$SL audit] {}
 
