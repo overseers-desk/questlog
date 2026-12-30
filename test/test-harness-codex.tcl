@@ -245,6 +245,17 @@ set code [catch {exec [info nameofexecutable] $QL show $REWOUND} msg]
 check "show finds a thread by id and prints the whole thread" \
     [list $code [string match "*first try*second try*second answer*" $msg]] {0 1}
 
+set fh [open $typed a]
+foreach {id where} [list $TYPED $DIR3 $TYPED $DIR2 $GUARD $DIR] {
+    puts $fh [format {{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"%s","thread_settings":{"cwd":"%s"}}}} $id $where]
+}
+puts $fh [format {{"type":"turn_context","payload":{"cwd":"%s"}}} $DIR]
+puts $fh [format {{"type":"response_item","payload":{"text":"%s"}}} [string repeat x 2048]]
+puts $fh [string range {{"type":"event_msg","payload":{"type":"thread_settings_applied"}}} 0 end-2]
+close $fh
+check "a move between turn cap and tail survives later unrelated and incomplete records" \
+    [lindex [row $typed [dict replace $clauses turn_count_cap 1 tail_window_bytes 128]] 2] $DIR2
+
 ::questlog::path::_real_file delete -force $SAND
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]
 exit $fails

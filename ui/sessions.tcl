@@ -1057,6 +1057,12 @@ oo::class create ::questlog::ui::SessionList {
     # just changed, except while the session runs (the carry below). Selection,
     # pin and anchor survive untouched: the row never leaves the model.
     method freshen_attached {path row} {
+        set folder [dict get $row folder]
+        if {$folder ne [my sget $path folder]} {
+            # A change of directory can leave the file and its id in place.
+            my follow_session [my sid $path] $path $row
+            return
+        }
         if {[dict getdef $row mtime 0] == [my sget $path mtime 0]} return
         set sid [my sid $path]
         set payload [my row_payload $path $row]

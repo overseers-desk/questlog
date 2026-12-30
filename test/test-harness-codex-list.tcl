@@ -110,6 +110,16 @@ check "the shared row counts both" [dict get [$SL node_aggregate [$SL fid $WKEY]
 check "the row is labelled by its directory" [$SL folder_label [$SL fid $WKEY]] ~/src/widgets
 check "the store audit is clean" [$SL audit] {}
 
+# Codex can change a thread's directory without changing its path.
+set fh [open $x1 a]
+puts $fh [format {{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"%s","thread_settings":{"cwd":"%s"}}}} [::harness::codex::session_id $x1] $GEARS]
+close $fh
+$::Scan scan_path codex $x1
+check "a rescan moves the same thread to its current project" [$SL session_folder $x1] $GKEY
+check "the source still holds the Claude session" [dict get [$SL node_aggregate [$SL fid $WKEY]] count] 1
+check "the destination counts both threads" [dict get [$SL node_aggregate [$SL fid $GKEY]] count] 2
+check "the refiled list passes the audit" [$SL audit] {}
+
 ::questlog::path::_real_file delete -force $SAND
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]
 exit $fails

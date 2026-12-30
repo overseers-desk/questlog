@@ -579,10 +579,10 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set pending [dict create]
     if {[catch {$hopen $path} opened]} { return [list "" {}] }
     lassign $opened fh st
-    # A channel that cannot seek (a decompressing pipe) cannot jump to the tail
-    # window below, so the row pass reads it through to the end and gathers
-    # the end state on the way.
-    set seekable [expr {[chan tell $fh] >= 0}]
+    # Where the transcript decides the folder, a change of directory can
+    # fall between the turn cap and the tail window. Gather the end state
+    # during the full row pass, as for a pipe.
+    set seekable [expr {$folder ne "" && [chan tell $fh] >= 0}]
     set seen [dict create name "" title "" prompt "" reply ""]
     # The row work and the leaf work share one loop body, driven by do_row /
     # do_leaves. One combined pass is the norm; under the file gate the row

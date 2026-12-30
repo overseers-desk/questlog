@@ -593,6 +593,16 @@ proc ::harness::codex::row_line {line statevar} {
     }
     _track $line st
     if {[dict get $st inherited]} { return $out }
+    # A resume in another directory records the new home even without a
+    # turn. Only settings for this thread count, never a tool's own cwd.
+    if {[string first thread_settings_applied [string range $line 0 255]] >= 0
+        && ![catch {::json::json2dict $line} event]
+        && [dict getdef $event type ""] eq "event_msg"
+        && [dict getdef $event payload type ""] eq "thread_settings_applied"
+        && [dict getdef $event payload thread_id ""] eq [dict get $st thread]} {
+        set dir [dict getdef $event payload thread_settings cwd ""]
+        if {$dir ni {"" null}} { dict set out cwd $dir }
+    }
     if {[dict get $st need_ts] && [regexp {^\{"timestamp":\s*"([^"]+)"} $line -> m]} {
         dict set out ts $m
         dict set st need_ts 0

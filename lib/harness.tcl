@@ -70,7 +70,8 @@ namespace eval ::questlog::harness {
     #                   the session ended up.
     #   row_line        what the line adds to the session's row: a dict with
     #                   any of origin (interactive, or headless for a run
-    #                   nobody typed into; from the opening line), cwd, ts
+    #                   nobody typed into; from the opening line), cwd (last
+    #                   one wins for a store without project folders), ts
     #                   (the first timestamp that counts), assistant 1, turn 1
     #                   (a prompt of any kind, typed or queued) with prompt <text> on
     #                   the session's first, name (one given to the session)
