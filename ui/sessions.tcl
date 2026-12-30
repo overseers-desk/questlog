@@ -3875,6 +3875,9 @@ oo::class create ::questlog::ui::SessionList {
         my node_pset $sid mtime [file mtime $new_path]
         my node_pset $sid size [file size $new_path]
         my node_pset $sid folder_cwd [::questlog::path::resolved $new_cwd]
+        if {![::questlog::harness::has [my node_pget $sid harness] folder_of]} {
+            my node_pset $sid cwd_hint $new_folder
+        }
         # The subagent transcripts moved with the session (path::move_session),
         # each keeping its place relative to the session's folder: re-key its
         # PathNode entry, node key, folder and parent_path so apply_child_cost's

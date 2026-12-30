@@ -63,7 +63,7 @@ oo::class create ::questlog::ui::Viewer {
     variable ActionMenu       ;# the "⋯" head-strip menu (Font, and Stage 2 actions)
     variable Harness          ;# loaded session's harness
     variable Uuid             ;# loaded session's id, as its harness names it
-    variable Cwd              ;# loaded session's working directory (logman's first_cwd)
+    variable Cwd              ;# working directory shown and used by Resume
     variable CwdFull          ;# full ~-collapsed cwd string, kept for re-elision on resize
     variable Find             ;# find overlay frame
     variable FindExcerpt      ;# streamdoc's index -> excerpt for its find_extra hits
@@ -243,7 +243,7 @@ oo::class create ::questlog::ui::Viewer {
     # listed in the docked match index band. `name` is the session's name for
     # the strip; the caller holds it already (the list keeps it in its store),
     # and the strip shows the cwd alone when there is none.
-    method show {harness jsonl_path {scroll_to_line 0} {query {}} {name ""}} {
+    method show {harness jsonl_path {scroll_to_line 0} {query {}} {name ""} {cwd ""}} {
         ::questlog::watchdog::crumb "viewer show $jsonl_path"
         # Leaving a session mid-stream detaches its turn (it finishes on disk and
         # reloads on next open) and folds the prompt bar away, like find_hide.
@@ -274,13 +274,8 @@ oo::class create ::questlog::ui::Viewer {
         set LineMap [dict create]
         set LoadedLines 0
         set Uuid [::harness::${Harness}::session_id $Path]
-        set Cwd [::logman::first_cwd $Harness $Path]
-        # Show the working directory the session ran in (it survives a move,
-        # unlike the encoded project folder the jsonl sits under). Fall back to
-        # the jsonl's own directory when the file records no cwd.
-        set shown_dir [expr {$Cwd ne "" ? $Cwd : [file dirname $Path]}]
-        set CwdFull [::questlog::path::pretty_home $shown_dir]
-        my elide_cwd
+        if {$cwd eq ""} { set cwd [::logman::first_cwd $Harness $Path] }
+        my set_cwd $cwd
         my set_name $name
         $IdLabel configure -text \
             "[string range $Uuid 0 3]…[string range $Uuid end-3 end]"
@@ -884,8 +879,14 @@ oo::class create ::questlog::ui::Viewer {
         $CollapseBtn configure -image [expr {$collapsed ? $IconClosed : $IconOpen}]
     }
 
-    # The path of the session currently shown, "" when the pane is empty. The app
-    # asks this to tell whether a move it just made touched the open session.
+    method set_cwd {cwd} {
+        set Cwd $cwd
+        set shown_dir [expr {$Cwd ne "" ? $Cwd : [file dirname $Path]}]
+        set CwdFull [::questlog::path::pretty_home $shown_dir]
+        my elide_cwd
+    }
+
+    # The app asks whether a move touched the open session.
     method current_path {} { return $Path }
 
     # The open session is now at another path (a list move of the shown session,

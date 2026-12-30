@@ -2,7 +2,7 @@
 
 In a role-playing game, the quest log is the screen you open when you cannot remember what you were doing: every quest listed with its objective, its cost, and a way to pick it back up. questlog is that screen for your sessions with a coding agent: Claude Code sessions and the threads of OpenAI's Codex CLI.
 
-A native GUI for finding, reading, and resuming past sessions, on Linux, macOS and Windows: Claude Code's, stored under `~/.claude/projects/`, and Codex's, stored under `~/.codex/sessions/`. It offers one session list across the agents, grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session in its original working directory, with `claude` or `codex` as the session requires.
+A native GUI for finding, reading, and resuming past sessions, on Linux, macOS and Windows: Claude Code's, stored under `~/.claude/projects/`, and Codex's, stored under `~/.codex/sessions/`. It offers one session list across the agents, grouped by project, a typed search that streams matches across all projects as snippets under each session, a docked viewer that reads a session as its foldable turns, and right-click actions that resume a session in its current project directory, with `claude` or `codex` as the session requires.
 
 questlog reads `~/.claude/projects` and `~/.codex/sessions` on this machine; nothing leaves it.
 
@@ -31,10 +31,10 @@ Deliberately out of scope, because separate tools already serve them: exposing s
 
 ### Limits
 
-Some things questlog does for a Claude Code session it does not do for a Codex thread. Each is either something Codex has no counterpart for, or something that would mean writing into Codex's own store, which questlog only reads. Where one has a menu entry, the entry is greyed in a Codex thread's right-click menu.
+These actions are available for Claude Code sessions. Where one has a menu entry, the entry is greyed in a Codex thread's right-click menu.
 
 - **Bookmarks.** A bookmark is the execute bit on the session's file. Codex replaces a thread's file when it compresses it and starts a new one on a rewind, so the bit would be lost without notice.
-- **Rename and move.** Codex keeps a thread's name in an index of its own and files a thread by date, not by directory. questlog shows the name and changes neither.
+- **Rename.** questlog shows the name Codex keeps in its index.
 - **Running markers and the Running filter.** Codex keeps no record of which threads are running.
 - **Task labels on bookmarked sessions, and the viewer's prompt bar** that sends a session one more prompt.
 - **`--asked`**, which keeps the tool calls an agent stopped to ask about, finds none in a Codex thread.
@@ -56,6 +56,8 @@ The **session list** is one widget doing two jobs. With no search active it brow
 The **reading view** on the right is filled by the first click. A single click on a session header or a snippet renders the whole jsonl, then anchors it to the relevant line, so the view never grows or jumps as it loads. It splits a long jsonl at compaction-boundary records and at idle gaps over ten minutes, presenting each segment as a section. Within a section the transcript reads in **turns** - one typed prompt and the work that answered it. Each turn folds to its first line, and folding them all (the ⋯ menu, or the band header) leaves a table of contents; a Turns tab above the transcript jumps anywhere. Its count follows what a double-`Esc` rollback in Claude Code would list, so it can read lower than the list's Turns column, which also counts queued and harness-injected prompts. Tool calls, tool results and thinking hide behind a faint per-turn count, yet search still reaches inside them, and jumping to a hit reveals exactly the block it sits in. A hover ⧉ copies any message whole; each quoted block carries its own. `Ctrl-F` opens an inline find within the session.
 
 Right-clicking a session offers "Open in viewer", "Copy resume command", "Copy fork resume command", "Copy session id", "Copy session path", "Copy last assistant output", "Copy session as Markdown", "Export to .md...", "Resume in new terminal tab", "Resume forked", "Move to...", "Reveal folder", and "Add/Remove bookmark"; right-clicking a search hit's snippet adds "Open at this match" and "Copy this snippet". A session can also be moved by dragging it onto another folder heading. The terminal launcher finds the terminal the desktop uses and opens the resume in a new tab where that terminal has tabs, or in a new window where it does not.
+
+To find a Codex conversation under another project next time, drag it onto that project's folder or choose **Move to...**. The installed `codex` CLI saves the new working directory on the same thread. No prompt is sent. The transcript stays in its date folder.
 
 ## Design principles
 

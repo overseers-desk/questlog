@@ -10,7 +10,9 @@
 # the harness; what questlog does with the fact stays in questlog, so a module
 # serves any program that reads the same store. A plan, which some entries
 # return, is a list of steps that lib/path.tcl's apply_plan carries out:
-# {append path text}, {mkdir dir}, {rename from to}.
+# {append path text}, {mkdir dir}, {rename from to}, {rpc argv requests}.
+# A request is {method JSON-params ?result-checks?}, checks keyed by the
+# path in the result. Empty params mark a one-way notification.
 #
 # A module is refused at load when it lacks a required entry, defines an entry
 # with other arguments, or defines a proc the table does not name (a misspelt

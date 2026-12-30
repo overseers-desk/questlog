@@ -14,7 +14,7 @@ Each test locates the repo root from `info script`, adds `modules/` and `vendor/
 
 ## Running a second checkout
 
-Every launch that does work rewrites the `/questlog` command file in Claude Code's config directory from its own tree, so a run from a worktree or another checkout replaces the command the user's sessions load with that tree's text. Run such a checkout with `CLAUDE_CONFIG_DIR` naming a scratch directory; a `projects` symbolic link inside it to the real store lets the run read the user's sessions. `CODEX_HOME` does the same for the Codex store, which questlog only reads: point it at an empty directory to see the app as a user without Codex does.
+Every launch that does work rewrites the `/questlog` command file in Claude Code's config directory from its own tree, so a run from a worktree or another checkout replaces the command the user's sessions load with that tree's text. Run such a checkout with `CLAUDE_CONFIG_DIR` naming a scratch directory. A `projects` symbolic link inside it to the real store lets the run read the user's sessions. Point `CODEX_HOME` at a scratch directory when testing Move, which asks Codex to save the thread's new working directory. Leave it empty to see the app as a user without Codex does.
 
 ## Verifying GUI changes
 

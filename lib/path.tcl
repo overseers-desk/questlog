@@ -122,6 +122,12 @@ proc ::questlog::path::move_session {harness src_path dst_cwd} {
     foreach step $plan {
         lassign $step op from to
         if {$op eq "rename" && $from eq $src_path} { return $to }
+        if {$op eq "rpc"} {
+            set id [::harness::${harness}::session_id $src_path]
+            set paths [::harness::${harness}::find $id]
+            if {[llength $paths] != 1} { error "Cannot locate session $id after the move" }
+            return [lindex $paths 0]
+        }
     }
     error "the move plan does not move $src_path"
 }
@@ -136,7 +142,7 @@ proc ::questlog::path::apply_plan {plan} {
         if {$op eq "rename" && [file exists $to]} {
             error "destination already exists: $to"
         }
-        if {$op ni {append mkdir rename}} { error "unknown plan step: $step" }
+        if {$op ni {append mkdir rename rpc}} { error "unknown plan step: $step" }
     }
     foreach step $plan {
         lassign $step op a b
@@ -154,7 +160,50 @@ proc ::questlog::path::apply_plan {plan} {
                 if {![file isdirectory $a]} { ::questlog::path::_real_file mkdir $a }
             }
             rename { ::questlog::path::_real_file rename -- $a $b }
+            rpc { run_requests $a $b }
         }
+    }
+}
+
+# One local server per plan. Wait for each reply before the next request.
+# The server can interleave notifications with replies, or fail to start.
+proc ::questlog::path::run_requests {argv requests} {
+    package require json
+    package require json::write
+    set ch [open [list | {*}$argv 2>@ stderr] r+]
+    try {
+        chan configure $ch -blocking 0 -translation lf -encoding utf-8 -buffering line
+        set deadline [expr {[clock milliseconds] + 10000}]
+        set id 0
+        foreach request $requests {
+            lassign $request method params checks
+            set name [::json::write string $method]
+            set fields [list method $name]
+            if {$params ne ""} { lappend fields id [incr id] params $params }
+            # json::write may indent objects. The transport takes one line.
+            puts $ch [string map [list \n ""] [::json::write object {*}$fields]]
+            if {$params eq ""} continue
+            while 1 {
+                if {[clock milliseconds] >= $deadline} { error "$argv timed out during $method" }
+                if {[gets $ch line] < 0} {
+                    if {[eof $ch]} { error "$argv stopped before confirming $method" }
+                    after 10
+                    continue
+                }
+                set response [::json::json2dict $line]
+                if {[dict exists $response method] || [dict getdef $response id ""] ne $id} continue
+                if {[dict exists $response error]} { error [dict get $response error message] }
+                set result [dict get $response result]
+                dict for {key expected} $checks {
+                    if {[dict getdef $result {*}$key ""] ne $expected} {
+                        error "$argv did not confirm [join $key .] = $expected"
+                    }
+                }
+                break
+            }
+        }
+    } finally {
+        close $ch
     }
 }
 

@@ -133,6 +133,22 @@ proc ::harness::codex::resume {id cwd fork} {
     return [list [list codex [expr {$fork ? "fork" : "resume"}] $id] $cwd]
 }
 
+# Let Codex write its settings record and update its index together. Resume
+# addresses the thread (forks share a session id). No turn is submitted.
+proc ::harness::codex::move_plan {path dir} {
+    package require json::write
+    set id [lindex [_name $path] 0]
+    if {$id eq ""} { error "Cannot identify the Codex thread in $path" }
+    set thread [::json::write string $id]
+    set init {{"clientInfo":{"name":"questlog","version":"1"}}}
+    set resume [::json::write object threadId $thread cwd [::json::write string $dir] excludeTurns true]
+    set release [::json::write object threadId $thread]
+    set requests [list [list initialize $init] [list initialized {}] \
+        [list thread/resume $resume [list {thread id} $id {thread cwd} $dir]] \
+        [list thread/unsubscribe $release]]
+    return [list [list rpc {codex app-server} $requests]]
+}
+
 # A web search or an image generation is written as an Extension item of kind
 # web.search or image_gen.generation, or as the WebSearch or ImageGeneration
 # item Codex's protocol also defines. A record keeps the name its item carries,

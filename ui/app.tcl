@@ -1053,12 +1053,14 @@ proc ::questlog::ui::app::on_open {harness path lineno} {
     # The name comes from the list's store, which holds it for every scanned
     # row. A subagent transcript is opened by its own path and has no row there,
     # so the strip reads it off the file instead.
+    set cwd ""
     if {[$SessionList session_node $path] ne ""} {
         set name [$SessionList sget $path slug]
+        set cwd [$SessionList sget $path cwd_hint]
     } else {
         set name [::questlog::rename::current_ai_title $harness $path]
     }
-    $Viewer show $harness $path $lineno $CurrentQuery $name
+    $Viewer show $harness $path $lineno $CurrentQuery $name $cwd
     if {$lineno > 0} {
         set ViewerPath "$path  (line $lineno)"
     } else {
@@ -1147,6 +1149,7 @@ proc ::questlog::ui::app::do_move_batch {paths dst_cwd} {
 # reaches do_move_batch).
 proc ::questlog::ui::app::move_one {src_path dst_cwd} {
     variable SessionList
+    variable Scan
     # A live session must not be moved: renaming its jsonl out from under the
     # running process splits the transcript. The move dialog disables Move while
     # any are live; this guards the drag path too (and a race in either).
@@ -1162,7 +1165,16 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
         return
     }
     set new_folder [::harness::${harness}::folder_for_dir $dst_cwd]
-    if {$new_folder eq [::harness::${harness}::folder_of $src_path]} {
+    if {$new_folder eq ""} {
+        # A store filed by date can change the directory without a rename.
+        # Show the same location a fresh launch would read.
+        set new_path [::questlog::path::move_session $harness $src_path $dst_cwd]
+        set row [$Scan scan_one $harness $new_path]
+        set new_folder [dict getdef $row folder ""]
+        if {$new_folder eq "" || [::questlog::path::canon_dir $new_folder] ne [::questlog::path::canon_dir $dst_cwd]} {
+            error "The session log does not confirm the move to $dst_cwd"
+        }
+    } elseif {$new_folder eq [::harness::${harness}::folder_of $src_path]} {
         # The folder encoding is lossy, so a different dst_cwd can share the
         # session's on-disk dir: nothing to rename, relocate_card's re-stamp is
         # the move.
@@ -1185,6 +1197,7 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
 proc ::questlog::ui::app::viewer_follow {harness src_path new_path {reread 1}} {
     variable Viewer
     variable ViewerPath
+    variable SessionList
     if {[info exists Viewer] && $Viewer ne ""} {
         set vp [$Viewer current_path]
         set new_vp ""
@@ -1196,6 +1209,9 @@ proc ::questlog::ui::app::viewer_follow {harness src_path new_path {reread 1}} {
         }
         if {$new_vp ne ""} {
             $Viewer relocate $new_vp $reread
+            if {![::questlog::harness::has $harness folder_of]} {
+                $Viewer set_cwd [$SessionList sget $new_path cwd_hint]
+            }
             set ViewerPath $new_vp
             refresh_status
         }
