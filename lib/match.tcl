@@ -67,19 +67,23 @@ proc ::questlog::match::clean_preview {s {limit 0}} {
 }
 
 # Read from the channel's current position to EOF with the harness's tail_line
-# and return where the session ended up: {name title prompt reply}, each the
-# last the harness reported, "" where it reported none. statevar names the
-# caller's variable holding the read's state.
-proc ::questlog::match::last_seen {harness fh statevar} {
+# and return {name title prompt reply cwd}. When a browse stops counting
+# turns early it can still need the latest recorded directory.
+proc ::questlog::match::last_seen {harness fh statevar {read_cwd 0}} {
     upvar 1 $statevar st
     set tail_line ::harness::${harness}::tail_line
-    set seen [dict create name "" title "" prompt "" reply ""]
+    set row_line ::harness::${harness}::row_line
+    set seen [dict create name "" title "" prompt "" reply "" cwd ""]
     while {[chan gets $fh line] >= 0} {
         if {$line eq ""} continue
+        if {$read_cwd} {
+            set row [$row_line $line st]
+            if {[dict exists $row cwd]} { dict set seen cwd [dict get $row cwd] }
+        }
         set r [$tail_line $line st]
         if {$r ne ""} { set seen [dict merge $seen $r] }
     }
-    return [lmap k {name title prompt reply} { dict get $seen $k }]
+    return [lmap k {name title prompt reply cwd} { dict get $seen $k }]
 }
 
 # A short window of $s that leads with the first match of $pat: snippet_lead
@@ -579,10 +583,7 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
     set pending [dict create]
     if {[catch {$hopen $path} opened]} { return [list "" {}] }
     lassign $opened fh st
-    # Where the transcript decides the folder, a change of directory can
-    # fall between the turn cap and the tail window. Gather the end state
-    # during the full row pass, as for a pipe.
-    set seekable [expr {$folder ne "" && [chan tell $fh] >= 0}]
+    set seekable [expr {[chan tell $fh] >= 0}]
     set seen [dict create name "" title "" prompt "" reply ""]
     # The row work and the leaf work share one loop body, driven by do_row /
     # do_leaves. One combined pass is the norm; under the file gate the row
@@ -799,7 +800,9 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
         if {[catch {file size $path} fsz]} { set fsz 0 }
         set tail_start [expr {$fsz - [dict getdef $clauses tail_window_bytes 0]}]
         set whole 0
+        set skipped 0
         if {$tail_start > ($matching ? 0 : [chan tell $fh])} {
+            set skipped 1
             chan seek $fh $tail_start
             chan gets $fh _
         } elseif {$matching} {
@@ -808,15 +811,19 @@ proc ::questlog::match::scan_file {harness path clauses {tick ""} {yield_lines 0
             lassign $opened fh st
             set whole 1
         }
-        set end [::questlog::match::last_seen $harness $fh st]
-        lassign $end tname ttitle tprompt
-        if {!$whole && ($outside ? $tprompt eq ""
-                : !$matching && $tname eq "" && $ttitle eq "")} {
+        set read_cwd [expr {!$matching && $folder eq ""}]
+        set end [::questlog::match::last_seen $harness $fh st $read_cwd]
+        lassign $end tname ttitle tprompt _ tcwd
+        # A move may lie between the turn cap and the tail window.
+        set missing_dir [expr {$read_cwd && $skipped && $tcwd eq ""}]
+        if {!$whole && ($missing_dir || ($outside ? $tprompt eq ""
+                : !$matching && $tname eq "" && $ttitle eq ""))} {
             close $fh
             if {[catch {$hopen $path} opened]} { return [list "" {}] }
             lassign $opened fh st
-            set end [::questlog::match::last_seen $harness $fh st]
+            set end [::questlog::match::last_seen $harness $fh st $read_cwd]
         }
+        if {[lindex $end 4] ne ""} { set cwd_hint [lindex $end 4] }
     }
     lassign $end tname ttitle last_user last_reply
     if {!$matching} {

@@ -251,10 +251,19 @@ foreach {id where} [list $TYPED $DIR3 $TYPED $DIR2 $GUARD $DIR] {
 }
 puts $fh [format {{"type":"turn_context","payload":{"cwd":"%s"}}} $DIR]
 puts $fh [format {{"type":"response_item","payload":{"text":"%s"}}} [string repeat x 2048]]
+puts $fh [format {{"type":"event_msg","payload":%s}} [lindex [said "after the move"] 1]]
 puts $fh [string range {{"type":"event_msg","payload":{"type":"thread_settings_applied"}}} 0 end-2]
 close $fh
 check "a move between turn cap and tail survives later unrelated and incomplete records" \
-    [lindex [row $typed [dict replace $clauses turn_count_cap 1 tail_window_bytes 128]] 2] $DIR2
+    [lindex [row $typed [dict replace $clauses turn_count_cap 1 tail_window_bytes 512]] 2] $DIR2
+foreach {dir expected} [list $DIR2 [list $TYPED] $DIR {}] {
+    set out [exec [info nameofexecutable] $QL --json --since all --subtree $dir --keyword "now build it"]
+    set found {}
+    foreach f [::json::json2dict $out] {
+        foreach s [dict get $f sessions] { lappend found [dict get $s uuid] }
+    }
+    check "a search under $dir follows the move" $found $expected
+}
 
 ::questlog::path::_real_file delete -force $SAND
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]
