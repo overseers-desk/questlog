@@ -887,8 +887,8 @@ oo::class create ::questlog::Scan {
     # arrival is published through scan_path -> on_scan_row like any browse row.
     # Returns the number of files scanned. movedVar, where given, names a
     # variable set to 1 when a project folder came, went or changed since the
-    # last poll and to 0 when none did: only then can a transcript have come or
-    # gone, in the window or out of it.
+    # last poll, or when this is the first, and to 0 when none did: only then can
+    # a transcript have come or gone, in the window or out of it.
     #
     # Cost bound per tick: one stat of the projects root plus one stat per
     # project folder; a glob plus two stats per jsonl only in a folder whose
@@ -903,10 +903,12 @@ oo::class create ::questlog::Scan {
         # corrects because absent memo entries read as changed next time.
         if {$Active} { return 0 }
         set root [::questlog::path::projects_root]
+        # The first poll has nothing to compare with, so whatever it finds is new.
+        if {![dict exists $DirMtime $root]} { set moved 1 }
         if {![file isdirectory $root]} {
             # Gone, with every folder in it, or never there.
-            set moved [expr {[dict size $DirMtime] > 0}]
-            set DirMtime [dict create]
+            if {[dict size $DirMtime] > 1} { set moved 1 }
+            set DirMtime [dict create $root ""]
             return 0
         }
         set cutoff [::questlog::scan::cutoff_for $Snapshot]

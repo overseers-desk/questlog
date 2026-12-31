@@ -296,6 +296,18 @@ check "with the projects folder itself gone there are none" [bar] 0
 ::questlog::path::_real_file rename $away $PROOT
 tick
 check "and they are back with it" [bar] 3
+# The first tick knows of no folder yet, so it counts whatever it finds.
+foreach {gone name} [list $PROOT "the projects folder" $dirA "the only project folder"] {
+    set ::questlog::ui::app::StatusVar [::questlog::ui::app::bounds_status]
+    ::questlog::path::_real_file rename $gone $away
+    set ::questlog::ui::app::Scan [::questlog::Scan new noop noop]
+    tick
+    check "with $name gone before the first tick there are none" [bar] 0
+    set ::COUNTS 0
+    tick
+    check "and the next one need not count" $::COUNTS 0
+    ::questlog::path::_real_file rename $away $gone
+}
 
 # --- 5. No background error the whole way through.
 check "no background error" $::bgerr ""
