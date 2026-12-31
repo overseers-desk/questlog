@@ -277,11 +277,13 @@ check "a request in fast mode is priced at the fast rates, cache tokens too" \
 check "one at standard speed, or with none recorded, at the standard rates" \
     [lmap speed {{,"speed":"standard"} {,"speed":null} {}} { priced [list [sped $speed]] }] \
     {0.009800 0.009800 0.009800}
-check "one stream record that says fast settles it for the request" \
-    [list [priced [list [sped {}] [sped $FAST]]] [priced [list [sped $FAST] [sped {}]]]] \
-    {0.019600 0.019600}
-check "windowed spend prices it the same" \
-    [format %.6f [dict get [over_lines [list [sped $FAST]] tallyman::accrue_chan 0 "" $speeds 1800 300] cost_usd]] 0.019600
+proc accrued {lines} {
+    return [format %.6f [dict get [over_lines $lines tallyman::accrue_chan 0 "" $::speeds 1800 300] cost_usd]]
+}
+foreach {which lines} [list first [list [sped $FAST] [sped {}]] last [list [sped {}] [sped $FAST]]] {
+    check "one stream record that says fast settles it for the request, the $which, whole and windowed" \
+        [list [priced $lines] [accrued $lines]] {0.019600 0.019600}
+}
 set c [costed [list [sped $FAST old]]]
 check "with no fast rate it is named and left out, not priced as standard" \
     [list [dict get $c cost_usd] [dict get $c unpriced]] {-1.0 {old-fast 12100}}
@@ -289,16 +291,28 @@ check "the session's model is the model, whatever its speed" \
     [dict get [costed [list [sped $FAST claude-opus-5-5]]] model] "Opus 5.5"
 check "a deployment that reports the longer name is not lengthened again" \
     [priced [list [sped $FAST m-fast]]] 0.019600
-# The block's speed is that of the model the request named. An advisor bills at
-# its own rates: m's two prompts at the fast rate, $0.027008, and the advisor's
-# $1.00. No field says how fast a model that took over a refusal ran, so it is
-# priced as standard: m refused at $0.009204, old answered at $0.001502.
-check "an advisor's call in a fast request is priced at the advisor's own rates" \
-    [priced [lmap l $advised { string map {{"iterations"} {"speed":"fast","iterations"}} $l }]] 1.027008
+# The block's speed is that of the attempt that opened the reply. An advisor
+# bills at its own rates: m's two prompts at the fast rate, $0.027008, and the
+# advisor's $1.00. No field says how fast a model that took over partway ran, so
+# it is priced as standard: m refused at $0.009204, old answered at $0.001502.
+# Where the first model refused before it wrote anything, the speed is that of
+# the model that answered: 2 in, 100 out and 1000 read at m's fast rates.
+set hurried [lmap l $advised { string map {{"iterations"} {"speed":"fast","iterations"}} $l }]
+check "an advisor's call in a fast request is priced at the advisor's own rates" [priced $hurried] 1.027008
+check "at the standard ones too where it is the same model" \
+    [dict get [over_lines [lmap l $hurried { string map {{"model":"adv"} {"model":"m"}} $l }] tallyman::parse_chan] per_model] \
+    {m-fast {4 1200 0 3000} m {100000 5000 0 0}}
+check "a record that says fast settles it for one that lists more steps" \
+    [priced [list [sped $FAST] [lindex $advised 1]]] 1.027008
 set took_over [string map {{"iterations"} {"speed":"fast","iterations"} {"model":"m"} {"model":"old"} {"model":"old","input_tokens":2,"output_tokens":60} {"model":"m","input_tokens":2,"output_tokens":60}} [lindex [refused 60] 0]]
 check "a refused fast attempt is priced as fast, the answer that replaced it as standard" \
     [list [lmap r [dict get [over_lines [list $took_over] tallyman::parse_chan] requests] { lindex $r 0 }] \
         [priced [list $took_over]]] {{m-fast old} 0.010706}
+set answered [string map {{"iterations"} {"speed":"fast","iterations"}} [lindex [refused 0] 0]]
+check "the answer to a request refused before any output is priced as fast, whole and windowed" \
+    [list [lmap r [dict get [over_lines [list $answered] tallyman::parse_chan] requests] { lindex $r 0 }] \
+        [priced [list $answered]] [accrued [list $answered]]] \
+    {m-fast 0.003004 0.003004}
 
 # What no rate covers is left out of the cost, and unpriced names it: a model
 # with no rows, and a request dated before its model's first. A step that used no
@@ -744,13 +758,25 @@ dict for {m rows} $::questlog::cost::Rates {
     }
 }
 check "every fast row keeps its model's caching multipliers" $off {}
-check "Opus 5.6 and Fable 5.2 in fast mode cost what Anthropic lists" \
-    [lmap m {claude-opus-5-6 claude-fable-5-2} {
-        set f [write_lines [list "{\"type\":\"assistant\",\"requestId\":\"r\",\"timestamp\":\"2026-12-28T10:00:00.000Z\",\"message\":{\"model\":\"$m\",\"usage\":{\"input_tokens\":1000000,\"output_tokens\":1000000,\"speed\":\"fast\"}}}"]]
-        set usd [dict get [::questlog::cli::cost::compute_sync $f] cost_usd]
-        file delete $f
-        set usd
-    }] {48.0 96.0}
+# Anthropic's list, by the day each model first ran in fast mode: a million
+# tokens in and a million out cost the sum of the two prices from that day on,
+# and have no price the day before.
+proc fast_usd {m day} {
+    set f [write_lines [list "{\"type\":\"assistant\",\"requestId\":\"r\",\"timestamp\":\"${day}T10:00:00.000Z\",\"message\":{\"model\":\"$m\",\"usage\":{\"input_tokens\":1000000,\"output_tokens\":1000000,\"speed\":\"fast\"}}}"]]
+    try { return [dict get [::questlog::cli::cost::compute_sync $f] cost_usd] } finally { file delete $f }
+}
+foreach {m eve day in out} {
+    claude-opus-4-8   2026-05-27 2026-05-28 10 50
+    claude-opus-5     2026-07-23 2026-07-24 10 50
+    claude-opus-5-5   2026-09-21 2026-09-22 8 40
+    claude-fable-5-2  2026-11-08 2026-11-09 16 80
+    claude-mythos-5-2 2026-11-08 2026-11-09 16 80
+    claude-opus-5-6   2026-12-20 2026-12-21 8 40
+} {
+    check "$m in fast mode costs what Anthropic lists, from $day" \
+        [list [fast_usd $m $eve] [fast_usd $m $day] [lindex [dict getdef $::questlog::cost::Rates $m-fast {}] 0 1]] \
+        [list -1.0 [expr {double($in + $out)}] $in]
+}
 
 # From the shipped table, an Opus 5.5 request's cache writes split by how long
 # they are kept: 600 at the five-minute $5 and 400 kept an hour at $8, $0.0062.

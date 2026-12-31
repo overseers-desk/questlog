@@ -56,8 +56,9 @@ package provide tallyman 2.4
 # absent; a seventh is the price of a cache write kept for an hour, which
 # Anthropic bills above the five-minute write in cw, and reads as cw when
 # absent. A model's fast-mode prices sit under its id with -fast on the end, the
-# name Anthropic gives it where a deployment sets the speed; a request run in
-# fast mode is priced and summed under that name, never at the standard rate.
+# name Anthropic gives it where a deployment sets the speed; what ran in fast
+# mode is priced and summed under that name, and with no row there is left
+# unpriced, not priced as standard (see _billed).
 # A model absent from the dict (a local model, or one no rate covers)
 # prices as nothing, so an unpriced session reads as a blank figure rather than
 # a false zero; `unpriced` names it, for a caller to show beside a figure that
@@ -370,20 +371,15 @@ proc tallyman::_off_timeline {line} {
 
 # ── usage ──────────────────────────────────────────────────────────────────
 
-# The steps of one usage block, each {type model in out cw cr cw_1h fast}. The
+# The steps of one usage block, each {type model in out cw cr cw_1h}. The
 # block's own counts cover only the model that answered, and add its prompts
 # together where it ran more than once. `iterations` lists every step: an
 # advisor's call (advisor_message), and each attempt of a request that one model
 # refused (message) and another took over (fallback_message). A block that lists
 # one step, or none, is itself the step.
-#
-# `speed` is the block's and says how the model the request named ran. An
-# advisor's call is billed at the advisor's own rates, and no field records the
-# speed of a model that took over a refusal, so both read as standard.
 proc tallyman::usage_steps {u model} {
     set steps [dict getdef $u iterations {}]
     if {[llength $steps] < 2} { set steps [list $u] }
-    set fast [expr {[dict getdef $u speed ""] eq "fast"}]
     return [lmap s $steps {
         # cache_creation splits the writes by how long they are kept; a null
         # there, or a count that is not a whole number, is no split.
@@ -391,12 +387,10 @@ proc tallyman::usage_steps {u model} {
                 || ![string is integer -strict $w1]} {
             set w1 0
         }
-        set type [dict getdef $s type message]
-        list $type [dict getdef $s model $model] \
+        list [dict getdef $s type message] [dict getdef $s model $model] \
             [dict getdef $s input_tokens 0] [dict getdef $s output_tokens 0] \
             [dict getdef $s cache_creation_input_tokens 0] \
-            [dict getdef $s cache_read_input_tokens 0] $w1 \
-            [expr {$fast && $type ni {advisor_message fallback_message}}]
+            [dict getdef $s cache_read_input_tokens 0] $w1
     }]
 }
 
@@ -407,33 +401,44 @@ proc tallyman::_merge_steps {a b} {
     if {[llength $a] > [llength $b]} { return $a }
     if {[llength $a] < [llength $b]} { return $b }
     return [lmap x $a y $b {
-        lassign $x type model xi xo xw xr x1 xfast
-        lassign $y _ ymodel yi yo yw yr y1 yfast
+        lassign $x type model xi xo xw xr x1
+        lassign $y _ ymodel yi yo yw yr y1
         if {$model eq "unknown"} { set model $ymodel }
         list $type $model [expr {max($xi, $yi)}] [expr {max($xo, $yo)}] \
-            [expr {max($xw, $yw)}] [expr {max($xr, $yr)}] [expr {max($x1, $y1)}] \
-            [expr {$xfast || $yfast}]
+            [expr {max($xw, $yw)}] [expr {max($xr, $yr)}] [expr {max($x1, $y1)}]
     }]
-}
-
-# The name a step is priced under: its model's, with -fast where it ran in fast
-# mode. A deployment that sets the speed already reports the longer name.
-proc tallyman::_billed_model {model fast} {
-    return [expr {$fast && ![string match *-fast $model] ? "$model-fast" : $model}]
 }
 
 # A request's steps as compute_usd takes them, dated. An attempt refused before
 # it wrote anything is left out: Anthropic bills it only in some refusal
 # categories, and a transcript does not record the category. An attempt was
 # refused when a fallback_message, the next model's attempt, comes after it.
-proc tallyman::_billed {steps date} {
+#
+# fast is 1 where the request's usage gave its speed as fast. That is the speed
+# of the attempt that opened the reply, the first to write anything, or the last
+# where none did, and each step of that model is priced under its -fast name,
+# which a deployment that sets the speed reports by itself. An advisor's call is
+# billed at the advisor's own rates. No field says how fast a model that took
+# over a reply already begun ran, so it is priced as standard, the least it can
+# have cost.
+proc tallyman::_billed {steps date fast} {
     set answer [lindex [lsearch -all -exact -index 0 $steps fallback_message] end]
+    set opener ""
+    if {$fast} {
+        foreach s $steps {
+            if {[lindex $s 0] eq "advisor_message"} continue
+            set opener [lindex $s 1]
+            if {[lindex $s 3] > 0} break
+        }
+    }
     set out [list]
     set i 0
     foreach s $steps {
         if {$answer eq "" || $i >= $answer || [lindex $s 3] > 0} {
-            lassign $s _ model in written cw cr cw1h fast
-            lappend out [list [_billed_model $model $fast] $in $written $cw $cr $cw1h $date]
+            lassign $s type model in written cw cr cw1h
+            if {$fast && $type ne "advisor_message" && $model eq $opener
+                    && ![string match *-fast $model]} { append model -fast }
+            lappend out [list $model $in $written $cw $cr $cw1h $date]
         }
         incr i
     }
@@ -571,14 +576,16 @@ proc tallyman::parse_chan {chan} {
             }
         }
 
-        # A request's date is its earliest record's, UTC.
+        # A request's date is its earliest record's, UTC, and it ran in fast
+        # mode if any of its records says so.
         set day [string range $m 0 9]
+        set fast [expr {[dict getdef $msg usage speed ""] eq "fast"}]
         if {[dict exists $req_usage $req_id]} {
-            lassign [dict get $req_usage $req_id] osteps od
+            lassign [dict get $req_usage $req_id] osteps od ofast
             if {$od eq "" || ($day ne "" && [string compare $day $od] < 0)} { set od $day }
-            dict set req_usage $req_id [list [_merge_steps $osteps $steps] $od]
+            dict set req_usage $req_id [list [_merge_steps $osteps $steps] $od [expr {$fast || $ofast}]]
         } else {
-            dict set req_usage $req_id [list $steps $day]
+            dict set req_usage $req_id [list $steps $day $fast]
         }
     }
     if {$ctx_tokens eq ""} {
@@ -727,12 +734,13 @@ proc tallyman::accrue_chan {chan lo hi rates threshold credit} {
         if {$req_id eq ""} { set req_id "dummy-[incr dummy_req]" }
 
         # Anchor by earliest assistant-record ts; max usage across all records.
+        set fast [expr {[dict getdef $msg usage speed ""] eq "fast"}]
         if {[dict exists $req_usage $req_id]} {
-            lassign [dict get $req_usage $req_id] osteps at
+            lassign [dict get $req_usage $req_id] osteps at ofast
             if {$e ne "" && ($at eq "" || $e < $at)} { set at $e }
-            dict set req_usage $req_id [list [_merge_steps $osteps $steps] $at]
+            dict set req_usage $req_id [list [_merge_steps $osteps $steps] $at [expr {$fast || $ofast}]]
         } else {
-            dict set req_usage $req_id [list $steps $e]
+            dict set req_usage $req_id [list $steps $e $fast]
         }
     }
 
@@ -740,9 +748,9 @@ proc tallyman::accrue_chan {chan lo hi rates threshold credit} {
     # priced, each in the era of its anchor's UTC date.
     set requests [list]
     dict for {_ v} $req_usage {
-        lassign $v steps at
+        lassign $v steps at fast
         if {$at eq "" || !($at > $lo && ($hi eq "" || $at <= $hi))} continue
-        lappend requests {*}[_billed $steps [clock format $at -gmt 1 -format %Y-%m-%d]]
+        lappend requests {*}[_billed $steps [clock format $at -gmt 1 -format %Y-%m-%d] $fast]
     }
 
     return [build_cost_dict [dict create per_model [_per_model $requests] requests $requests \
