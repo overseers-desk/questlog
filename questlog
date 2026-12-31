@@ -124,9 +124,10 @@ namespace eval ::questlog::config {
     # any machine. 0 renders the whole idle batch in one pass (faster overall,
     # but an ~800ms hitch on a very broad term).
     dict set Config search_render_slice_ms 50
-    # The browse twin: buffered scan rows render in slices capped at this many
-    # ms, and a pass hands its rows over in turns as long, so a worker flood
-    # cannot hold the main thread past one budget of each.
+    # The browse twin. A pass on the pool hands its rows over in turns of this many
+    # ms. The list takes in what a turn brought, for which it needs some eight times
+    # as long, before the next one, so a worker flood cannot hold the main thread to
+    # the end of the pass. Prices are worked out and applied in slices of as many ms.
     dict set Config scan_render_slice_ms 50
 
     # ---- polling -----------------------------------------------------------

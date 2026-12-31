@@ -95,6 +95,7 @@ check "the pass is posted as a chunk of six and three of two" \
     [lmap c $chunks { llength [lindex $c 2] }] {6 2 2 2}
 deliver $chunks
 check "every chunk delivered, no row is published from a message" $rows ""
+check "and the scanner says that rows wait" [$scan rows_waiting] 1
 # A search draws its results in idle steps, each arming the next; what runs all
 # idle work at once must not take the whole pass, or its turns, along.
 update idletasks
@@ -103,6 +104,7 @@ check "the first chunk has a turn alone" [timers] abcdef
 update idletasks
 check "and the next turn waits for a timer of its own" $rows abcdef
 check "the rest follow in order, and the pass is done" [settle] {abcdefghijkl 12}
+check "none waits then" [$scan rows_waiting] 0
 
 # The consumer takes rows in on timers. While it still has some to run, nothing
 # more is published.
@@ -125,6 +127,7 @@ set ::ROW {{u} {}}
 set chunks [pass]
 foreach i {0 2 3} { deliver [list [lindex $chunks $i]] }
 check "a chunk whose turn has not come waits" [settle] {abcdef {}}
+check "but not for the list to take it" [$scan rows_waiting] 0
 deliver [list [lindex $chunks 1]]
 check "until the missing one is in" [settle] {abcdefghijkl 12}
 
@@ -133,6 +136,7 @@ update idletasks
 timers
 $scan cancel
 check "a cancelled pass publishes no more and is never done" [settle] {abcdef {}}
+check "and has no rows waiting" [$scan rows_waiting] 0
 
 deliver [pass]
 deliver [pass]
@@ -146,7 +150,7 @@ check "and is reported" $bgerr {{no room for k}}
 $scan destroy
 
 # ---- the window's side ---------------------------------------------------
-# A slice of buffered rows is taken in and leaves idle work to its own time: a
+# The buffered rows are taken in together, and idle work is left to its own time: a
 # search drawing its results there would otherwise draw them all.
 proc list_stub {method args} {
     if {$method eq "add_scan_row"} { append ::added [dict get [lindex $args 0] uuid] }
@@ -167,7 +171,7 @@ proc idle_step {} { incr ::steps; after idle idle_step }
 after idle idle_step
 foreach u {a b c} { ::questlog::ui::app::on_scan_row [dict create uuid $u path /$u] }
 ::questlog::ui::app::flush_scan
-check "a slice of rows is taken in, and runs no idle work" [list $added $steps] {abc 0}
+check "the rows are taken in, and no idle work is run" [list $added $steps] {abc 0}
 after cancel idle_step
 
 ::questlog::path::_real_file delete -force $TMP

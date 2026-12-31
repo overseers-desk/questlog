@@ -116,6 +116,7 @@ oo::class create ::questlog::ui::SessionList {
     variable Snapshot
     variable RunningSet       ;# dict uuid -> 1, replaced wholesale each tick
     variable PrevRunning      ;# the prior tick's running set, to redraw only the rows that flipped
+    variable LiveSet          ;# the registry as last read, which the guards ask; RunningSet is what the rows show
     variable FilterMembers    ;# dict uuid -> {path ?cwd?}: what the active filters jointly claim
     variable FilterNote       ;# the status line's filter clause, "" when no filter or no membership
     variable CutMembers       ;# the members with no loaded row, as {path ?cwd? resolved} dicts
@@ -191,6 +192,7 @@ oo::class create ::questlog::ui::SessionList {
         set Snapshot [dict create]
         set RunningSet [dict create]
         set PrevRunning [dict create]
+        set LiveSet [dict create]
         set FilterMembers [dict create]
         set FilterNote ""
         set CutMembers [list]
@@ -3400,8 +3402,10 @@ oo::class create ::questlog::ui::SessionList {
 
     # Whether the session with this uuid is in the live running set. The app
     # keeps no running mirror; this is the uuid-keyed reader its move and rename
-    # guards ask, over the set reconcile_running writes each poll tick.
-    method is_running {uuid} { return [dict exists $RunningSet $uuid] }
+    # guards ask, over the set each poll tick writes: reconcile_running, or
+    # note_running alone where the walk over the rows has to wait.
+    method is_running {uuid} { return [dict exists $LiveSet $uuid] }
+    method note_running {running} { set LiveSet $running }
 
     # Re-derive the running glyph for every shown session from a fresh
     # running set and re-apply the running-only / bookmarked-only filter to
@@ -3413,6 +3417,7 @@ oo::class create ::questlog::ui::SessionList {
     # in from other projects). Idempotent: running it twice is a no-op, and a
     # missed tick self-corrects on the next.
     method reconcile_running {running} {
+        my note_running $running
         set RunningSet $running
         # A uuid in PrevRunning but not here quit this tick. Its modelled mtime
         # froze at the last live refresh and the retention pass below reads that

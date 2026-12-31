@@ -525,6 +525,9 @@ oo::class create ::questlog::Scan {
         }
     }
 
+    # 1 while rows the workers have read wait for their turn to be published.
+    method rows_waiting {} { return [dict exists $ChunkBuf $NextChunk] }
+
     method pool_scan_done {epoch} {
         if {$PoolEpoch eq "" || $epoch != $PoolEpoch} return
         set PoolEpoch ""

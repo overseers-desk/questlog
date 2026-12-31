@@ -207,9 +207,16 @@ set ::questlog::ui::app::CostFlushTimer ""
 set ::questlog::ui::app::CostPending [dict create p1 - p2 - p3 -]
 ::questlog::ui::app::flush_cost
 check "a flush that runs out of budget applies what it reached" $::APPLIED {p1}
+after idle { set ::DRAWN $::APPLIED }
 set deadline [expr {[clock milliseconds] + 3000}]
 while {[llength $::APPLIED] < 3 && [clock milliseconds] < $deadline} { update; after 5 }
 check "and re-arms for the rest" [list $::APPLIED $::questlog::ui::app::CostPending] {{p1 p2 p3} {}}
+check "which waits until the window is idle, and what it applied is drawn" $::DRAWN {p1}
+set ::APPLIED [list]
+set ::questlog::ui::app::CostPending [dict create p1 - p2 - p3 -]
+::questlog::ui::app::flush_cost
+update idletasks
+check "and comes from a timer: running all idle work does not run the rest" $::APPLIED {p1}
 
 check "no background error" $::bgerr ""
 ::questlog::path::_real_file delete -force $dir

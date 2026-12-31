@@ -35,7 +35,7 @@ namespace eval ::questlog::ui::app {
     variable CostFlushTimer   ;# after-id of the pending cost flush, or ""
     variable SearchPending    ;# list of per-file match lists buffered for an idle flush
     variable SearchFlushTimer ;# after-id of the pending search-render flush, or ""
-    variable ScanPending      ;# browse rows buffered for an idle sliced flush
+    variable ScanPending      ;# browse rows buffered until flush_scan takes them in
     variable ScanFlushTimer   ;# after-id of the pending scan-render flush, or ""
     variable VisibleCost      ;# shown rows' cost jobs awaiting a pool slot
     variable DeferredCost     ;# hidden rows', fed only once VisibleCost is
@@ -50,7 +50,7 @@ namespace eval ::questlog::ui::app {
     variable ViewerPath       ;# opened-session path line; overrides every mode, "" when none
     variable ProgressLine     ;# in-flight "Scanning…" / "Searching…" text, owned by the mode
     variable ScanActive 0     ;# 1 while the corpus scan coroutine is in flight
-    variable ChangedInPass [list] ;# the sessions changed_here noted during the pass in flight
+    variable ChangedHere [dict create] ;# path -> 1: what changed_here noted since the load began
     variable SearchActive     ;# 1 while a search is in flight
     variable CostOutstanding  ;# path -> 1 if asked for again while its job was in flight, else 0; one entry per cost job posted and not yet returned (the cost pass is live while any remain)
     variable PrevSnapshot     ;# the last published snapshot: skips a no-op rebuild, and is what the scan callbacks read any_criteria against
@@ -399,14 +399,15 @@ proc ::questlog::ui::app::run_tick {} {
     variable RunTimer
     variable Scan
     variable PrevSnapshot
-    # The tick walks every row, so it waits while a pass is bringing them in.
-    # Before the first row there is nothing to walk, and the running sessions
-    # are the first to show.
-    if {[rows_streaming]} {
+    set running [::questlog::ui::live::running_uuids]
+    # The rest walks every row, so it waits while the scan has more of them to
+    # hand over. Which sessions run does not wait: the move and rename guards
+    # ask the list for it.
+    if {[rows_waiting]} {
+        $SessionList note_running $running
         set RunTimer [after [::questlog::config::get running_poll_ms] [namespace code run_tick]]
         return
     }
-    set running [::questlog::ui::live::running_uuids]
     # Poll the projects tree for arrivals the live registry never reports,
     # BEFORE reconcile. The poll publishes through on_scan_row, whose tail
     # leaves the list widget -state disabled (the widget-state trap at
@@ -559,6 +560,7 @@ proc ::questlog::ui::app::on_filter {snapshot} {
     variable ScanActive
     variable SearchActive
     variable PrevSnapshot
+    variable ChangedHere
 
     # A republish whose bounds and search keys all match the last one changed
     # nothing that decides which sessions load, so the rebuild below would only
@@ -596,6 +598,7 @@ proc ::questlog::ui::app::on_filter {snapshot} {
     cancel_cost
     discard_search_buffer
     discard_scan_buffer
+    set ChangedHere [dict create]
     $SessionList apply_filter $snapshot
 
     # apply_filter wiped the store, so the scan re-streams the new bounds from
@@ -639,12 +642,11 @@ proc ::questlog::ui::app::on_filter {snapshot} {
 
 # ---- scan callbacks ----------------------------------------------------
 
-# Browse rows buffer here and render in timer-scheduled slices (the browse
-# twin of on_search_file/flush_search): a worker flood can outpace the widget,
-# and per-arrival rendering would hold the event loop for the flood's
-# duration. The arm is a 0ms timer, not idle: timers precede idle, which the
-# scan waits for before it publishes more (release_chunks, lib/scan.tcl), so
-# what is buffered here is one turn's rows and never the backlog of a pass.
+# Browse rows buffer here and are taken in together, on a timer: taken in one by
+# one, each would redraw its folder's heading and those above it. The arm is a
+# 0ms timer, not idle: timers precede idle, which the scan waits for before it
+# publishes more (release_chunks, lib/scan.tcl), so what is buffered here is one
+# turn's rows and never the backlog of a pass.
 proc ::questlog::ui::app::on_scan_row {row} {
     variable ScanPending
     variable ScanFlushTimer
@@ -654,12 +656,10 @@ proc ::questlog::ui::app::on_scan_row {row} {
     }
 }
 
-# Render the buffered browse rows in one batch bracket, stopping at the
-# scan_render_slice_ms wall-clock budget and re-arming to finish, so typing
-# always preempts between slices. slice 0 drains everything in one pass - the
-# synchronous callers (on_scan_path, on_scan_done) use it because their
-# contract is a store that is current when they return.
-proc ::questlog::ui::app::flush_scan {{slice 1}} {
+# Take the buffered browse rows into the list in one batch bracket. All of them:
+# nothing is drawn between two timers, so parting them would show none sooner and
+# redraw the headings once for every part.
+proc ::questlog::ui::app::flush_scan {} {
     variable SessionList
     variable PrevSnapshot
     variable ScanPending
@@ -668,48 +668,66 @@ proc ::questlog::ui::app::flush_scan {{slice 1}} {
     variable DeferredCost
     if {$ScanFlushTimer ne ""} { after cancel $ScanFlushTimer; set ScanFlushTimer "" }
     if {[llength $ScanPending] == 0} return
-    set slice_ms [expr {$slice ? [::questlog::config::get scan_render_slice_ms] : 0}]
-    set deadline [expr {[clock milliseconds] + $slice_ms}]
     set costing [expr {![::questlog::ui::any_criteria $PrevSnapshot]}]
     set i 0
     $SessionList begin_batch
-    foreach row $ScanPending {
-        $SessionList add_scan_row $row
-        incr i
-        # Under criteria the stream attaches nothing (hydration prices what
-        # it models); otherwise queue a cost task only when the store does
-        # not already price this row - a changed file re-enters costless and
-        # is re-priced.
-        if {$costing} {
-            set path [dict get $row path]
-            if {![dict exists $row cost_usd] && [$SessionList has_session $path] \
-                && [$SessionList sget $path cost] eq ""} {
-                if {[$SessionList sflag $path hidden]} {
-                    # A hidden row's cost feeds only the aggregates, so it
-                    # waits for the visible reservoir to empty.
-                    lappend DeferredCost $path
-                } else {
-                    lappend VisibleCost $path
+    try {
+        foreach row $ScanPending {
+            # Counted first: a row that fails is reported and not met again, and
+            # the ones after it come on a timer of their own.
+            incr i
+            set row [row_now $row]
+            if {![dict size $row]} continue
+            $SessionList add_scan_row $row
+            # Under criteria the stream attaches nothing (hydration prices what
+            # it models); otherwise queue a cost task only when the store does
+            # not already price this row - a changed file re-enters costless and
+            # is re-priced.
+            if {$costing} {
+                set path [dict get $row path]
+                if {![dict exists $row cost_usd] && [$SessionList has_session $path] \
+                    && [$SessionList sget $path cost] eq ""} {
+                    if {[$SessionList sflag $path hidden]} {
+                        # A hidden row's cost feeds only the aggregates, so it
+                        # waits for the visible reservoir to empty.
+                        lappend DeferredCost $path
+                    } else {
+                        lappend VisibleCost $path
+                    }
                 }
             }
         }
-        if {$slice_ms > 0 && [clock milliseconds] >= $deadline} break
-    }
-    $SessionList end_batch
-    arm_feed_cost
-    set ScanPending [lrange $ScanPending $i end]
-    if {[llength $ScanPending] > 0} {
-        set ScanFlushTimer [after 0 [namespace code flush_scan]]
+    } finally {
+        $SessionList end_batch
+        arm_feed_cost
+        set ScanPending [lrange $ScanPending $i end]
+        if {[llength $ScanPending] > 0} {
+            set ScanFlushTimer [after 0 [namespace code flush_scan]]
+        }
     }
 }
 
-# 1 while a pool pass is bringing rows into the list: some are in and it is not
-# over. The coroutine pass takes turns with the rest of the app by itself.
-proc ::questlog::ui::app::rows_streaming {} {
-    variable ScanActive
-    variable SessionList
+# A row as its file is now. One for a session bookmarked or renamed here since
+# the load began is read again: a worker may have read it before the change. Empty
+# when the file is gone.
+proc ::questlog::ui::app::row_now {row} {
+    variable ChangedHere
     variable Scan
-    return [expr {$ScanActive && [$Scan use_pool] && [llength [$SessionList all_node_ids]] > 0}]
+    if {![dict exists $ChangedHere [dict get $row path]]} { return $row }
+    set row [$Scan scan_one [dict get $row path]]
+    if {[dict size $row]} { set row [$Scan stamp_subtree $row] }
+    return $row
+}
+
+# 1 while a scan has rows to hand over to the list, for whatever walks or redraws
+# the rows that are in and can wait. Under criteria they do not enter the list, so
+# there is nothing to wait for.
+proc ::questlog::ui::app::rows_waiting {} {
+    variable ScanActive
+    variable Scan
+    variable PrevSnapshot
+    return [expr {$ScanActive && [$Scan rows_waiting]
+        && ![::questlog::ui::any_criteria $PrevSnapshot]}]
 }
 
 # Drop buffered browse rows and cancel a pending flush, when the load they
@@ -744,16 +762,16 @@ proc ::questlog::ui::app::on_cost_result {path cost_dict} {
     }
 }
 
-# Drain the buffered cost results in render passes of scan_render_slice_ms,
-# re-arming for the rest as flush_scan does. Keyed by path, so repeated
+# Drain the buffered cost results in render passes of scan_render_slice_ms.
+# The next one comes when this one is on the screen, and from a timer, so that
+# `update idletasks` does not run them all. Keyed by path, so repeated
 # results for one session within a window collapse to the last.
 proc ::questlog::ui::app::flush_cost {} {
     variable SessionList
     variable CostPending
     variable CostFlushTimer
-    # Rows before prices: the workers price while a pass is bringing rows in, and
-    # what they send is drawn when the rows are there.
-    if {[rows_streaming]} {
+    # Rows before prices: what is priced meanwhile is drawn when they are in.
+    if {[rows_waiting]} {
         set CostFlushTimer [after [::questlog::config::get cost_coalesce_ms] \
             [namespace code flush_cost]]
         return
@@ -765,7 +783,7 @@ proc ::questlog::ui::app::flush_cost {} {
         [expr {[clock milliseconds] + [::questlog::config::get scan_render_slice_ms]}]]
     if {[dict size $rest]} {
         set CostPending [dict merge $rest $CostPending]
-        set CostFlushTimer [after 0 [namespace code flush_cost]]
+        set CostFlushTimer [after idle [list after 0 [namespace code flush_cost]]]
     }
     update_spinner
 }
@@ -874,16 +892,11 @@ proc ::questlog::ui::app::on_scan_done {scanned} {
     variable StatusMode
     variable PrevSnapshot
     variable ScanActive
-    variable ChangedInPass
     variable SessionList
     # The pass is over, so the store must be whole before the wrap-up below
-    # reads it (the filter recount, and any caller awaiting done).
-    flush_scan 0
-    foreach path $ChangedInPass {
-        on_scan_path $path
-        $SessionList reconcile_one $path
-    }
-    set ChangedInPass [list]
+    # reads it (the filter recount, and any caller awaiting done). It is over
+    # too when a row fails, which is reported after the wrap-up.
+    set failed [catch {flush_scan} err opts]
     # Under a subtree bound, settle the rows the read-free resolver could not
     # place when they streamed: the pass has warmed the resolver cache from
     # every row's cwd_hint, so residence is answerable now, and a row admitted
@@ -898,6 +911,7 @@ proc ::questlog::ui::app::on_scan_done {scanned} {
     # The loaded set is final, so recount what the filter is missing from it now,
     # rather than leave a mid-scan count standing until the next poll tick.
     $SessionList refresh_filter_note
+    if {$failed} { return -options $opts $err }
 }
 
 # Re-stamp residence on every stored row the streaming pass left unplaced
@@ -1189,20 +1203,18 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
 
 # ---- bookmark callbacks ------------------------------------------------
 
+# Note a session bookmarked or renamed here, for the rows still on their way
+# (row_now).
+proc ::questlog::ui::app::changed_here {path} {
+    variable ChangedHere
+    dict set ChangedHere $path 1
+}
+
 # Toggle the +x bookmark bit on the session file. Path comes fresh from the
 # clicked session, so it is current; a moved/deleted file fails the sink
 # guard and is reported rather than crashing. The bit is the truth: flip it,
 # then reconcile_one re-derives the store's cached field and that one row's
 # marker immediately so the user sees it without waiting for a tick.
-# A session bookmarked or renamed here while a pass is in flight is read again
-# once the pass is over: the pass may have read it before the change and list it,
-# as it was, after.
-proc ::questlog::ui::app::changed_here {path} {
-    variable ScanActive
-    variable ChangedInPass
-    if {$ScanActive} { lappend ChangedInPass $path }
-}
-
 proc ::questlog::ui::app::on_bookmark_toggle {path} {
     variable SessionList
     if {[file executable $path]} {
@@ -1354,7 +1366,7 @@ proc ::questlog::ui::app::on_scan_path {path} {
     # (the running reconciler, show_excluded) read the store synchronously
     # after it returns, so drain the buffer before handing the row back.
     set row [$Scan scan_path $path]
-    flush_scan 0
+    flush_scan
     return $row
 }
 
@@ -1422,10 +1434,12 @@ proc ::questlog::ui::app::quit {} {
     #    flush timers), anything armed without a recorded id, and anything
     #    the widget teardown just armed.
     foreach id [after info] { after cancel $id }
-    # 3. Stop the cost pass before the window's objects go: a worker result
-    #    still in flight would otherwise reach on_cost_result after the
-    #    session list is gone. The epoch bump makes on_worker_result drop
-    #    those results. The pool goes with it.
+    # 3. Stop the scan, the search and the cost pass before the window's
+    #    objects go: the pool's release serves the messages that come home
+    #    meanwhile, and what they bring would otherwise be drawn in a session
+    #    list that is gone. The epoch bumps make their receivers drop it. The
+    #    pool goes with them.
+    foreach o {Scan Search} { if {[info exists $o] && [set $o] ne ""} { catch {[set $o] cancel} } }
     cancel_cost
     ::questlog::jobpool::release
     # 4. Objects last; their leash destructors cancel their own arms.
@@ -1534,7 +1548,7 @@ proc ::questlog::ui::app::cancel_cost {} {
 # that wait at one batch. The +2 margin keeps workers from idling between a
 # reply and its top-up. A path Karlton answers for is priced on this thread
 # and raises no count, so the loop stops at the scan_render_slice_ms budget
-# and re-arms, as flush_scan does. Called on every cost reply with the pool
+# and re-arms, as flush_cost does. Called on every cost reply with the pool
 # live; armed by whatever else queues a path.
 proc ::questlog::ui::app::feed_cost {} {
     variable CostOutstanding
