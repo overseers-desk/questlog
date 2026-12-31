@@ -1023,14 +1023,14 @@ proc ::logman::record_tool_uses {rec} {
 # decision's source is theirs (user_temporary, user_permanent, user_reject) and
 # it names no reasonType. One that does was settled without asking, by a rule, a
 # mode or a hook: a headless run writes a match of the user's own rule under the
-# user's source. A plain "No" at the prompt, or Esc, writes no decision, only
-# that a person denied the call (toolDenialByPerson, from 2.1.353). A denial with
-# neither is a run the user stopped, a call that waited its turn behind one, or,
-# in an older transcript, a refusal that nothing tells from those: none of them
-# counts. A headless run, with nobody to answer, refuses with source config and
-# the denial kind an interactive refusal also carries, user-rejected, which a
-# deny rule never does. Every other line returns empty off a substring test,
-# unparsed.
+# user's source. A plain "No" at the terminal's prompt, or Esc, writes no
+# decision, only that a person denied the call (toolDenialByPerson, from
+# 2.1.353). A denial with neither is a run the user stopped, a call that waited
+# its turn behind one, or a refusal whose own record does not tell it from those,
+# an older one or one given through a host program: none of them counts. A
+# headless run, with nobody to answer, refuses with source config and the denial
+# kind an interactive refusal also carries, user-rejected, which a deny rule
+# never does. Every other line returns empty off a substring test, unparsed.
 proc ::logman::line_asks {line} {
     if {[string first {"source":"user} $line] < 0
             && [string first {"toolDenialKind":"user-rejected"} $line] < 0} {

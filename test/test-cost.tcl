@@ -587,6 +587,7 @@ set PLAIN_NO {,"toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"tool
 set OLD_NO   {,"toolDenialKind":"user-rejected","toolDenialBeforeRun":true}
 set STOPPED  {,"toolDenialKind":"user-rejected"}
 set CLOSED   {,"toolDenialKind":"interrupted"}
+set LEFT     {,"toolDenialKind":"permission-rule","toolDenialUnanswered":"stream-closed","permissionDecision":{"decision":"reject","source":"config","reasonType":"other","reasonCode":"unknown"}}
 check "the wait before the user approves a call is human time, whole and windowed" \
     [split_of [asked_session $APPROVED]] {40 1200 40 1200}
 check "so is the wait before they refuse one" [split_of [asked_session $REFUSED]] {40 1200 40 1200}
@@ -595,6 +596,9 @@ check "or press No or Esc, which records no decision, nor who refused before 2.1
     {{40 1200 40 1200} {40 1200 40 1200}}
 check "the backup record beside a file edit's result does not take the wait" \
     [split_of [asked_session $APPROVED 20 {} {} file-history-delta]] {40 1200 40 1200}
+check "a prompt left open until its program was closed was the user's to answer" \
+    [list [split_of [asked_session $LEFT]] [split_of [asked_session $LEFT 600]]] \
+    {{40 1200 40 1200} {40 300 40 300}}
 check "the time a session was closed at an open prompt is nobody's" \
     [split_of [asked_session $CLOSED 600]] {40 0 40 0}
 check "a wait past the threshold counts as one return, not hours of machine time" \

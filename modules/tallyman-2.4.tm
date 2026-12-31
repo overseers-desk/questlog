@@ -336,8 +336,10 @@ proc tallyman::_classify_stamp {line ask_ids answered} {
 # A refused call never ran, so its gap is the wait alone. Where the refusal wrote
 # no decision, it says that the call was denied before it ran (from 2.1.326), as
 # do the calls that waited behind a run the user stopped: those end with that run
-# and have no gap of their own. A call approved and then stopped has a result
-# that does not say it was asked about, and its wait stays the machine's. A
+# and have no gap of their own. A prompt still open when the program that shows
+# it is closed gets a refusal that says nobody answered (toolDenialUnanswered).
+# Two results do not say that anyone was asked, and leave the wait the machine's:
+# a refusal from before 2.1.326, and a call approved and then stopped. A
 # subagent's records are left to its parent's clock.
 proc tallyman::_add_stamp {stampsVar startsVar line e ask_ids asked} {
     upvar 1 $stampsVar stamps $startsVar starts
@@ -347,7 +349,8 @@ proc tallyman::_add_stamp {stampsVar startsVar line e ask_ids asked} {
         if {$e ne ""} { lappend stamps [list $e machine] }
         return
     }
-    set answered [expr {[string first {"toolDenialBeforeRun":true} $line] >= 0}]
+    set answered [expr {[string first {"toolDenialBeforeRun":true} $line] >= 0
+                        || [string first {"toolDenialUnanswered":} $line] >= 0}]
     if {![regexp {"isSidechain":true} $line]} {
         foreach a $asked {
             if {[dict get $a by] ne "you"} continue
