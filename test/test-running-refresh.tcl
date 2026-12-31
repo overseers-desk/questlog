@@ -107,6 +107,9 @@ set ::questlog::ui::app::SessionList $SL
 set ::questlog::ui::app::Scan $::Scan
 set ::questlog::ui::app::PrevSnapshot $SNAP
 set ::questlog::ui::app::RunTimer ""
+set ::questlog::ui::app::StatusMode browse
+set ::questlog::ui::app::ViewerPath ""
+set ::questlog::ui::app::StatusVar [::questlog::ui::app::bounds_status]
 proc tick {} {
     ::questlog::ui::app::run_tick
     after cancel $::questlog::ui::app::RunTimer
@@ -232,6 +235,31 @@ price $Sp 1.5 4
 price $sub1 2.0 1
 price $sub2 0.75 1
 check "and the finished session's figures have them all" [figures] {4.25 6}
+
+# --- 4c. The resting status line counts the sessions on disk. A tick that brings
+# one into the list, or lets one go, counts again; any other leaves the disk
+# alone, since the count walks every project folder.
+proc bar {} { regexp {(\d+) total} $::questlog::ui::app::StatusVar -> n; return $n }
+rename ::questlog::ui::app::corpus_count real_corpus_count
+set ::COUNTS 0
+proc ::questlog::ui::app::corpus_count {} { incr ::COUNTS; return [real_corpus_count] }
+proc settle_dir {} { file mtime $::dirA [expr {$::NOW - 100}]; tick }
+settle_dir
+check "the bar counts the three sessions the ticks above brought in" [bar] 3
+set Np [file join $dirA nnnn.jsonl]
+write_session $Np $cwdA {n-first n-second} [expr {$NOW - 60}]
+file mtime $Np [expr {$NOW - 60}]
+tick
+check "an arrival enters the list" [$SL has_session $Np] 1
+check "and the bar's total with it" [bar] 4
+settle_dir
+set ::COUNTS 0
+tick
+check "a tick that changes nothing counts nothing" $::COUNTS 0
+::questlog::path::_real_file delete $Np
+tick
+check "a session whose transcript is gone leaves the list" [$SL has_session $Np] 0
+check "and the bar's total" [bar] 3
 
 # --- 5. No background error the whole way through.
 check "no background error" $::bgerr ""
