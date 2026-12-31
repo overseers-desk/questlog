@@ -188,8 +188,9 @@ check asks_your_deny_rule_headless {} [asks [result \
 check asks_plain_no {{t refused you {} {} {}}} [asks [result \
     {"toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"toolDenialByPerson":true}]]
 check asks_plain_no_null {{t refused you {} {} {}}} [asks [result \
-    {"toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"permissionDecision":null}]]
+    {"toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"toolDenialByPerson":true,"permissionDecision":null}]]
 check asks_stopped_run {} [asks [result {"toolDenialKind":"user-rejected"}]]
+check asks_behind_a_stopped_run {} [asks [result {"toolDenialKind":"user-rejected","toolDenialBeforeRun":true}]]
 check asks_mode_allowed {} [asks \
     {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t4","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"config","reasonType":"mode"}}}]
 check asks_rule_denied {} [asks \

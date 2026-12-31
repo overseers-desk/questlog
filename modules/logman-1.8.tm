@@ -1024,11 +1024,13 @@ proc ::logman::record_tool_uses {rec} {
 # it names no reasonType. One that does was settled without asking, by a rule, a
 # mode or a hook: a headless run writes a match of the user's own rule under the
 # user's source. A plain "No" at the prompt, or Esc, writes no decision, only
-# that the call was denied before it ran; denied without that mark, it is a run
-# the user stopped. A headless run, with nobody to answer, refuses with source
-# config and the denial kind an interactive refusal also carries, user-rejected,
-# which a deny rule never does. Every other line returns empty off a substring
-# test, unparsed.
+# that a person denied the call (toolDenialByPerson, from 2.1.353). A denial with
+# neither is a run the user stopped, a call that waited its turn behind one, or,
+# in an older transcript, a refusal that nothing tells from those: none of them
+# counts. A headless run, with nobody to answer, refuses with source config and
+# the denial kind an interactive refusal also carries, user-rejected, which a
+# deny rule never does. Every other line returns empty off a substring test,
+# unparsed.
 proc ::logman::line_asks {line} {
     if {[string first {"source":"user} $line] < 0
             && [string first {"toolDenialKind":"user-rejected"} $line] < 0} {
@@ -1039,9 +1041,7 @@ proc ::logman::line_asks {line} {
     set denied [dict getdef $rec toolDenialKind ""]
     set pd [dict getdef $rec permissionDecision null]
     if {$pd eq "null"} {
-        if {$denied ne "user-rejected" || [dict getdef $rec toolDenialBeforeRun ""] ne "true"} {
-            return {}
-        }
+        if {[dict getdef $rec toolDenialByPerson ""] ne "true"} { return {} }
         set pd {source user_reject}
     }
     if {[dict exists $pd reasonType]} { return {} }

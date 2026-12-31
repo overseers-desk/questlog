@@ -302,8 +302,9 @@ check "an advisor's call in a fast request is priced at the advisor's own rates"
 check "at the standard ones too where it is the same model" \
     [dict get [over_lines [lmap l $hurried { string map {{"model":"adv"} {"model":"m"}} $l }] tallyman::parse_chan] per_model] \
     {m-fast {4 1200 0 3000} m {100000 5000 0 0}}
-check "a record that says fast settles it for one that lists more steps" \
-    [priced [list [sped $FAST] [lindex $advised 1]]] 1.027008
+check "a record that says fast settles it for one that lists more steps, before it or after" \
+    [list [priced [list [sped $FAST] [lindex $advised 1]]] [priced [list [lindex $advised 1] [sped $FAST]]]] \
+    {1.027008 1.027008}
 set took_over [string map {{"iterations"} {"speed":"fast","iterations"} {"model":"m"} {"model":"old"} {"model":"old","input_tokens":2,"output_tokens":60} {"model":"m","input_tokens":2,"output_tokens":60}} [lindex [refused 60] 0]]
 check "a refused fast attempt is priced as fast, the answer that replaced it as standard" \
     [list [lmap r [dict get [over_lines [list $took_over] tallyman::parse_chan] requests] { lindex $r 0 }] \
@@ -548,11 +549,12 @@ proc win {since until} {
 # The answer sits on the call's tool result, which an approved call writes once
 # its command has run. DECISION follows a 20-minute gap after the call; around
 # it the machine works 10 s before and 30 s after. With RUN, the call recorded
-# its start, that many seconds before its result.
+# its start, that many seconds before its result. BESIDE is a record type that
+# Claude Code writes as the result lands, and is in the file before it.
 proc started {at id} {
     return "{\"type\":\"call-started\",\"sessionId\":\"s\",\"timestamp\":\"$at.000Z\",\"toolUseId\":\"$id\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -r build\",\"description\":\"x\"}}"
 }
-proc asked_session {decision {minutes 20} {side ""} {run ""}} {
+proc asked_session {decision {minutes 20} {side ""} {run ""} {beside ""}} {
     set landed [expr {[clock scan "2026-06-05 10:00:10" -gmt 1] + $minutes * 60}]
     set at [clock format $landed -format %Y-%m-%dT%H:%M:%S -gmt 1]
     set end [clock format [expr {$landed + 30}] -format %Y-%m-%dT%H:%M:%S -gmt 1]
@@ -560,6 +562,7 @@ proc asked_session {decision {minutes 20} {side ""} {run ""}} {
     if {$run ne ""} {
         lappend start [started [clock format [expr {$landed - $run}] -format %Y-%m-%dT%H:%M:%S -gmt 1] toolu_rm]
     }
+    if {$beside ne ""} { lappend start "{\"type\":\"$beside\",\"timestamp\":\"$at.000Z\"}" }
     return [write_lines [list \
         {{"type":"user","timestamp":"2026-06-05T10:00:00.000Z","message":{"role":"user","content":"clean up"}}} \
         "{\"type\":\"assistant\"$side,\"timestamp\":\"2026-06-05T10:00:10.000Z\",\"message\":{\"model\":\"claude-opus-4-8\",\"content\":\[{\"type\":\"tool_use\",\"id\":\"toolu_rm\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -r build\"}}\],\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}" \
@@ -581,11 +584,19 @@ set NOBODY   {,"permissionDecision":{"decision":"reject","source":"config"},"too
 set BY_MODE  {,"permissionDecision":{"decision":"accept","source":"config","reasonType":"mode"}}
 set BY_RULE  {,"permissionDecision":{"decision":"accept","source":"user_permanent","reasonType":"rule","ruleSource":"userSettings"}}
 set PLAIN_NO {,"toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"toolDenialByPerson":true}
+set OLD_NO   {,"toolDenialKind":"user-rejected","toolDenialBeforeRun":true}
 set STOPPED  {,"toolDenialKind":"user-rejected"}
+set CLOSED   {,"toolDenialKind":"interrupted"}
 check "the wait before the user approves a call is human time, whole and windowed" \
     [split_of [asked_session $APPROVED]] {40 1200 40 1200}
 check "so is the wait before they refuse one" [split_of [asked_session $REFUSED]] {40 1200 40 1200}
-check "or press No or Esc, which records no decision" [split_of [asked_session $PLAIN_NO]] {40 1200 40 1200}
+check "or press No or Esc, which records no decision, nor who refused before 2.1.353" \
+    [list [split_of [asked_session $PLAIN_NO]] [split_of [asked_session $OLD_NO]]] \
+    {{40 1200 40 1200} {40 1200 40 1200}}
+check "the backup record beside a file edit's result does not take the wait" \
+    [split_of [asked_session $APPROVED 20 {} {} file-history-delta]] {40 1200 40 1200}
+check "the time a session was closed at an open prompt is nobody's" \
+    [split_of [asked_session $CLOSED 600]] {40 0 40 0}
 check "a wait past the threshold counts as one return, not hours of machine time" \
     [split_of [asked_session $APPROVED 180]] {40 300 40 300}
 foreach {what decision} [list "nobody was asked about" {} "a mode allowed" $BY_MODE \
@@ -599,6 +610,8 @@ check "a subagent's call stays inside its machine time, its start recorded or no
         [split_of [asked_session $APPROVED 20 {,"isSidechain":true} 90]]] \
     {{1240 0 1240 0} {1240 0 1240 0}}
 check "a recorded start parts the wait from the run" [split_of [asked_session $APPROVED 20 {} 90]] {130 1110 130 1110}
+check "also with another record between the start and the result" \
+    [split_of [asked_session $APPROVED 20 {} 90 attachment]] {130 1110 130 1110}
 check "so an approved command's long run is the machine's" [split_of [asked_session $APPROVED 60 {} 3000]] {3040 600 3040 600}
 check "and a long wait for it counts as one return" [split_of [asked_session $APPROVED 180 {} 90]] {130 300 130 300}
 
@@ -613,6 +626,14 @@ check "each of two calls made together has its own wait and run" [split_of [writ
     "{\"type\":\"assistant\",\"timestamp\":\"2026-06-05T10:00:00.000Z\",[string map {ID b} $A_CALL]" \
     [started 2026-06-05T10:00:04 a] [landed 2026-06-05T10:00:07 a $APPROVED] \
     [started 2026-06-05T10:00:11 b] [landed 2026-06-05T10:00:14 b $APPROVED]]]] {6 8 6 8}
+
+# Esc stops the command that is running, and the call behind it ends unasked in
+# the same instant: the minutes are the running command's.
+check "a call that waited behind a stopped command takes none of its time" [split_of [write_lines [list \
+    "{\"type\":\"assistant\",\"timestamp\":\"2026-06-05T10:00:00.000Z\",[string map {ID a} $A_CALL]" \
+    "{\"type\":\"assistant\",\"timestamp\":\"2026-06-05T10:00:00.000Z\",[string map {ID b} $A_CALL]" \
+    [started 2026-06-05T10:00:00 a] [landed 2026-06-05T10:05:00 a $STOPPED] \
+    [landed 2026-06-05T10:05:00 b $OLD_NO]]]] {300 0 300 0}
 
 # A window can part a call's start from its result. The yes comes at 10:18:40
 # and the result at 10:20:10; a hook writes a record between them.

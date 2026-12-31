@@ -286,13 +286,15 @@ proc tallyman::_iso_to_epoch {ts} {
 # message text arrive escaped (\"), so these plain-quote regexes cannot fire on
 # conversation content. ask_ids carries the AskUserQuestion tool_use ids seen so
 # far, so a dialog answer's tool_result counts as the user returning. answered is
-# 1 for the result of a call the user answered a permission prompt for, where
-# that result is the first record after the answer (see _add_stamp).
+# 1 for the result of a call the user answered a permission prompt for, where no
+# record of the call's start took the wait (see _add_stamp).
 proc tallyman::_classify_stamp {line ask_ids answered} {
     # Written during the user's absence or at the moment of return (away recaps,
-    # synthetic fillers, background-task exits, resume hooks): the gap before
-    # them is nobody's.
+    # synthetic fillers, background-task exits, resume hooks, the result given to
+    # a call that was open when the session was closed): the gap before them is
+    # nobody's.
     if {[regexp {"subtype":"away_summary"} $line] \
+            || [regexp {"toolDenialKind":"interrupted"} $line] \
             || [regexp {"model":"<synthetic>"} $line] \
             || [regexp {"hookName":"SessionStart:resume"} $line] \
             || [regexp {"content":"<task-notification>} $line]} {
@@ -321,18 +323,22 @@ proc tallyman::_classify_stamp {line ask_ids answered} {
 # what it says of a stamp already there. asked is logman's line_asks for it.
 #
 # A call the user is asked about waits for the answer, then runs. Claude Code
-# (from 2.1.349) writes a call-started record as a command or a file edit
-# begins to run, so the gap before that record is the wait and the gap before
-# the result is the run. Only the result tells that anyone was asked, so a
+# (from 2.1.349) writes a call-started record as a file edit begins, or a command
+# that does more than read, so the gap before that record is the wait and the gap
+# before the result is the run. Only the result tells that anyone was asked, so a
 # start is stamped as the machine's, and handed to the user when the result
 # comes: startsVar holds each start's place in the list by its call's id, ""
 # for one that has no stamp. Without a start no record parts the wait from the
 # run, and the whole gap before the result is the user's, whose side has a limit
 # on what one gap counts, where a wait of hours would stand whole on the
-# machine's. A refused call never ran, so its gap is the wait alone. One the
-# user approved and then stopped has a result that does not say it was asked
-# about, and its wait stays the machine's. A subagent's calls lie inside its
-# parent's machine time.
+# machine's.
+#
+# A refused call never ran, so its gap is the wait alone. Where the refusal wrote
+# no decision, it says that the call was denied before it ran (from 2.1.326), as
+# do the calls that waited behind a run the user stopped: those end with that run
+# and have no gap of their own. A call approved and then stopped has a result
+# that does not say it was asked about, and its wait stays the machine's. A
+# subagent's records are left to its parent's clock.
 proc tallyman::_add_stamp {stampsVar startsVar line e ask_ids asked} {
     upvar 1 $stampsVar stamps $startsVar starts
     if {[string first {"type":"call-started"} $line] >= 0
@@ -341,7 +347,7 @@ proc tallyman::_add_stamp {stampsVar startsVar line e ask_ids asked} {
         if {$e ne ""} { lappend stamps [list $e machine] }
         return
     }
-    set answered 0
+    set answered [expr {[string first {"toolDenialBeforeRun":true} $line] >= 0}]
     if {![regexp {"isSidechain":true} $line]} {
         foreach a $asked {
             if {[dict get $a by] ne "you"} continue
@@ -358,13 +364,15 @@ proc tallyman::_add_stamp {stampsVar startsVar line e ask_ids asked} {
 
 # 1 iff a line is no part of the conversation's timeline, so its time must not
 # end a gap. A file-history-snapshot has no top-level timestamp, and the nested
-# snapshot.timestamp would turn the away gap before a resume into work. The
+# snapshot.timestamp would turn the away gap before a resume into work. A
+# file-history-delta is written with the first edit of a file, a few ms before
+# the result, and would take the gap that the result ends. The
 # request log is stamped a few ms after the record it was sent for, and would
 # end the gap before a prompt as machine time. A frame-link (an artifact's link
 # record) can be written hours or weeks after the conversation, and would end
 # the gap as machine time.
 proc tallyman::_off_timeline {line} {
-    return [expr {[regexp {"type":"file-history-snapshot"} $line]
+    return [expr {[regexp {"type":"file-history-(snapshot|delta)"} $line]
                   || [::logman::is_request_log $line]
                   || [regexp {"type":"frame-link"} $line]}]
 }
