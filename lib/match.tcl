@@ -977,7 +977,7 @@ proc ::questlog::match::subagent_row {child_path} {
 }
 
 # Every subagent of one session as child row dicts, mtime DESC: a glob of the
-# session's subagents dir, one stat and one small sidecar read per child.
+# session's subagents dir, two stats and one small sidecar read per child.
 proc ::questlog::match::subagent_rows {parent_path} {
     set uuid [file rootname [file tail $parent_path]]
     set subdir [file join [file dirname $parent_path] $uuid subagents]

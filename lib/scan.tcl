@@ -627,8 +627,9 @@ oo::class create ::questlog::Scan {
             }]
         }
         set pairs [list]
-        # -type f, here and wherever transcripts are listed: a directory can
-        # carry the name, opens like a file, and throws at the first read.
+        # -type f, here and wherever transcripts are listed to be read: a
+        # directory can carry the name, opens like a file, and throws at the
+        # first read.
         foreach folder [::questlog::path::distinct_folders $folders] {
             foreach f [glob -nocomplain -directory $folder -type f -- *.jsonl] {
                 # Vanished between glob and stat (transcript pruning): skip.

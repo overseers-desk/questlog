@@ -468,7 +468,7 @@ proc ::questlog::ui::app::on_filter_change {state} {
 }
 
 # Every bookmarked session on disk, uuid -> {path}: one glob per project
-# folder and one stat per file, window or no window. It opens nothing and
+# folder and two stats per file, window or no window. It opens nothing and
 # resolves no folder - this runs on the filter fast path and every poll tick,
 # and a filter may not read a transcript; the one or two members the banner
 # NAMES resolve later through the no-read resolver (member_name).
@@ -814,7 +814,9 @@ proc ::questlog::ui::app::bounds_status {} {
 
 # Count the session files across every project folder, independent of the
 # toolbar window: a directory walk over <projects_root>/*/*.jsonl with no file
-# reads, cheap enough to recompute whenever the resting line is shown.
+# reads, cheap enough to recompute whenever the resting line is shown. It counts
+# names, so a directory carrying one is in the count: the first count is taken
+# before the window opens, and asking what each name is would stat every file.
 proc ::questlog::ui::app::corpus_count {} {
     set root [::questlog::path::projects_root]
     if {![file isdirectory $root]} { return 0 }

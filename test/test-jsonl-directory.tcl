@@ -4,6 +4,8 @@
 # as a bookmark. Every walk that lists transcripts passes it over: the scan on
 # both its paths, the folder peek, the arrival poll, a session's subagents, the
 # bookmark sweep, and the command line, which one such directory used to end.
+# Nor does one stand in the way of show's lookup by id, or give a session the
+# mark of having subagents.
 #
 # Runs under wish for the bookmark sweep, which lives in ui/app.tcl; run-audit
 # routes it to the private Xvfb.
@@ -62,13 +64,13 @@ proc transcript {path cwd prompt} {
 }
 
 # work holds a session, its subagent, and a directory named like each; bare
-# holds nothing but such a directory.
+# holds nothing but two such directories, one with the session's own id.
 set sess [file join [folder_dir $WORK] aaaa.jsonl]
 set subs [file join [folder_dir $WORK] aaaa subagents]
 transcript $sess $WORK "real session"
 transcript [file join $subs agent-one.jsonl] $WORK "real subagent"
 real mkdir [file join [folder_dir $WORK] 0000.jsonl] [file join $subs agent-dir.jsonl] \
-    [file join [folder_dir $BARE] 0000.jsonl]
+    [file join [folder_dir $BARE] 0000.jsonl] [file join [folder_dir $BARE] aaaa.jsonl]
 
 proc rows_of_a_pass {} {
     set ::rows [list]
@@ -134,6 +136,18 @@ foreach threads {0 2} {
             list [dict get $s uuid] [lmap a [dict get $s subagents] { dict get $a agent_id }]
         }]]}]] {0 {{aaaa agent-one} {bbbb {}}}}
 }
+
+unset ::env(QUESTLOG_THREADS)
+set code [catch {exec [file join $ROOT questlog] show aaaa 2>@1} out]
+check "show finds the session by its id" [list $code [regexp {real session} $out]] {0 1}
+
+set lone [file join [folder_dir $WORK] cccc.jsonl]
+transcript $lone $WORK "no subagents"
+real mkdir [file join [folder_dir $WORK] cccc subagents agent-dir.jsonl]
+set scan [::questlog::Scan new {} {}]
+check "a session has subagents only where one is a transcript" \
+    [lmap p [list $sess $lone] { dict get [$scan scan_one $p] has_subagents }] {1 0}
+$scan destroy
 
 real delete -force $TMP
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]
