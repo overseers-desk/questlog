@@ -526,9 +526,11 @@ oo::class create ::questlog::Scan {
     }
 
     # 1 while a pass has rows that wait for their turn to be published: read by the
-    # workers or, on one thread, still to be read.
+    # workers or, on one thread, still to be read. That lasts as long as the
+    # coroutine does, which an error may end without a word to Active.
     method rows_waiting {} {
-        return [expr {$PoolEpoch eq "" ? $Active : [dict exists $ChunkBuf $NextChunk]}]
+        if {$PoolEpoch ne ""} { return [dict exists $ChunkBuf $NextChunk] }
+        return [llength [info commands [namespace current]::coro_$Epoch]]
     }
 
     method pool_scan_done {epoch} {

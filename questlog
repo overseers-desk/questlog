@@ -52,9 +52,9 @@ namespace eval ::questlog::config {
     # bounds mid-scan input stalls near that. 200 held the window frozen and empty for the whole pass.
     dict set Config scan_yield_files   20
     # Resume policy for the browse scan between chunks. Either way it waits until
-    # the event loop is otherwise idle, when the last chunk's rows are on the
-    # screen (yields hard to input, may pause under continuous typing). timer =
-    # then resume after scan_resume_ms; idle = resume at once, which lets any
+    # the event loop is otherwise idle (yields hard to input, may pause under
+    # continuous typing). timer = resume scan_resume_ms after that, when the last
+    # chunk's rows are on the screen; idle = resume at once, which lets any
     # `update idletasks` in a handler drain the whole remaining scan. They measure
     # the same for paint latency, so timer stays the default.
     dict set Config scan_resume        timer

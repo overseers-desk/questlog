@@ -1553,13 +1553,19 @@ proc ::questlog::ui::app::cancel_cost {} {
 # that wait at one batch. The +2 margin keeps workers from idling between a
 # reply and its top-up. A path Karlton answers for is priced on this thread
 # and raises no count, so the loop stops at the scan_render_slice_ms budget
-# and re-arms, as flush_cost does. Called on every cost reply with the pool
-# live; armed by whatever else queues a path.
+# and goes on when the window is idle, as flush_cost does. Called on every cost
+# reply with the pool live; armed by whatever else queues a path.
 proc ::questlog::ui::app::feed_cost {} {
     variable CostOutstanding
     variable VisibleCost
     variable DeferredCost
     after cancel [namespace code feed_cost]
+    # Rows before prices: without a pool the parse runs here, and the scan's next
+    # turn, which waits until the window is idle, would wait for it as well.
+    if {![::questlog::jobpool::available] && [rows_waiting]} {
+        after [::questlog::config::get cost_coalesce_ms] [namespace code feed_cost]
+        return
+    }
     set cap [expr {[::questlog::config::get pool_workers] + 2}]
     set deadline [expr {[clock milliseconds] + [::questlog::config::get scan_render_slice_ms]}]
     while {[dict size $CostOutstanding] < $cap} {
@@ -1569,7 +1575,7 @@ proc ::questlog::ui::app::feed_cost {} {
             set DeferredCost [lassign $DeferredCost path]
         } else break
         start_cost_one $path
-        if {[clock milliseconds] >= $deadline} { after 0 [namespace code feed_cost]; break }
+        if {[clock milliseconds] >= $deadline} { after idle [namespace code arm_feed_cost]; break }
     }
     update_spinner
 }

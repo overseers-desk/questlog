@@ -182,7 +182,16 @@ check "a file that cannot be read costs its own row and not the pass" [one_threa
 check "nor the tick that reads a single one" [$scan scan_path [file join $dir f.jsonl]] ""
 rename puts ""
 rename real_puts puts
+rename ::questlog::match::scan_file ""
+rename ::real_scan_file ::questlog::match::scan_file
 check "and is named" $said [lrepeat 2 "questlog: scan: [file join $dir f.jsonl]: input/output error"]
+set ::bgerr [list]
+set ::ROW {{u} { if {$u eq "g"} { error "no room for g" } }}
+set ::rows ""
+$scan extend [dict create since all]
+settle
+check "an error that ends the scan is reported, and no row waits any more" \
+    [list $::rows $bgerr [$scan rows_waiting]] {abcdefg {{no room for g}} 0}
 $scan destroy
 
 # ---- the window's side ---------------------------------------------------

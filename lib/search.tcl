@@ -264,6 +264,7 @@ set ::questlog::search::WorkerScript {
                 [list ::questlog::search::dispatch $obj_cmd on_worker_file $epoch $row $matches]}]} return
             incr matches_in_slice [llength $matches]
         }
+        if {![thread::exists $main_tid]} return
         thread::send -async $main_tid \
             [list ::questlog::search::dispatch $obj_cmd on_worker_done \
                  $epoch [llength $paths] $matches_in_slice]

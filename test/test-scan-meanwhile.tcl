@@ -63,10 +63,11 @@ check "the launch lists the sessions" [listed] {a b c d e f g h i j k l m n}
 
 # ---- from here on the pool is the test's, and so is the tick --------------
 after cancel $::questlog::ui::app::RunTimer
+proc armed {timer} { return [expr {![catch {after info [st $timer]}]}] }
 # One tick. Returns 1 if the next is on its way, and stops that one.
 proc tick {} {
     ::questlog::ui::app::run_tick
-    set next [expr {![catch {after info [st RunTimer]}]}]
+    set next [armed RunTimer]
     after cancel [st RunTimer]
     return $next
 }
@@ -127,7 +128,7 @@ check "a session that has begun to run is not moved from under its process" \
     {1 {session is live; close it before moving} 1}
 check "and the move dialog names it" [::questlog::ui::app::live_move_names [list [path a] [path c]]] {{hello from a}}
 check "the tick does not walk the rows, one of them gone" [listed] {a b c d e f}
-check "a price waits" [list [SL sget [path c] cost] [dict exists [st CostPending] [path c]]] {{} 1}
+check "a price waits, for another look" [list [SL sget [path c] cost] [dict exists [st CostPending] [path c]] [armed CostFlushTimer]] {{} 1 1}
 over
 until {![dict size [st CostPending]]}
 check "it is drawn when the rows are in" [SL sget [path c] cost] 9.0

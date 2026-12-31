@@ -97,8 +97,10 @@ check "leaf_record_hit parity (cap path)" $main_rh $worker_rh
 set gone [thread::create]
 thread::release $gone
 while {[thread::exists $gone]} { after 5 }
-set rc [catch {thread::send $tid [list worker_run $gone obj 1 [list $fix] [mk_clauses terms NEEDLE]]} err]
-check "a worker whose window has closed stops without an error" {0 {}} [list $rc $err]
+foreach {what paths} [list "with a file to report" [list $fix] "with none" [list $fix.missing]] {
+    set rc [catch {thread::send $tid [list worker_run $gone obj 1 $paths [mk_clauses terms NEEDLE]]} err]
+    check "a worker whose window has closed stops without an error, $what" {0 {}} [list $rc $err]
+}
 
 thread::release $tid
 file delete $fix

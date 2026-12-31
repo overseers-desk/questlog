@@ -191,9 +191,31 @@ set ::PRICED [list]
 dict set ::questlog::config::Config scan_render_slice_ms 0
 queue $a $b $c $e
 check "with the budget spent, one call prices one hit and yields" [llength $::PRICED] 1
+after idle { set ::DRAWN [llength $::PRICED] }
 set deadline [expr {[clock milliseconds] + 3000}]
 while {[llength $::PRICED] < 4 && [clock milliseconds] < $deadline} { update; after 5 }
 check "and the re-armed feed prices the rest" [lsort $::PRICED] {a.jsonl b.jsonl c.jsonl e.jsonl}
+check "once the window is idle, and what is priced is drawn" $::DRAWN 1
+
+# ---- without a pool the parse runs on this thread, and rows go before prices
+rename ::questlog::ui::app::rows_waiting real_rows_waiting
+proc ::questlog::ui::app::rows_waiting {} { return $::WAITING }
+proc wait {ms} { after $ms {set ::t 1}; vwait ::t }
+set ::WAITING 1
+set ::PRICED [list]
+queue $a
+check "with a pool, a price is worked out while rows wait" $::PRICED {a.jsonl}
+proc ::questlog::jobpool::available {} { return 0 }
+set ::PRICED [list]
+queue $a $b
+wait 200
+check "without one it is not" $::PRICED {}
+set ::WAITING 0
+wait 200
+check "but when they are in, unasked" $::PRICED {a.jsonl b.jsonl}
+proc ::questlog::jobpool::available {} { return 1 }
+rename ::questlog::ui::app::rows_waiting ""
+rename real_rows_waiting ::questlog::ui::app::rows_waiting
 
 # ---- the buffered results render in budgeted slices, re-armed for the rest
 set ::APPLIED [list]
