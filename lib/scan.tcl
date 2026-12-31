@@ -626,8 +626,10 @@ oo::class create ::questlog::Scan {
             }]
         }
         set pairs [list]
+        # -type f, here and wherever transcripts are listed: a directory can
+        # carry the name, opens like a file, and throws at the first read.
         foreach folder [::questlog::path::distinct_folders $folders] {
-            foreach f [glob -nocomplain -directory $folder -- *.jsonl] {
+            foreach f [glob -nocomplain -directory $folder -type f -- *.jsonl] {
                 # Vanished between glob and stat (transcript pruning): skip.
                 if {[catch {file mtime $f} m]} continue
                 if {$m <= $cutoff} continue
@@ -639,7 +641,7 @@ oo::class create ::questlog::Scan {
                 if {$include_subagents} {
                     set uuid [file rootname [file tail $f]]
                     set subdir [file join $folder $uuid subagents]
-                    foreach sf [glob -nocomplain -directory $subdir -- agent-*.jsonl] {
+                    foreach sf [glob -nocomplain -directory $subdir -type f -- agent-*.jsonl] {
                         if {[catch {file mtime $sf} sm]} continue
                         lappend pairs [list $sf $sm]
                     }
@@ -805,7 +807,7 @@ oo::class create ::questlog::Scan {
     method peek_folder_cwd {folder} {
         set dir [file join [::questlog::path::projects_root] $folder]
         if {![file isdirectory $dir]} { return "" }
-        foreach f [glob -nocomplain -directory $dir -- *.jsonl] {
+        foreach f [glob -nocomplain -directory $dir -type f -- *.jsonl] {
             set cwd [::logman::first_cwd $f]
             if {$cwd ne "" && [::questlog::path::encode_cwd $cwd] eq $folder} {
                 return $cwd
@@ -880,7 +882,7 @@ oo::class create ::questlog::Scan {
             if {[catch {file mtime $dir} m]} { dict unset DirMtime $dir; continue }
             set memo [dict get $DirMtime $dir]
             if {$m eq $memo && $m < [clock seconds] - 2} continue
-            foreach f [glob -nocomplain -directory $dir -- *.jsonl] {
+            foreach f [glob -nocomplain -directory $dir -type f -- *.jsonl] {
                 if {[catch {file mtime $f} fm]} continue
                 if {$fm <= $cutoff} continue
                 if {$ceiling ne "" && $fm > $ceiling} continue

@@ -471,7 +471,7 @@ proc ::questlog::ui::app::bookmarked_members {} {
     if {![file isdirectory $root]} { return $out }
     foreach folder [::questlog::path::distinct_folders \
             [glob -nocomplain -directory $root -type d -- *]] {
-        foreach path [glob -nocomplain -directory $folder -- *.jsonl] {
+        foreach path [glob -nocomplain -directory $folder -type f -- *.jsonl] {
             if {![file executable $path]} continue
             dict set out [file rootname [file tail $path]] [dict create path $path]
         }

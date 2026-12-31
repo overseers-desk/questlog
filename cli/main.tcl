@@ -569,7 +569,7 @@ proc ::questlog::cli::main::show {argv} {
 proc ::questlog::cli::main::resolve_session {arg} {
     if {[file isfile $arg]} { return $arg }
     set root [::questlog::path::projects_root]
-    set hits [glob -nocomplain -- [file join $root * $arg.jsonl]]
+    set hits [glob -nocomplain -type f -- [file join $root * $arg.jsonl]]
     switch -- [llength $hits] {
         0 {
             puts stderr "questlog: no such session: $arg"

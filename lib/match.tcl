@@ -861,7 +861,7 @@ proc ::questlog::match::scan_file {path clauses {tick ""} {yield_lines 0}} {
         set sa_uuid [file rootname [file tail $path]]
         set sa_dir [file join [file dirname $path] $sa_uuid subagents]
         set has_sub [expr {[file isdirectory $sa_dir]
-            && [llength [glob -nocomplain -directory $sa_dir -- agent-*.jsonl]] > 0}]
+            && [llength [glob -nocomplain -directory $sa_dir -type f -- agent-*.jsonl]] > 0}]
     }
     set slug [expr {$agent_name ne "" ? $agent_name : $ai_title}]
     set row [dict create \
@@ -982,7 +982,7 @@ proc ::questlog::match::subagent_rows {parent_path} {
     set uuid [file rootname [file tail $parent_path]]
     set subdir [file join [file dirname $parent_path] $uuid subagents]
     set pairs [list]
-    foreach f [glob -nocomplain -directory $subdir -- agent-*.jsonl] {
+    foreach f [glob -nocomplain -directory $subdir -type f -- agent-*.jsonl] {
         set row [subagent_row $f]
         lappend pairs [list [dict get $row mtime] $row]
     }
