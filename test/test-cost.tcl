@@ -258,6 +258,48 @@ check "parse_chan: an attempt refused partway is billed beside the answer" \
 check "parse_chan: an attempt refused before any output is not billed" \
     [format %.6f [tallyman::compute_usd [dict get [over_lines [refused 0] tallyman::parse_chan] requests] $stepped 2026-01-15]] 0.001502
 
+# A request run in fast mode is billed at the fast rates of the model it named,
+# which sit under that name with -fast on the end. Here they are twice m's: 1000
+# in, 100 out, 1000 written of which 400 for an hour, and 10000 read come to
+# 2000 + 2000 + 2400 + 3200 + 10000 millionths of a dollar, $0.0196, where the
+# standard rates would make them $0.0098.
+set speeds [dict create m {{2026-01-01 1 10 2 0.5 0 4}} m-fast {{2026-01-01 2 20 4 1 0 8}} \
+    adv {{2026-01-01 8 40 10 0.2}} adv-fast {{2026-01-01 80 400 100 2}} \
+    old {{2026-01-01 1 10 2 0.5}}]
+proc sped {speed {model m} {usage {"input_tokens":1000,"output_tokens":100,"cache_creation_input_tokens":1000,"cache_read_input_tokens":10000,"cache_creation":{"ephemeral_1h_input_tokens":400}}}} {
+    return "{\"type\":\"assistant\",\"requestId\":\"r1\",\"timestamp\":\"2026-01-15T10:00:00.000Z\",\"message\":{\"model\":\"$model\",\"usage\":{$usage$speed}}}"
+}
+proc costed {lines} { return [tallyman::build_cost_dict [over_lines $lines tallyman::parse_chan] $::speeds 1800 300] }
+proc priced {lines} { return [format %.6f [dict get [costed $lines] cost_usd]] }
+set FAST {,"speed":"fast"}
+check "a request in fast mode is priced at the fast rates, cache tokens too" \
+    [priced [list [sped $FAST]]] 0.019600
+check "one at standard speed, or with none recorded, at the standard rates" \
+    [lmap speed {{,"speed":"standard"} {,"speed":null} {}} { priced [list [sped $speed]] }] \
+    {0.009800 0.009800 0.009800}
+check "one stream record that says fast settles it for the request" \
+    [list [priced [list [sped {}] [sped $FAST]]] [priced [list [sped $FAST] [sped {}]]]] \
+    {0.019600 0.019600}
+check "windowed spend prices it the same" \
+    [format %.6f [dict get [over_lines [list [sped $FAST]] tallyman::accrue_chan 0 "" $speeds 1800 300] cost_usd]] 0.019600
+set c [costed [list [sped $FAST old]]]
+check "with no fast rate it is named and left out, not priced as standard" \
+    [list [dict get $c cost_usd] [dict get $c unpriced]] {-1.0 {old-fast 12100}}
+check "the session's model is the model, whatever its speed" \
+    [dict get [costed [list [sped $FAST claude-opus-5-5]]] model] "Opus 5.5"
+check "a deployment that reports the longer name is not lengthened again" \
+    [priced [list [sped $FAST m-fast]]] 0.019600
+# The block's speed is that of the model the request named. An advisor bills at
+# its own rates: m's two prompts at the fast rate, $0.027008, and the advisor's
+# $1.00. No field says how fast a model that took over a refusal ran, so it is
+# priced as standard: m refused at $0.009204, old answered at $0.001502.
+check "an advisor's call in a fast request is priced at the advisor's own rates" \
+    [priced [lmap l $advised { string map {{"iterations"} {"speed":"fast","iterations"}} $l }]] 1.027008
+set took_over [string map {{"iterations"} {"speed":"fast","iterations"} {"model":"m"} {"model":"old"} {"model":"old","input_tokens":2,"output_tokens":60} {"model":"m","input_tokens":2,"output_tokens":60}} [lindex [refused 60] 0]]
+check "a refused fast attempt is priced as fast, the answer that replaced it as standard" \
+    [list [lmap r [dict get [over_lines [list $took_over] tallyman::parse_chan] requests] { lindex $r 0 }] \
+        [priced [list $took_over]]] {{m-fast old} 0.010706}
+
 # What no rate covers is left out of the cost, and unpriced names it: a model
 # with no rows, and a request dated before its model's first. A step that used no
 # tokens, a harness filler's, leaves nothing out.
@@ -598,6 +640,31 @@ dict for {m rows} $::questlog::cost::Rates {
     }
 }
 check "every hour price in the rate CSV is twice the input price" $off {}
+
+# Anthropic applies a model's caching multipliers on top of its fast-mode input
+# price, so a -fast row's cache prices stand to its input as the standard row's
+# do, and a fast row with no standard one beside it prices a name nobody uses.
+set off [list]
+dict for {m rows} $::questlog::cost::Rates {
+    if {![string match *-fast $m]} continue
+    set std [dict getdef $::questlog::cost::Rates [string range $m 0 end-5] {}]
+    foreach row $rows {
+        set s [tallyman::rate_for [dict create m $std] m [lindex $row 0]]
+        if {$s eq "" || [lindex $row 1] <= [lindex $s 1]
+                || ![near [expr {double([lindex $row 3]) / [lindex $row 1]}] [expr {double([lindex $s 3]) / [lindex $s 1]}]]
+                || ![near [expr {double([lindex $row 4]) / [lindex $row 1]}] [expr {double([lindex $s 4]) / [lindex $s 1]}]]} {
+            lappend off $m
+        }
+    }
+}
+check "every fast row keeps its model's caching multipliers" $off {}
+check "Opus 5.6 and Fable 5.2 in fast mode cost what Anthropic lists" \
+    [lmap m {claude-opus-5-6 claude-fable-5-2} {
+        set f [write_lines [list "{\"type\":\"assistant\",\"requestId\":\"r\",\"timestamp\":\"2026-12-28T10:00:00.000Z\",\"message\":{\"model\":\"$m\",\"usage\":{\"input_tokens\":1000000,\"output_tokens\":1000000,\"speed\":\"fast\"}}}"]]
+        set usd [dict get [::questlog::cli::cost::compute_sync $f] cost_usd]
+        file delete $f
+        set usd
+    }] {48.0 96.0}
 
 # From the shipped table, an Opus 5.5 request's cache writes split by how long
 # they are kept: 600 at the five-minute $5 and 400 kept an hour at $8, $0.0062.

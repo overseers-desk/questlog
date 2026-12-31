@@ -1,7 +1,7 @@
 package require Tcl 9
 package require json
 package require logman
-package provide tallyman 2.2
+package provide tallyman 2.3
 
 # tallyman - prices a Claude Code session's token usage.
 #
@@ -26,12 +26,13 @@ package provide tallyman 2.2
 # a record's `type`, `timestamp`, and `isSidechain`, and for assistant records
 # `requestId`, `message.model`, and `message.usage` (`input_tokens`,
 # `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`,
-# and `cache_creation.ephemeral_1h_input_tokens`, the writes kept for an
-# hour); several stream records sharing one `requestId` are a single request,
-# deduped by taking the max usage across them. Where a request ran more than one
-# model, `message.usage.iterations` lists its steps and each is priced at the
-# rates of the model that ran it (see usage_steps). A tool result's
-# `permissionDecision` is read through logman's line_asks.
+# `cache_creation.ephemeral_1h_input_tokens`, the writes kept for an hour, and
+# `speed`, "fast" for a request run in fast mode); several stream records
+# sharing one `requestId` are a single request, deduped by taking the max usage
+# across them. Where a request ran more than one model,
+# `message.usage.iterations` lists its steps and each is priced at the rates of
+# the model that ran it (see usage_steps). A tool result's `permissionDecision`
+# is read through logman's line_asks.
 #
 #   set res   [tallyman::parse_chan $chan]       ;# chan: the open transcript
 #   set costd [tallyman::build_cost_dict $res $rates $threshold $credit]
@@ -53,7 +54,10 @@ package provide tallyman 2.2
 # billed by prompt length (Haiku 5.5 from 100,001 tokens), and reads as 0 when
 # absent; a seventh is the price of a cache write kept for an hour, which
 # Anthropic bills above the five-minute write in cw, and reads as cw when
-# absent. A model absent from the dict (a local model, or one no rate covers)
+# absent. A model's fast-mode prices sit under its id with -fast on the end, the
+# name Anthropic gives it where a deployment sets the speed; a request run in
+# fast mode is priced and summed under that name, never at the standard rate.
+# A model absent from the dict (a local model, or one no rate covers)
 # prices as nothing, so an unpriced session reads as a blank figure rather than
 # a false zero; `unpriced` names it, for a caller to show beside a figure that
 # leaves part of the spend out.
@@ -323,15 +327,20 @@ proc tallyman::_off_timeline {line} {
 
 # ── usage ──────────────────────────────────────────────────────────────────
 
-# The steps of one usage block, each {type model in out cw cr cw_1h}. The
+# The steps of one usage block, each {type model in out cw cr cw_1h fast}. The
 # block's own counts cover only the model that answered, and add its prompts
 # together where it ran more than once. `iterations` lists every step: an
 # advisor's call (advisor_message), and each attempt of a request that one model
 # refused (message) and another took over (fallback_message). A block that lists
 # one step, or none, is itself the step.
+#
+# `speed` is the block's and says how the model the request named ran. An
+# advisor's call is billed at the advisor's own rates, and no field records the
+# speed of a model that took over a refusal, so both read as standard.
 proc tallyman::usage_steps {u model} {
     set steps [dict getdef $u iterations {}]
     if {[llength $steps] < 2} { set steps [list $u] }
+    set fast [expr {[dict getdef $u speed ""] eq "fast"}]
     return [lmap s $steps {
         # cache_creation splits the writes by how long they are kept; a null
         # there, or a count that is not a whole number, is no split.
@@ -339,10 +348,12 @@ proc tallyman::usage_steps {u model} {
                 || ![string is integer -strict $w1]} {
             set w1 0
         }
-        list [dict getdef $s type message] [dict getdef $s model $model] \
+        set type [dict getdef $s type message]
+        list $type [dict getdef $s model $model] \
             [dict getdef $s input_tokens 0] [dict getdef $s output_tokens 0] \
             [dict getdef $s cache_creation_input_tokens 0] \
-            [dict getdef $s cache_read_input_tokens 0] $w1
+            [dict getdef $s cache_read_input_tokens 0] $w1 \
+            [expr {$fast && $type ni {advisor_message fallback_message}}]
     }]
 }
 
@@ -353,12 +364,19 @@ proc tallyman::_merge_steps {a b} {
     if {[llength $a] > [llength $b]} { return $a }
     if {[llength $a] < [llength $b]} { return $b }
     return [lmap x $a y $b {
-        lassign $x type model xi xo xw xr x1
-        lassign $y _ ymodel yi yo yw yr y1
+        lassign $x type model xi xo xw xr x1 xfast
+        lassign $y _ ymodel yi yo yw yr y1 yfast
         if {$model eq "unknown"} { set model $ymodel }
         list $type $model [expr {max($xi, $yi)}] [expr {max($xo, $yo)}] \
-            [expr {max($xw, $yw)}] [expr {max($xr, $yr)}] [expr {max($x1, $y1)}]
+            [expr {max($xw, $yw)}] [expr {max($xr, $yr)}] [expr {max($x1, $y1)}] \
+            [expr {$xfast || $yfast}]
     }]
+}
+
+# The name a step is priced under: its model's, with -fast where it ran in fast
+# mode. A deployment that sets the speed already reports the longer name.
+proc tallyman::_billed_model {model fast} {
+    return [expr {$fast && ![string match *-fast $model] ? "$model-fast" : $model}]
 }
 
 # A request's steps as compute_usd takes them, dated. An attempt refused before
@@ -371,7 +389,8 @@ proc tallyman::_billed {steps date} {
     set i 0
     foreach s $steps {
         if {$answer eq "" || $i >= $answer || [lindex $s 3] > 0} {
-            lappend out [list {*}[lrange $s 1 end] $date]
+            lassign $s _ model in written cw cr cw1h fast
+            lappend out [list [_billed_model $model $fast] $in $written $cw $cr $cw1h $date]
         }
         incr i
     }
