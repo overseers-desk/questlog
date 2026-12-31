@@ -241,6 +241,15 @@ run_case "F subagent-hit"       fumarole 7d {}      {aaaa}
 run_case "G old-subagent-file"  oldlichen 7d {}     {aaaa}
 run_case "H new-subagent-file"  freshmoss 7d {}     {}
 run_case "H all"                freshmoss all {}    {cccc}
+# So is an upper bound, and a floor on turns, which only the window's search can
+# be given: cccc has two turns, its subagent one, and changed after the bound.
+foreach threads [expr {[::questlog::search::thread_available] ? {0 3} : {0}}] {
+    foreach {what bound} {"an upper bound" {until 30d} "a floor on turns" {min_turns 2}} {
+        check "H $what is asked of the session, threads=$threads" cccc \
+            [gui_search [dict create search freshmoss search_case 0 search_regions any since all {*}$bound] $threads]
+    }
+}
+check "H until / CLI" cccc [cli_search {--keyword freshmoss --until 30d}]
 # I: the folder bound is still asked of the subagent's own row.
 run_case "I subagent-folder"    oldlichen all $PROJB {}
 
@@ -257,6 +266,10 @@ foreach threads [expr {[::questlog::search::thread_available] ? {0 3} : {0}}] {
             [list {} [list $want $want]] [list $over [lindex $::g_progress end]]
     }
 }
+
+# A main transcript is one wherever the store itself lies.
+check "a store kept under a subagents folder still counts its sessions" 1 \
+    [::questlog::search::session_count {/x/subagents/agent-7/p/a.jsonl /x/subagents/agent-7/p/a/subagents/agent-1.jsonl}]
 
 # ---- the command line's order and --limit are the sessions' ------------
 proc cli_order {argv} {

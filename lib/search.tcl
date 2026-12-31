@@ -221,9 +221,10 @@ proc ::questlog::search::tool_selector {selector} {
 }
 
 # How many sessions a search's files belong to. A subagent's transcript is part
-# of the session that ran it, so only the main transcripts count.
+# of the session that ran it, so only the main transcripts count. The pattern is
+# logman's is_subagent_path, put to the whole list at once.
 proc ::questlog::search::session_count {paths} {
-    return [llength [lsearch -all -not -glob $paths */subagents/agent-*.jsonl]]
+    return [llength [lsearch -all -not -regexp $paths {/subagents/[^/]+$}]]
 }
 
 # clauses_any clauses - 1 iff there is at least one leaf clause. Used by the
