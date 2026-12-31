@@ -145,6 +145,35 @@ update
 check "the press reopens the root and draws the nested folder open" \
     [list [$SL sflag $Ap rendered] [$SL sflag $Dp rendered]] {1 1}
 
+# --- 5. A press between an arrival and the rebuild it asked for (issue #75).
+#        Under the bookmarked filter anvil (shut) and glaze (open) have nothing
+#        to show and lose their rows. A bookmarked session then arrives in each,
+#        and the rebuild that will draw the two headings is only scheduled: the
+#        press finds folders with a session to show and no row to show it under.
+proc settle {ms} { after $ms {set ::settled 1}; vwait ::settled; update }
+::questlog::path::set_bookmark $Ap
+$::Scan scan_path $Ap
+$SL toggle_folder $F_ANVIL
+$SL attr_filter_set bookmarked 1
+settle 400
+check "neither folder has a row under the bookmarked filter" \
+    [lmap f [list $F_ANVIL $F_GLAZE] {$SL folder_attached $f}] {0 0}
+set arrived [list]
+foreach {cwd name} [list $ANVIL eeee $GLAZE ffff] {
+    set p [write_session $cwd $name 0]
+    ::questlog::path::set_bookmark $p
+    $::Scan scan_path $p
+    lappend arrived $p
+}
+check "nor has either when its bookmarked session has just arrived" \
+    [lmap f [list $F_ANVIL $F_GLAZE] {$SL folder_attached $f}] {0 0}
+check "the press goes through" [list [catch {.s.lvt.expandall invoke} err] $err] {0 {}}
+check "and leaves the marks sound" [$SL audit] {}
+settle 600
+check "the rebuild has drawn both folders and both sessions" \
+    [list [lmap f [list $F_ANVIL $F_GLAZE] {$SL folder_attached $f}] \
+        [lmap p $arrived {$SL sflag $p rendered}]] {{1 1} {1 1}}
+
 check "no audit trip" [info exists ::STREAMTREE_AUDIT_TRIPPED] 0
 
 ::questlog::path::_real_file delete -force $SAND
