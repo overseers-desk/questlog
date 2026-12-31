@@ -318,6 +318,7 @@ oo::class create ::questlog::Scan {
                           ;# can be released in order; forward-once, never read
                           ;# back, cleared on cancel - not a second row home
     variable NextChunk    ;# the next chunk seq the in-order release expects
+    variable ReleaseTimer ;# the pending release_chunks turn, or ""
     variable ChunksTotal  ;# chunks posted for the live pass
     variable PathsTotal   ;# paths posted for the live pass (progress span)
     variable Scanned      ;# rows published by the live pass
@@ -329,7 +330,11 @@ oo::class create ::questlog::Scan {
                           ;# pass warms the cache from every row's cwd_hint, and
                           ;# the app restamps under a subtree bound at scan end)
 
-    constructor {on_row on_done {on_progress {}} {is_typing {}} {known_mtime {}} {peek 1}} {
+    variable Behind       ;# cb {} -> 1 while the consumer has rows of this pass
+                          ;# still to take in; the pool pass then waits with
+                          ;# more. {} is never behind.
+
+    constructor {on_row on_done {on_progress {}} {is_typing {}} {known_mtime {}} {peek 1} {behind {}}} {
         set Folders [dict create]
         set Epoch 0
         set Snapshot [dict create]
@@ -345,11 +350,13 @@ oo::class create ::questlog::Scan {
         set PoolEpoch ""
         set ChunkBuf [dict create]
         set NextChunk 0
+        set ReleaseTimer ""
         set ChunksTotal 0
         set PathsTotal 0
         set Scanned 0
         set ChunkEnds [list]
         set Peek $peek
+        set Behind $behind
     }
 
     # Session origin from the opening record, classified by the shared
@@ -387,6 +394,7 @@ oo::class create ::questlog::Scan {
             ::questlog::jobpool::bump scan
             set PoolEpoch ""
             set ChunkBuf [dict create]
+            my cancel_release
         }
     }
 
@@ -415,7 +423,7 @@ oo::class create ::questlog::Scan {
     }
 
     # The pool pass. Chunks are contiguous slices of the mtime-sorted path
-    # list and are released strictly in seq order by on_worker_chunk, which
+    # list and are released strictly in seq order by release_chunks, which
     # reproduces the exact publish order of the sequential coroutine walk:
     # streamtree skips its resort under the default sort on that promise.
     # The differential skip runs here against the mtimes the enumeration
@@ -465,11 +473,38 @@ oo::class create ::questlog::Scan {
         if {$OnProgress ne ""} { {*}$OnProgress 0 $PathsTotal }
     }
 
-    # One chunk home from a worker. Release in seq order: buffer until the
-    # gap before it closes, then publish every buffered chunk in sequence.
+    # One chunk home from a worker. It is only kept here, and published on a
+    # timer: Tcl looks at its timers, the keyboard and the screen when no message
+    # is waiting, so the pass's work done here would hold all three off for as
+    # long as the workers stay ahead of it, which is to the end of the pass.
     method on_worker_chunk {epoch seq rows} {
         if {$PoolEpoch eq "" || $epoch != $PoolEpoch} return
         dict set ChunkBuf $seq $rows
+        if {$ReleaseTimer eq ""} {
+            set ReleaseTimer [my later 0 [list [self] release_chunks $epoch]]
+        }
+    }
+
+    method cancel_release {} {
+        if {$ReleaseTimer ne ""} { my forget $ReleaseTimer; set ReleaseTimer "" }
+    }
+
+    # Publish the chunks that are next in seq order, up to one render slice's
+    # worth of time, and leave the rest to another turn; the first chunk, small so
+    # that its rows are on screen at once, has a turn alone. A chunk whose gap has
+    # not closed waits for the one that closes it.
+    method release_chunks {epoch} {
+        set ReleaseTimer ""
+        if {$PoolEpoch eq "" || $epoch != $PoolEpoch} return
+        # A consumer still busy with the last turn's rows gets this one: rows
+        # released faster than it takes them in would pile up, and the end of the
+        # pass would have to take them all in at once.
+        if {[llength $Behind] && [{*}$Behind]} {
+            set ReleaseTimer [my later 1 [list [self] release_chunks $epoch]]
+            return
+        }
+        set slice_ms [::questlog::config::get scan_render_slice_ms]
+        set deadline [expr {[clock milliseconds] + $slice_ms}]
         while {[dict exists $ChunkBuf $NextChunk]} {
             foreach row [dict get $ChunkBuf $NextChunk] {
                 my publish_row $row
@@ -480,8 +515,13 @@ oo::class create ::questlog::Scan {
             if {$OnProgress ne ""} {
                 {*}$OnProgress [lindex $ChunkEnds $NextChunk-1] $PathsTotal
             }
+            if {$NextChunk == 1 || ($slice_ms > 0 && [clock milliseconds] >= $deadline)} break
         }
-        if {$NextChunk == $ChunksTotal} { my pool_scan_done $PoolEpoch }
+        if {$NextChunk == $ChunksTotal} {
+            my pool_scan_done $PoolEpoch
+        } elseif {[dict exists $ChunkBuf $NextChunk]} {
+            set ReleaseTimer [my later 0 [list [self] release_chunks $epoch]]
+        }
     }
 
     method pool_scan_done {epoch} {

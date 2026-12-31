@@ -22,16 +22,18 @@ Needs Xvfb, ImageMagick `import`, and wish9.0. Run it twice per change; the numb
 
 ## Current behaviour
 
-Measured with this instrument on 2026-07-17:
+Measured with this instrument, on two corpora:
 
-| Event | Time from launch |
-|---|---|
-| Window mapped | 0.33-0.42s |
-| First row visible | 0.78-0.85s on a busy host, 0.79-0.83s on a quiet one |
-| Rows | stream in as the scan progresses |
+| Event | 2026-12-31, 20,000 one-kilobyte sessions, all in the window, on 4 quiet cores | 2026-07-17, the live corpus |
+|---|---|---|
+| Window mapped | 0.22s | 0.33-0.42s |
+| First row visible | 0.61s | 0.78-0.85s on a busy host, 0.79-0.83s on a quiet one |
+| Rows | stream in as the scan progresses | the same |
 
-The cost column keeps filling for tens of seconds after the first rows appear, which is expected. The scan coroutine yields every 20 files (`scan_yield_files`, a tunable at the top of `questlog`) and each chunk boundary paints what it added (`update idletasks` in `on_scan_progress`, `ui/app.tcl`), so the list stays live throughout.
+The cost column keeps filling for tens of seconds after the first rows appear, which is expected. A worker's message only leaves its rows with the scanner. The scanner publishes them on timer turns (`release_chunks`, `lib/scan.tcl`), the first small chunk alone, and each turn's rows are drawn before the next turn (`flush_scan`, `ui/app.tcl`), so the list fills in view and the window answers while it does. On one thread (`QUESTLOG_THREADS=0`) the scan coroutine yields every 20 files instead (`scan_yield_files`, a tunable at the top of `questlog`).
 
 ## Why the instrument exists
 
 Before the fix, `scan_yield_files` was 200: the scan blocked the event loop in 2-3s chunks and the first row waited 10.1-10.2s behind them. Shrinking the chunks was not enough on its own: without the chunk-boundary paint, a busy host let queued cost-worker events defer the first paint to 1.15-1.25s even though the loop answered pings in ~300ms.
+
+In August the scan moved to worker threads, and the drawing from the chunk boundary to a timer. Tcl looks at its timers only when no message is waiting, and the workers send faster than the window takes in, so nothing was drawn before the last chunk was in: 5.76s to the first row on the corpus of 20,000 above, against 0.61s since the release moved to a timer as well (issue #95).

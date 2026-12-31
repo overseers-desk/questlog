@@ -230,7 +230,7 @@ proc ::questlog::ui::app::start {root {seed {}}} {
         [namespace code on_scan_done] \
         [namespace code on_scan_progress] \
         [namespace code scan_is_typing] \
-        [namespace code known_mtime] 0]
+        [namespace code known_mtime] 0 [namespace code scan_is_behind]]
 
     set Search [::questlog::Search new $Scan \
         [namespace code on_search_file] \
@@ -634,9 +634,9 @@ proc ::questlog::ui::app::on_filter {snapshot} {
 # Browse rows buffer here and render in timer-scheduled slices (the browse
 # twin of on_search_file/flush_search): a worker flood can outpace the widget,
 # and per-arrival rendering would hold the event loop for the flood's
-# duration. The arm is a 0ms timer, not idle: worker arrivals are events,
-# which precede idle, so an idle-armed first paint starves behind the
-# arrival stream and drifts past the 1s gate.
+# duration. The arm is a 0ms timer, not idle: timers precede idle, so an
+# idle-armed first paint starves behind the scan's own release timer and drifts
+# past the 1s gate.
 proc ::questlog::ui::app::on_scan_row {row} {
     variable ScanPending
     variable ScanFlushTimer
@@ -693,6 +693,15 @@ proc ::questlog::ui::app::flush_scan {{slice 1}} {
     if {[llength $ScanPending] > 0} {
         set ScanFlushTimer [after 0 [namespace code flush_scan]]
     }
+    # The screen is drawn when Tcl is idle, which it is not before the pass is
+    # over, so a slice draws what it added. Last, since an idle callback may
+    # come back here.
+    if {$slice} { update idletasks }
+}
+
+proc ::questlog::ui::app::scan_is_behind {} {
+    variable ScanPending
+    return [expr {[llength $ScanPending] > 0}]
 }
 
 # Drop buffered browse rows and cancel a pending flush, when the load they
