@@ -20,6 +20,15 @@ OBSERVE_SECS=40
 mkdir -p "$DIR"
 rm -f "$DIR"/f_*.png "$DIR"/t0 "$DIR"/display "$DIR"/*.log
 
+# Whatever ends this script ends what it started. A poller left behind would go
+# on photographing whatever next opens on its display's number, which can be a
+# desktop session's.
+XVFB="" POLLER="" PINGER="" APP="" NAP=""
+stop() { kill $POLLER $PINGER $APP $XVFB $NAP 2>/dev/null; }
+trap stop EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+
 # The server picks a free display and reports it, as in test/run-audit.sh: a
 # fixed number may belong to something else on the host, the suite's own server
 # included, and the app would then open its window there.
@@ -29,7 +38,7 @@ for _ in $(seq 1 50); do [ -s "$DIR/display" ] && break; sleep 0.2; done
 DISP=":$(tr -dc 0-9 <"$DIR/display")"
 if [ "$DISP" = ":" ]; then
   echo "Xvfb did not report a display (see $DIR/xvfb.log)" >&2
-  kill "$XVFB" 2>/dev/null; exit 1
+  exit 1
 fi
 
 (
@@ -48,7 +57,10 @@ date +%s.%N > "$DIR/t0"
 DISPLAY=$DISP "$QL" >"$DIR/ql.log" 2>&1 &
 APP=$!
 
-sleep "$OBSERVE_SECS"
+# Waited for, since a signal interrupts a wait at once and a sleep only when it
+# is over.
+sleep "$OBSERVE_SECS" & NAP=$!
+wait "$NAP"
 
 kill $POLLER $PINGER 2>/dev/null
 wait $POLLER 2>/dev/null
@@ -59,7 +71,7 @@ T0=$(cat "$DIR/t0")
 echo "run dir: $DIR   frames: $(ls "$DIR"/f_*.png | wc -l)"
 echo "---- frame-change timeline (s after launch, png bytes) ----"
 prev=""
-for f in $(ls "$DIR"/f_*.png | sort); do
+for f in "$DIR"/f_*.png; do
   ts=${f##*/f_}; ts=${ts%.png}
   sz=$(stat -c%s "$f")
   if [ "$sz" != "$prev" ]; then
