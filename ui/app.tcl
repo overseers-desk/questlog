@@ -664,6 +664,7 @@ proc ::questlog::ui::app::flush_scan {} {
     variable PrevSnapshot
     variable ScanPending
     variable ScanFlushTimer
+    variable ChangedHere
     variable VisibleCost
     variable DeferredCost
     if {$ScanFlushTimer ne ""} { after cancel $ScanFlushTimer; set ScanFlushTimer "" }
@@ -676,8 +677,12 @@ proc ::questlog::ui::app::flush_scan {} {
             # Counted first: a row that fails is reported and not met again, and
             # the ones after it come on a timer of their own.
             incr i
-            set row [row_now $row]
-            if {![dict size $row]} continue
+            # Asked once for all: a row comes as text, and under criteria, where
+            # the list takes none, looking into each is most of what it costs.
+            if {[dict size $ChangedHere]} {
+                set row [row_now $row]
+                if {![dict size $row]} continue
+            }
             $SessionList add_scan_row $row
             # Under criteria the stream attaches nothing (hydration prices what
             # it models); otherwise queue a cost task only when the store does

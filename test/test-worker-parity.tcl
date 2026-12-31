@@ -92,6 +92,14 @@ set main_rh   [::questlog::match::leaf_record_hit $leaf $rec 1]
 set worker_rh [thread::send $tid [list ::questlog::match::leaf_record_hit $leaf $rec 1]]
 check "leaf_record_hit parity (cap path)" $main_rh $worker_rh
 
+# A window closed in the middle of a search leaves its workers reading, with
+# nobody to send to.
+set gone [thread::create]
+thread::release $gone
+while {[thread::exists $gone]} { after 5 }
+set rc [catch {thread::send $tid [list worker_run $gone obj 1 [list $fix] [mk_clauses terms NEEDLE]]} err]
+check "a worker whose window has closed stops without an error" {0 {}} [list $rc $err]
+
 thread::release $tid
 file delete $fix
 

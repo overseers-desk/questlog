@@ -63,7 +63,20 @@ check "the launch lists the sessions" [listed] {a b c d e f g h i j k l m n}
 
 # ---- from here on the pool is the test's, and so is the tick --------------
 after cancel $::questlog::ui::app::RunTimer
-proc tick {} { ::questlog::ui::app::run_tick; after cancel [st RunTimer] }
+# One tick. Returns 1 if the next is on its way, and stops that one.
+proc tick {} {
+    ::questlog::ui::app::run_tick
+    set next [expr {![catch {after info [st RunTimer]}]}]
+    after cancel [st RunTimer]
+    return $next
+}
+# A price comes home, and its time to be drawn. Nothing idle runs meanwhile.
+proc price {u usd} {
+    ::questlog::ui::app::on_cost_result [path $u] [dict create cost_usd $usd turns 3]
+    after [expr {[::questlog::config::get cost_coalesce_ms] + 20}]
+    after 0 {set ::t 1}
+    vwait ::t
+}
 set ::POSTED [list]
 proc ::questlog::jobpool::post {script} { lappend ::POSTED $script }
 dict set ::questlog::config::Config scan_chunk_files 2
@@ -95,17 +108,21 @@ check "a new load lists its first rows" [first_rows $chunks] {a b c d e f}
 the_rest $chunks
 check "and the others wait for their turn" [::questlog::ui::app::rows_waiting] 1
 
-set stat ""
-catch { set fh [open /proc/[pid]/stat]; set stat [read $fh]; close $fh }
-set start [lindex [string range $stat [string last ) $stat]+2 end] 19]
-set fh [open [file join $TMP .claude sessions x.json] w]
-puts $fh "{\"pid\":[pid],\"sessionId\":\"a\",\"cwd\":\"$cwd\",\"procStart\":\"$start\"}"
-close $fh
+# Session a runs, as far as the registry says, in this process.
+proc a_runs {} {
+    set stat ""
+    catch { set fh [open /proc/[pid]/stat]; set stat [read $fh]; close $fh }
+    set start [lindex [string range $stat [string last ) $stat]+2 end] 19]
+    set fh [open [file join $::TMP .claude sessions x.json] w]
+    puts $fh "{\"pid\":[pid],\"sessionId\":\"a\",\"cwd\":\"$::cwd\",\"procStart\":\"$start\"}"
+    close $fh
+}
+proc a_ends {} { ::questlog::path::_real_file delete [file join $::TMP .claude sessions x.json] }
+a_runs
 ::questlog::path::_real_file delete [path b]
-dict set ::questlog::ui::app::CostPending [path c] {cost_usd 9.0 turns 3}
-tick
-::questlog::ui::app::flush_cost
-check "meanwhile a session that has begun to run is not moved from under its process" \
+price c 9.0
+check "meanwhile the tick keeps coming" [tick] 1
+check "a session that has begun to run is not moved from under its process" \
     [list [catch {::questlog::ui::app::move_one [path a] [file join $TMP w two]} e] $e [file exists [path a]]] \
     {1 {session is live; close it before moving} 1}
 check "and the move dialog names it" [::questlog::ui::app::live_move_names [list [path a] [path c]]] {{hello from a}}
@@ -114,9 +131,8 @@ check "a price waits" [list [SL sget [path c] cost] [dict exists [st CostPending
 over
 until {![dict size [st CostPending]]}
 check "it is drawn when the rows are in" [SL sget [path c] cost] 9.0
-tick
-check "and the next tick walks them" [listed] {a c d e f g h i j k l m n}
-::questlog::path::_real_file delete [file join $TMP .claude sessions x.json]
+check "and the next tick walks them, and is not the last" [list [tick] [listed]] {1 {a c d e f g h i j k l m n}}
+a_ends
 tick
 check "a session that no longer runs may be moved" [SL is_running a] 0
 
@@ -138,6 +154,7 @@ over
 check "a bookmark set here is not undone by a row read before it" [SL session_bookmarked [path i]] 1
 check "nor those of a selection" [list [SL session_bookmarked [path j]] [SL session_bookmarked [path k]]] {1 1}
 check "nor a new title" [SL sget [path l] slug] another-title
+check "it is filed where it was" [SL sget [path i] folder_cwd] $cwd
 check "a session gone since is not listed" [listed] {a c d e f g h i j k l m}
 check "and no other file is read a second time" [lsort $::READ] {i j k l n}
 set chunks [load_of set_window 1d]
@@ -151,9 +168,8 @@ until {![st SearchActive] && ![llength [st SearchPending]]}
 check "a search lists what it finds" [listed] {a c d e f g h i j k l m}
 deliver $chunks
 ::questlog::path::_real_file delete [path m]
-dict set ::questlog::ui::app::CostPending [path c] {cost_usd 8.0 turns 3}
+price c 8.0
 tick
-::questlog::ui::app::flush_cost
 check "while the scan beside it has rows waiting" [[st Scan] rows_waiting] 1
 check "a price is drawn all the same, and the rows are walked" \
     [list [SL sget [path c] cost] [listed]] {8.0 {a c d e f g h i j k l}}
@@ -174,15 +190,19 @@ check "the pass is over, and the status bar says so" \
     [list [st ScanActive] [string match "*sessions*total" [st StatusVar]]] {0 1}
 check "with no batch left open" [SL batch_depth] 0
 
-# ---- closing in the middle of a load ----------------------------------------
+# ---- closing in the middle of a load and a search ----------------------------
 # The app's own way out. The window is gone when the pool is released, and that
 # serves the messages that come home meanwhile.
 set ::late [load_of set_window 7d]
-proc ::questlog::jobpool::release {} { deliver $::late; update }
+set wanted [dict replace [st PrevSnapshot] search hello]
+[st Search] start $wanted
+set ::found [list [set [info object namespace [st Search]]::Epoch] \
+    {*}[::questlog::match::scan_file [path a] [::questlog::search::build_clauses $wanted]]]
+proc ::questlog::jobpool::release {} { deliver $::late; [st Search] on_worker_file {*}$::found; update }
 ::questlog::path::_real_file delete -force $TMP
 rename exit real_exit
 proc exit {args} {
-    check "a window closed in the middle of a load is not drawn in" $::bgerr {{no room for i}}
+    check "a window that is closed is not drawn in" $::bgerr {{no room for i}}
     puts [expr {$::fails ? "FAILED ($::fails)" : "PASS"}]
     real_exit $::fails
 }

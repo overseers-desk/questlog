@@ -259,8 +259,9 @@ set ::questlog::search::WorkerScript {
             }
             lassign $r row matches
             if {$row eq ""} continue
-            thread::send -async $main_tid \
-                [list ::questlog::search::dispatch $obj_cmd on_worker_file $epoch $row $matches]
+            # It fails when the window has closed, and then nobody is left to read for.
+            if {[catch {thread::send -async $main_tid \
+                [list ::questlog::search::dispatch $obj_cmd on_worker_file $epoch $row $matches]}]} return
             incr matches_in_slice [llength $matches]
         }
         thread::send -async $main_tid \
