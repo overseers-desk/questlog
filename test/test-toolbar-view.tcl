@@ -116,6 +116,18 @@ $TB set_search "california michael"
 check "a launch search has it from the start" "2 $says" [hint]
 $TB widen search
 check "clearing the search takes it away" "" [hint]
+# A launch raises the line before the window is laid out, when nothing says yet
+# where the entry will start.
+toplevel .late
+wm withdraw .late
+set LATE [::questlog::ui::Toolbar new .late.tb /tmp]
+pack .late.tb -fill x
+$LATE set_search "california michael"
+wm deiconify .late
+update
+check "a launch search's line starts under the entry too" \
+    [expr {[winfo x .late.tb.search] + [winfo x .late.tb.search.e]}] [winfo x .late.tb.terms]
+destroy .late
 typed "say \\\"hi there"
 check "it counts what the search will look for" \
     "[llength [::questlog::search::search_terms [dict get [$TB snapshot] search]]] $says" [hint]

@@ -184,6 +184,7 @@ oo::class create ::questlog::ui::Toolbar {
         # reach the line as typing does.
         ttk::label $Top.terms -foreground [::questlog::ui::theme::c muted]
         trace add variable [$Top.search.e cget -textvariable] write [list [self] show_terms]
+        bind $Top.search.e <Configure> +[list [self] align_terms]
 
         # Restrict group: the criteria bar, in a lightly-bordered box whose first
         # inner line is the heading (the legend sits inside, at the top, as in the
@@ -270,9 +271,16 @@ oo::class create ::questlog::ui::Toolbar {
         if {$n < 2} { pack forget $Top.terms; return }
         $Top.terms configure -text "$n terms - matches sessions where all appear"
         if {[winfo manager $Top.terms] eq ""} {
-            set x [expr {6 + [winfo x $Top.search.e]}]
-            pack $Top.terms -after $Top.search -side top -fill x -padx [list $x 6]
+            pack $Top.terms -after $Top.search -side top -fill x
+            my align_terms
         }
+    }
+
+    # The line starts where the entry does. That is known once the row is laid
+    # out, and a launch search raises the line before.
+    method align_terms {} {
+        if {[winfo manager $Top.terms] eq ""} return
+        pack configure $Top.terms -padx [list [expr {6 + [winfo x $Top.search.e]}] 6]
     }
 
     # Relax one criterion, for the list's cut banner: the filter member it names was
