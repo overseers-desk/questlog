@@ -19,7 +19,8 @@
 # Build dependencies:
 #   Linux (Debian/Ubuntu names; the CI workflow installs them):
 #     build-essential libx11-dev libxext-dev libxft-dev libfontconfig1-dev \
-#     libxss-dev zlib1g-dev curl
+#     libxss-dev zlib1g-dev curl; and xvfb, where the script is to open the
+#     image's window once
 #   macOS: the Xcode command-line tools (cc, make) and curl, both present on
 #     GitHub macOS runners. Tk builds against the system Aqua frameworks.
 #
@@ -162,13 +163,52 @@ if [ "$OS" = "Darwin" ]; then
     "$REPO_ROOT/zipfs/macos-bundle.sh" "$IMAGE" "$VERSION" "$ARCH"
     "$REPO_ROOT/dist/questlog.app/Contents/MacOS/questlog" --version
 else
-    # A headless query runs where there is no display. An interpreter that needs
-    # one says so on stderr and goes on without what it had left to initialise,
-    # so any output there fails the build.
-    echo "== 6. run the image without a display =="
     IMAGE="$REPO_ROOT/dist/questlog-$VERSION-linux-$ARCH"
-    err="$(env -u DISPLAY "$IMAGE" --version 2>&1 >/dev/null)"
-    [ -z "$err" ] || { echo "with no display the image says: $err" >&2; exit 1; }
+    TRY="$BUILD_DIR/try"
+    mkdir -p "$TRY/home/.claude/projects/-w" "$TRY/lib"
+    echo '{"type":"user","cwd":"/w","timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"hello"}}' \
+        >"$TRY/home/.claude/projects/-w/aaaa.jsonl"
+
+    # try EXIT [NAME=VALUE...] COMMAND... - run a command with nothing of this
+    # shell's environment but its PATH, in a home with one session. It has to
+    # end with that exit code and to print nothing on stderr, where an
+    # interpreter that could not initialise says so and may go on.
+    try() {
+        local want="$1" got=0
+        shift
+        env -i PATH="$PATH" HOME="$TRY/home" "$@" >"$TRY/out" 2>"$TRY/err" || got=$?
+        if [ "$got" -ne "$want" ] || [ -s "$TRY/err" ]; then
+            echo "exit $got, where $want is due: $*" >&2
+            cat "$TRY/err" >&2
+            exit 1
+        fi
+    }
+
+    echo "== 6. query the image without a display =="
+    # Without Thread the image would answer all the same, on one thread, so the
+    # interpreter is asked for it by itself, before the archive goes on.
+    echo 'package present Thread; exit' >"$TRY/thread.tcl"
+    try 0 TCL_LIBRARY="$RUNTIME/tcl_library" "$WISH" "$TRY/thread.tcl"
+    try 0 "$IMAGE" --json --since all
+    grep -q '"uuid":"aaaa"' "$TRY/out" \
+        || { echo "the query did not find its session: $(cat "$TRY/out")" >&2; exit 1; }
+
+    if command -v Xvfb >/dev/null; then
+        echo "== 7. open the image's window =="
+        # Beside a newer Tk, as on a host that has one: here an index that fails
+        # when it is taken.
+        echo 'foreach p {tk Tk} { package ifneeded $p 99.0 {error "the image took a Tk from the host"} }' \
+            >"$TRY/lib/pkgIndex.tcl"
+        Xvfb -displayfd 3 -screen 0 1200x900x24 3>"$TRY/display" >"$TRY/xvfb.log" 2>&1 &
+        xvfb=$!
+        trap 'kill "$xvfb" 2>/dev/null' EXIT
+        for _ in $(seq 50); do [ -s "$TRY/display" ] && break; sleep 0.2; done
+        [ -s "$TRY/display" ] || { echo "Xvfb reported no display (see $TRY/xvfb.log)" >&2; exit 1; }
+        # Open until it is stopped, for which timeout exits 124.
+        try 124 DISPLAY=":$(tr -dc 0-9 <"$TRY/display")" TCLLIBPATH="$TRY/lib" timeout 5 "$IMAGE"
+    else
+        echo "no Xvfb on this host, so the image's window was not opened"
+    fi
 fi
 
 echo "done. Keep \$BUILD_DIR for reuse, or rm -rf $BUILD_DIR"

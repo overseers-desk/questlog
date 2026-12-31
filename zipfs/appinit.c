@@ -4,9 +4,8 @@
  * A stock wish loads Tk and Thread as shared objects at runtime, and zipfs
  * cannot serve a .so to load(). So both are linked into this interpreter and
  * registered as static libraries: Tcl_StaticLibrary records their init
- * functions, and package require resolves against the in-binary code instead
- * of a dlopen. The pure-Tcl json package travels in the image's embedded
- * tcl_library and needs no C glue.
+ * functions, for a load that names the library and no file. The pure-Tcl json
+ * package travels in the image's embedded tcl_library and needs no C glue.
  *
  * Thread's own NewThread() calls Tcl_Init() then Thread_Init() on each worker
  * interp it spawns (generic/threadCmd.c), so worker threads created by
@@ -55,15 +54,14 @@ static void BorrowParentConsole(void) {
 extern int Thread_Init(Tcl_Interp *interp);
 
 /*
- * Thread starts here and Tk only when it is required. questlog requires Tk to
- * open its window and for nothing else: --json, --shortstat, --help and the
- * subcommands answer where there is no display, and there Tk_Init fails. Run
- * from here, that failure would end this function with an error on stderr, and
- * whatever came after it would be missing from the interpreter.
+ * Thread starts here and Tk when the launcher loads it to open its window.
+ * Nothing else needs Tk: --json, --shortstat, --help and the subcommands
+ * answer where there is no display, and there Tk_Init fails. Run from here,
+ * that failure would end this function with an error on stderr, and whatever
+ * came after it would be missing from the interpreter.
  *
- * The NULL interp records Tk as linked in but not yet loaded, so the load in
- * its ifneeded script runs Tk_Init. The two names are the ones the pkgIndex of
- * an installed Tk 9 declares.
+ * The NULL interp records Tk as linked in but not yet loaded, so that the load
+ * runs Tk_Init.
  */
 static int Questlog_AppInit(Tcl_Interp *interp) {
     if (Tcl_Init(interp) != TCL_OK) {
@@ -76,10 +74,7 @@ static int Questlog_AppInit(Tcl_Interp *interp) {
     Tcl_StaticLibrary(interp, "Thread", Thread_Init, NULL);
 
     Tcl_StaticLibrary(NULL, "Tk", Tk_Init, Tk_SafeInit);
-    return Tcl_Eval(interp,
-        "package ifneeded tk " TK_PATCH_LEVEL " {load {} Tk}\n"
-        "package ifneeded Tk " TK_PATCH_LEVEL
-            " {package require -exact tk " TK_PATCH_LEVEL "}");
+    return TCL_OK;
 }
 
 int main(int argc, char **argv) {
@@ -90,9 +85,11 @@ int main(int argc, char **argv) {
     /*
      * glibc gives free memory at the top of a heap back to the kernel once it
      * passes 128 KB. Reading a transcript frees that much on nearly every line
-     * and wants it again on the next, so by default a headless query spends a
-     * third of its time mapping the same pages back in. Setting either value
-     * stops glibc from tuning both itself, so both are set.
+     * and wants it again on the next, so by default a headless query on several
+     * threads spends a quarter of its time or more mapping the same pages back
+     * in. Setting either value stops glibc from tuning both itself, so both are
+     * set. A block over 1 MB, a line with an image in it, still goes back when
+     * it is freed: a little slower to read, and not held for the whole run.
      */
     mallopt(M_MMAP_THRESHOLD, 1024 * 1024);
     mallopt(M_TRIM_THRESHOLD, 4 * 1024 * 1024);

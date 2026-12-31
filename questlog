@@ -347,7 +347,11 @@ if {[dict get $Query mode] ne "gui"} {
 }
 
 # Tk (and with it ttk) enters the process here, required by theme.tcl (sourced
-# first) and the ui/ classes; the entry script never requires Tk itself.
+# first) and the ui/ classes; the entry script never requires Tk itself. The
+# single-file image has a Tk of its own linked in, which info loaded lists with
+# no file name, and that one is loaded by name: a require takes the newest Tk on
+# offer, and Tcl also looks for packages in the lib beside the image's folder.
+if {{{} Tk} in [info loaded]} { load {} Tk }
 source [file join $ROOT ui  theme.tcl]
 source [file join $ROOT ui  error_box.tcl]
 source [file join $ROOT ui  terminal.tcl]
