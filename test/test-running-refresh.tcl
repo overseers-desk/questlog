@@ -288,6 +288,14 @@ tick
 ::questlog::path::_real_file delete -force $dirB
 tick
 check "and one that goes takes them with it" [bar] 3
+settle_dir
+set away [file join $SAND projects-away]
+::questlog::path::_real_file rename $PROOT $away
+tick
+check "with the projects folder itself gone there are none" [bar] 0
+::questlog::path::_real_file rename $away $PROOT
+tick
+check "and they are back with it" [bar] 3
 
 # --- 5. No background error the whole way through.
 check "no background error" $::bgerr ""

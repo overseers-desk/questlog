@@ -899,7 +899,12 @@ oo::class create ::questlog::Scan {
         # corrects because absent memo entries read as changed next time.
         if {$Active} { return 0 }
         set root [::questlog::path::projects_root]
-        if {![file isdirectory $root]} { return 0 }
+        if {![file isdirectory $root]} {
+            # Gone, with every folder in it, or never there.
+            set moved [expr {[dict size $DirMtime] > 0}]
+            set DirMtime [dict create]
+            return 0
+        }
         set cutoff [::questlog::scan::cutoff_for $Snapshot]
         set ceiling [::questlog::scan::ceiling_for $Snapshot]
         set scanned 0
