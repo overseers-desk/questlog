@@ -253,9 +253,11 @@ proc ::questlog::path::candidate_cwds_for {basename} {
 
 proc ::questlog::path::_walk {dir parts} {
     if {[llength $parts] == 0} { return [list $dir] }
-    set entries [concat \
+    # glob throws on a directory that may not be read, -nocomplain or not. What
+    # is below it cannot be told, as if it were gone.
+    if {[catch {concat \
         [glob -nocomplain -directory $dir -type d -tails -- *] \
-        [glob -nocomplain -directory $dir -type d -tails -- .*]]
+        [glob -nocomplain -directory $dir -type d -tails -- .*]} entries]} { return [list] }
     set entries [lsearch -all -inline -not -exact $entries .]
     set entries [lsearch -all -inline -not -exact $entries ..]
     set out [list]

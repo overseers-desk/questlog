@@ -123,6 +123,22 @@ check resolve_gone_dir_to_its_recorded_path $gonecwd [$s resolve_folder $gf]
 $sg destroy
 ::questlog::path::_real_file delete -force [file join /tmp/questlog-test-projects $gf]
 
+# A directory on the way that may not be read, as /root is for most users: glob
+# throws there, and the error would end the scan that met the folder. What is
+# below it cannot be told, so the folder reads as gone. The walk's glob refuses
+# here, since a test run by root may read everything.
+set lockcwd /tmp/questlog-test-lockcwd/locked/proj
+::questlog::path::_real_file mkdir $lockcwd
+set lf [::questlog::path::encode_cwd $lockcwd]
+check walk_names_a_dir_it_may_read [list $lockcwd] [::questlog::path::candidate_cwds_for $lf]
+proc ::questlog::path::glob {args} {
+    if {[file dirname $::lockcwd] in $args} { error "couldn't read directory: permission denied" }
+    return [uplevel 1 [list ::glob {*}$args]]
+}
+check walk_stops_at_a_dir_it_may_not_read "" [::questlog::path::candidate_cwds_for $lf]
+rename ::questlog::path::glob ""
+::questlog::path::_real_file delete -force /tmp/questlog-test-lockcwd
+
 # ---- folder_cwd: the resolver that opens nothing ---------------------
 #
 # The UI is wired to folder_cwd, not to resolve_folder, and the whole line
