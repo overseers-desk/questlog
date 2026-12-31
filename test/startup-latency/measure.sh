@@ -15,15 +15,22 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 QL="$HERE/../../questlog"
 DIR="${1:-$(mktemp -d /tmp/ql-startup-XXXX)}"
-DISP=":99"
 OBSERVE_SECS=40
 
 mkdir -p "$DIR"
-rm -f "$DIR"/f_*.png "$DIR"/t0 "$DIR"/*.log
+rm -f "$DIR"/f_*.png "$DIR"/t0 "$DIR"/display "$DIR"/*.log
 
-Xvfb "$DISP" -screen 0 1500x1150x24 >"$DIR/xvfb.log" 2>&1 &
+# The server picks a free display and reports it, as in test/run-audit.sh: a
+# fixed number may belong to something else on the host, the suite's own server
+# included, and the app would then open its window there.
+Xvfb -displayfd 3 -screen 0 1500x1150x24 3>"$DIR/display" >"$DIR/xvfb.log" 2>&1 &
 XVFB=$!
-sleep 2
+for _ in $(seq 1 50); do [ -s "$DIR/display" ] && break; sleep 0.2; done
+DISP=":$(tr -dc 0-9 <"$DIR/display")"
+if [ "$DISP" = ":" ]; then
+  echo "Xvfb did not report a display (see $DIR/xvfb.log)" >&2
+  kill "$XVFB" 2>/dev/null; exit 1
+fi
 
 (
   while :; do
