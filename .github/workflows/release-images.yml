@@ -47,7 +47,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential curl ca-certificates \
             libx11-dev libxext-dev libxft-dev libfontconfig1-dev \
-            libxss-dev zlib1g-dev
+            libxss-dev zlib1g-dev xvfb
 
       - name: Build self-contained image (Unix)
         if: runner.os != 'Windows'
