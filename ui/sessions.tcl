@@ -1386,6 +1386,11 @@ oo::class create ::questlog::ui::SessionList {
         } $bt [string map {_ { }} $bt]]
     }
 
+    # render_snippet, and render_name_snippet, render_overflow and render_subhint
+    # after it, write at the end of a session's block, which has an end only while
+    # the session is drawn: for one that is not, they throw `bad text index ""`.
+    # None of them checks. A caller has just drawn the session, or asks its
+    # rendered flag first.
     method render_snippet {path btype content lineoff} {
         # A name hit is a title the session has worn, not a block of transcript,
         # so it renders as a breadcrumb rather than a type badge.
