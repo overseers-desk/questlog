@@ -782,8 +782,8 @@ proc ::questlog::cli::main::run {q} {
         }
 
         # Quota full: skip paths that would open a NEW session group, but keep
-        # sifting - later (older-mtime) subagent files of sessions already in
-        # the result still contribute their snippets. In accrued mode the cap
+        # sifting - a session's subagent files follow its main transcript, so
+        # the last one admitted still has snippets to come. In accrued mode the cap
         # cannot be enforced here at all (whether a session has in-window
         # spend is only known at emission), so it lands on the output loop.
         if {$limit > 0 && !$accrued && [dict size $session_groups] >= $limit

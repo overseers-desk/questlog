@@ -128,6 +128,19 @@ write_session -home-test-code-projb cccc $PROJB shimmer 40
 write_sdk_session -home-test-code-proja ssss $PROJA glassine 2
 # a subagent of sA; its needle appears nowhere else.
 write_subagent -home-test-code-proja aaaa agent-x1 fumarole 2
+# Subagent files whose age is not their session's: one of sA's last changed 40
+# days ago, one of the 40-day-old sC's yesterday.
+write_subagent -home-test-code-proja aaaa agent-x2 oldlichen 40
+write_subagent -home-test-code-projb cccc agent-x3 freshmoss 1
+# Three sessions whose files rank otherwise than they do: near and far hold the
+# word in a subagent's file alone, near's the oldest file of all and far's the
+# newest, with mid, which says it itself, between them.
+set PROJC /home/test/code/projc
+write_session -home-test-code-projc near $PROJC plainword 1
+write_subagent -home-test-code-projc near agent-n driftwood 30
+write_session -home-test-code-projc midd $PROJC driftwood 5
+write_session -home-test-code-projc farr $PROJC plainword 9
+write_subagent -home-test-code-projc farr agent-f driftwood 0
 
 # ---- search paths ----------------------------------------------------
 
@@ -143,6 +156,8 @@ proc gui_search {snapshot threads} {
     set ::env(QUESTLOG_THREADS) $threads
     set ::g_done 0
     set ::g_hits [dict create]
+    set ::g_total ""
+    set ::g_progress [list]
     set scan   [::questlog::Scan new {} {}]
     set search [::questlog::Search new $scan \
         [list apply {{row matches} {
@@ -154,8 +169,8 @@ proc gui_search {snapshot threads} {
                 dict set ::g_hits $p 1
             }
         }}] \
-        noop \
-        [list apply {{total matches} { set ::g_done 1 }}]]
+        [list apply {{done total matches} { lappend ::g_progress [list $done $total] }}] \
+        [list apply {{total matches} { set ::g_total $total; set ::g_done 1 }}]]
     set guard [after 15000 {set ::g_done 1}]
     $search start $snapshot
     vwait ::g_done
@@ -164,7 +179,6 @@ proc gui_search {snapshot threads} {
     $scan destroy
     return [uuids [dict keys $::g_hits]]
 }
-proc noop {args} {}
 
 # The CLI subprocess: the real ./questlog --json invocation (HOME points it at
 # the fixture corpus), its folder/session JSON parsed back to a uuid set.
@@ -222,6 +236,40 @@ run_case "D 7d/subtree-projb"   shimmer 7d  $PROJB {bbbb}
 run_case "E sdk-in-corpus"      glassine 7d {}      {ssss}
 # F: a needle only in a subagent transcript finds its parent session.
 run_case "F subagent-hit"       fumarole 7d {}      {aaaa}
+# G, H: the time window is asked of the session, by its main transcript: a match
+# in a subagent's older file is in with it, and one in a newer file out with it.
+run_case "G old-subagent-file"  oldlichen 7d {}     {aaaa}
+run_case "H new-subagent-file"  freshmoss 7d {}     {}
+run_case "H all"                freshmoss all {}    {cccc}
+# I: the folder bound is still asked of the subagent's own row.
+run_case "I subagent-folder"    oldlichen all $PROJB {}
+
+# ---- what is counted is sessions --------------------------------------
+# Eight main transcripts, six of them inside 7 days; the subagent files among
+# them are read and reported on, and are none of the total.
+dict set ::questlog::config::Config search_progress_files 1
+foreach threads [expr {[::questlog::search::thread_available] ? {0 3} : {0}}] {
+    foreach {since want} {all 8 7d 6} {
+        gui_search [dict create search shimmer search_case 0 search_regions any since $since] $threads
+        check "since $since, threads=$threads: the total is the sessions" $want $::g_total
+        set over [lmap p $::g_progress { lassign $p d t; if {$d <= $t} continue; set p }]
+        check "since $since, threads=$threads: progress stays within it and ends on it" \
+            [list {} [list $want $want]] [list $over [lindex $::g_progress end]]
+    }
+}
+
+# ---- the command line's order and --limit are the sessions' ------------
+proc cli_order {argv} {
+    set out [list]
+    foreach folder [::json::json2dict [exec [file join $::ROOT questlog] --json {*}$argv 2> /dev/null]] {
+        foreach sess [dict get $folder sessions] { lappend out [dict get $sess uuid] }
+    }
+    return $out
+}
+set drift {--keyword driftwood --since all}
+check "sessions come newest first by their main transcript" {near midd farr} [cli_order $drift]
+check "--limit keeps the newest sessions, wherever in them the match is" \
+    {near {near midd}} [list [cli_order [list {*}$drift --limit 1]] [cli_order [list {*}$drift --limit 2]]]
 
 ::questlog::path::_real_file delete -force $TMP
 

@@ -220,6 +220,12 @@ proc ::questlog::search::tool_selector {selector} {
     return [list tool [dict getdef $tool_names [string tolower $selector] $selector]]
 }
 
+# How many sessions a search's files belong to. A subagent's transcript is part
+# of the session that ran it, so only the main transcripts count.
+proc ::questlog::search::session_count {paths} {
+    return [llength [lsearch -all -not -glob $paths */subagents/agent-*.jsonl]]
+}
+
 # clauses_any clauses - 1 iff there is at least one leaf clause. Used by the
 # matcher to early-exit when the user clears every clause. A region set rides on
 # each keyword leaf and is never a clause of its own.
@@ -302,7 +308,8 @@ oo::class create ::questlog::Search {
     variable Scan
     variable Epoch
     variable MatchedSessions   ;# dict path -> 1 (first-match-per-session)
-    variable Counts            ;# dict done total matches
+    variable Counts            ;# dict files done total matches: the files read, and the
+                               ;# sessions among them, of all the sessions to search
     variable OnFile
     variable OnProgress
     variable OnDone
@@ -316,7 +323,7 @@ oo::class create ::questlog::Search {
         set Scan $scan
         set Epoch 0
         set MatchedSessions [dict create]
-        set Counts [dict create done 0 total 0 matches 0]
+        set Counts [dict create files 0 done 0 total 0 matches 0]
         set OnFile $on_file
         set OnProgress $on_progress
         set OnDone $on_done
@@ -338,8 +345,17 @@ oo::class create ::questlog::Search {
     # search bounds, so they are deliberately not applied here. The row arrives
     # from scan_file without a residence stamp (workers never resolve folders),
     # so stamp it here on the main thread before the predicate reads it.
+    #
+    # Of a subagent's row only the subtree is asked. Its mtime and its turns are
+    # those of one file of a session, and the session is what the window and the
+    # floor are about: list_paths_for has let the session in by its main
+    # transcript, and the list keeps the floor over the session's own row.
     method row_in_bounds {row} {
-        return [::questlog::scan::row_in_bounds $Snapshot [$Scan stamp_subtree $row]]
+        set snapshot $Snapshot
+        if {[dict getdef $row is_child 0]} {
+            set snapshot [dict replace $snapshot since all until all min_turns 1]
+        }
+        return [::questlog::scan::row_in_bounds $snapshot [$Scan stamp_subtree $row]]
     }
 
     method cancel {} {
@@ -373,7 +389,7 @@ oo::class create ::questlog::Search {
         set my_epoch [incr Epoch]
         set Active 1
         set MatchedSessions [dict create]
-        set Counts [dict create done 0 total 0 matches 0]
+        set Counts [dict create files 0 done 0 total 0 matches 0]
         my coro coro_$my_epoch [namespace which my] run_search $my_epoch $snapshot
     }
 
@@ -421,9 +437,8 @@ oo::class create ::questlog::Search {
         # automation runs included - they are browse rows too), and a phrase
         # remembered from a subagent's work still finds its parent session.
         set paths [$Scan list_paths_for $snapshot 1 0]
-        set total [llength $paths]
+        set total [::questlog::search::session_count $paths]
         dict set Counts total $total
-        set count 0
         set YieldClock [clock milliseconds]
         set tick [list [self] scan_tick $my_epoch]
         set yl [::questlog::config::get search_yield_lines]
@@ -439,13 +454,11 @@ oo::class create ::questlog::Search {
             }
             lassign $r row matches
             if {$my_epoch != $Epoch} return
+            dict incr Counts files
+            dict incr Counts done [::questlog::search::session_count [list $path]]
             # row "" means the file could not be opened (a cancel mid-file is
-            # caught by the epoch check above); count it and move on.
-            if {$row eq ""} {
-                incr count
-                dict set Counts done $count
-                continue
-            }
+            # caught by the epoch check above); it is counted, so move on.
+            if {$row eq ""} continue
             # Feed the row into the stream as a free side-effect (the session
             # list's store stages it for hydration). Subagent files are not
             # browse sessions, so their rows are never published (the list
@@ -460,10 +473,8 @@ oo::class create ::questlog::Search {
                 dict incr Counts matches [llength $matches]
                 {*}$OnFile $row $matches
             }
-            incr count
-            dict set Counts done $count
-            if {$count % [::questlog::config::get search_progress_files] == 0} {
-                {*}$OnProgress $count $total [dict get $Counts matches]
+            if {[dict get $Counts files] % [::questlog::config::get search_progress_files] == 0} {
+                {*}$OnProgress [dict get $Counts done] $total [dict get $Counts matches]
                 my later [::questlog::config::get search_resume_ms] [list ::questlog::resume_coro [info coroutine]]
                 yield
                 if {$my_epoch != $Epoch} return
@@ -504,26 +515,26 @@ oo::class create ::questlog::Search {
         set my_epoch [incr Epoch]
         set Active 1
         set MatchedSessions [dict create]
-        set Counts [dict create done 0 total 0 matches 0]
+        set Counts [dict create files 0 done 0 total 0 matches 0]
 
         # The same browse-plus-subagents corpus as the coroutine path.
         set paths   [$Scan list_paths_for $snapshot 1 0]
-        set total   [llength $paths]
-        dict set Counts total $total
+        set nfiles  [llength $paths]
+        dict set Counts total [::questlog::search::session_count $paths]
 
-        if {$total == 0} {
+        if {$nfiles == 0} {
             my later 1 [list {*}$OnProgress 0 0 0]
             my later 1 [list {*}$OnDone 0 0]
             set Active 0
             return
         }
 
-        if {$N > $total} { set N $total }
-        set per [expr {($total + $N - 1) / $N}]
+        if {$N > $nfiles} { set N $nfiles }
+        set per [expr {($nfiles + $N - 1) / $N}]
         set slices [list]
-        for {set i 0} {$i < $total} {incr i $per} {
+        for {set i 0} {$i < $nfiles} {incr i $per} {
             set j [expr {$i + $per - 1}]
-            if {$j >= $total} { set j [expr {$total - 1}] }
+            if {$j >= $nfiles} { set j [expr {$nfiles - 1}] }
             lappend slices [lrange $paths $i $j]
         }
 
@@ -550,12 +561,14 @@ oo::class create ::questlog::Search {
         # Subagent files are not browse sessions: their rows never enter the
         # stream (the list owns the child model); their matches still flow to
         # OnFile.
-        if {![dict getdef $row is_child 0]} { $Scan publish_row $row }
-        dict incr Counts done
-        set d [dict get $Counts done]
-        set t [dict get $Counts total]
-        if {$d % [::questlog::config::get search_progress_files] == 0} {
-            {*}$OnProgress $d $t [dict get $Counts matches]
+        if {![dict getdef $row is_child 0]} {
+            $Scan publish_row $row
+            dict incr Counts done
+        }
+        dict incr Counts files
+        if {[dict get $Counts files] % [::questlog::config::get search_progress_files] == 0} {
+            {*}$OnProgress [dict get $Counts done] [dict get $Counts total] \
+                [dict get $Counts matches]
         }
         if {[llength $matches] == 0} return
         if {![my row_in_bounds $row]} return

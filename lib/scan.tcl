@@ -605,7 +605,8 @@ oo::class create ::questlog::Scan {
 
     # The same enumeration as {path mtime} pairs, for the pool pass, whose
     # differential skip compares against the mtime this walk already statted
-    # rather than statting every file a second time.
+    # rather than statting every file a second time. A third element is the
+    # mtime of the session the file belongs to, the key of the order.
     method list_pairs_for {snapshot {include_subagents 0} {cli_only 0}} {
         set root [::questlog::path::projects_root]
         if {![file isdirectory $root]} { return [list] }
@@ -634,21 +635,26 @@ oo::class create ::questlog::Scan {
                 if {[catch {file mtime $f} m]} continue
                 if {$m <= $cutoff} continue
                 if {$ceiling ne "" && $m > $ceiling} continue
-                lappend pairs [list $f $m]
+                lappend pairs [list $f $m $m]
                 # A subagent belongs to its parent session, so it enters the
                 # search corpus whenever the parent is within the since bound,
-                # regardless of its own mtime.
+                # regardless of its own mtime, and follows its parent there: a
+                # consumer that ranks or caps sessions by this order must not
+                # rank one by a subagent's file.
                 if {$include_subagents} {
                     set uuid [file rootname [file tail $f]]
                     set subdir [file join $folder $uuid subagents]
+                    set subs [list]
                     foreach sf [glob -nocomplain -directory $subdir -type f -- agent-*.jsonl] {
                         if {[catch {file mtime $sf} sm]} continue
-                        lappend pairs [list $sf $sm]
+                        lappend subs [list $sf $sm $m]
                     }
+                    lappend pairs {*}[lsort -integer -decreasing -index 1 $subs]
                 }
             }
         }
-        set out [lsort -integer -decreasing -index 1 $pairs]
+        # Stable, so a session's files stay together where two share a second.
+        set out [lsort -integer -decreasing -index 2 $pairs]
         if {$cli_only} {
             set keep [list]
             foreach p $out {
