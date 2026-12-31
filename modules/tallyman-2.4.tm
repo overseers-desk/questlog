@@ -1,6 +1,6 @@
 package require Tcl 9
 package require json
-package require logman
+package require logman 1.8
 package provide tallyman 2.4
 
 # tallyman - prices a Claude Code session's token usage.
@@ -31,8 +31,9 @@ package provide tallyman 2.4
 # sharing one `requestId` are a single request, deduped by taking the max usage
 # across them. Where a request ran more than one model,
 # `message.usage.iterations` lists its steps and each is priced at the rates of
-# the model that ran it (see usage_steps). A tool result's `permissionDecision`
-# is read through logman's line_asks.
+# the model that ran it (see usage_steps). What a tool result records of a
+# permission prompt is read through logman's line_asks, and a call-started
+# record gives the time its call began to run.
 #
 #   set res   [tallyman::parse_chan $chan]       ;# chan: the open transcript
 #   set costd [tallyman::build_cost_dict $res $rates $threshold $credit]
@@ -283,10 +284,10 @@ proc tallyman::_iso_to_epoch {ts} {
 # decides whose time the gap is (machine / human / neutral). Quotes inside
 # message text arrive escaped (\"), so these plain-quote regexes cannot fire on
 # conversation content. ask_ids carries the AskUserQuestion tool_use ids seen so
-# far, so a dialog answer's tool_result counts as the user returning; asked is
-# logman's line_asks for the line, so the result of a call that waited for a
-# permission answer does too.
-proc tallyman::_classify_stamp {line ask_ids asked} {
+# far, so a dialog answer's tool_result counts as the user returning. answered is
+# 1 for the result of a call the user answered a permission prompt for, where
+# that result is the first record after the answer (see _add_stamp).
+proc tallyman::_classify_stamp {line ask_ids answered} {
     # Written during the user's absence or at the moment of return (away recaps,
     # synthetic fillers, background-task exits, resume hooks): the gap before
     # them is nobody's.
@@ -309,16 +310,49 @@ proc tallyman::_classify_stamp {line ask_ids asked} {
         foreach {_ id} [regexp -all -inline {"tool_use_id":"([^"]+)"} $line] {
             if {[dict exists $ask_ids $id]} { return human }
         }
-        # Or a call the user answered a permission prompt for. An approved
-        # call's result lands after the command ran, so the gap is the wait and
-        # the run together, and no record parts them: it is given to the user,
-        # whose side has a limit on what one gap counts, where a wait of hours
-        # would stand whole on the machine's. A headless run refuses with nobody
-        # to wait for.
-        foreach a $asked { if {[dict get $a by] eq "you"} { return human } }
-        return machine
+        return [expr {$answered ? "human" : "machine"}]
     }
     return machine
+}
+
+# Add a line's {epoch class} to the list in stampsVar; an e of "" adds nothing,
+# for a line with no time or outside the window, which is read all the same for
+# what it says of a stamp already there. asked is logman's line_asks for it.
+#
+# A call the user is asked about waits for the answer, then runs. Claude Code
+# (from 2.1.349) writes a call-started record as a command or a file edit
+# begins to run, so the gap before that record is the wait and the gap before
+# the result is the run. Only the result tells that anyone was asked, so a
+# start is stamped as the machine's, and handed to the user when the result
+# comes: startsVar holds each start's place in the list by its call's id, ""
+# for one that has no stamp. Without a start no record parts the wait from the
+# run, and the whole gap before the result is the user's, whose side has a limit
+# on what one gap counts, where a wait of hours would stand whole on the
+# machine's. A refused call never ran, so its gap is the wait alone. One the
+# user approved and then stopped has a result that does not say it was asked
+# about, and its wait stays the machine's. A subagent's calls lie inside its
+# parent's machine time.
+proc tallyman::_add_stamp {stampsVar startsVar line e ask_ids asked} {
+    upvar 1 $stampsVar stamps $startsVar starts
+    if {[string first {"type":"call-started"} $line] >= 0
+            && [regexp {"toolUseId":"([^"]+)"} $line -> id]} {
+        dict set starts $id [expr {$e eq "" ? "" : [llength $stamps]}]
+        if {$e ne ""} { lappend stamps [list $e machine] }
+        return
+    }
+    set answered 0
+    if {![regexp {"isSidechain":true} $line]} {
+        foreach a $asked {
+            if {[dict get $a by] ne "you"} continue
+            set id [dict get $a id]
+            if {![dict exists $starts $id]} {
+                set answered 1
+            } elseif {[dict get $starts $id] ne ""} {
+                lset stamps [dict get $starts $id] 1 human
+            }
+        }
+    }
+    if {$e ne ""} { lappend stamps [list $e [_classify_stamp $line $ask_ids $answered]] }
 }
 
 # 1 iff a line is no part of the conversation's timeline, so its time must not
@@ -455,6 +489,7 @@ proc tallyman::parse_chan {chan} {
     set first_ts ""
     set last_ts ""
     set stamps [list]
+    set starts [dict create]
     set ask_ids [dict create]
     set asks [dict create]
     set last_model ""
@@ -489,11 +524,8 @@ proc tallyman::parse_chan {chan} {
         if {$m ne ""} {
             if {$first_ts eq ""} { set first_ts $m }
             set last_ts $m
-            set e [_iso_to_epoch $m]
-            if {$e ne ""} {
-                lappend stamps [list $e [_classify_stamp $line $ask_ids $asked]]
-            }
         }
+        _add_stamp stamps starts $line [_iso_to_epoch $m] $ask_ids $asked
         if {$rec eq ""} continue
         set msg [dict get $rec message]
 
@@ -636,6 +668,7 @@ proc tallyman::accrue_chan {chan lo hi rates threshold credit} {
     set req_usage [dict create]
     set dummy_req 0
     set stamps [list]
+    set starts [dict create]
     set ask_ids [dict create]
     set asks [dict create]
     set last_model ""
@@ -664,11 +697,11 @@ proc tallyman::accrue_chan {chan lo hi rates threshold credit} {
         # window opening mid-run still knows whether a prompt starts a turn;
         # only the counting is windowed, each turn tagged with its window.
         ::logman::note_line $line turnstate $in_win
-        if {$in_win} {
-            set asked [::logman::line_asks $line]
-            lappend stamps [list $e [_classify_stamp $line $ask_ids $asked]]
-            foreach a $asked { dict incr asks [ask_reason $a] }
-        }
+        # So do the calls: one can start in the window and end after it, or
+        # start before it and end inside.
+        set asked [::logman::line_asks $line]
+        _add_stamp stamps starts $line [expr {$in_win ? $e : ""}] $ask_ids $asked
+        if {$in_win} { foreach a $asked { dict incr asks [ask_reason $a] } }
 
         if {$rec eq ""} continue
         set msg [dict get $rec message]

@@ -533,13 +533,23 @@ proc win {since until} {
 # ---- compute_cost: the wait for a permission answer is the user's ---------
 # The answer sits on the call's tool result, which an approved call writes once
 # its command has run. DECISION follows a 20-minute gap after the call; around
-# it the machine works 10 s before and 30 s after.
-proc asked_session {decision {minutes 20} {side ""}} {
-    set at [clock format [expr {[clock scan "2026-06-05 10:00:10" -gmt 1] + $minutes * 60}] -format %Y-%m-%dT%H:%M:%S -gmt 1]
-    set end [clock format [expr {[clock scan "2026-06-05 10:00:40" -gmt 1] + $minutes * 60}] -format %Y-%m-%dT%H:%M:%S -gmt 1]
+# it the machine works 10 s before and 30 s after. With RUN, the call recorded
+# its start, that many seconds before its result.
+proc started {at id} {
+    return "{\"type\":\"call-started\",\"sessionId\":\"s\",\"timestamp\":\"$at.000Z\",\"toolUseId\":\"$id\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -r build\",\"description\":\"x\"}}"
+}
+proc asked_session {decision {minutes 20} {side ""} {run ""}} {
+    set landed [expr {[clock scan "2026-06-05 10:00:10" -gmt 1] + $minutes * 60}]
+    set at [clock format $landed -format %Y-%m-%dT%H:%M:%S -gmt 1]
+    set end [clock format [expr {$landed + 30}] -format %Y-%m-%dT%H:%M:%S -gmt 1]
+    set start [list]
+    if {$run ne ""} {
+        lappend start [started [clock format [expr {$landed - $run}] -format %Y-%m-%dT%H:%M:%S -gmt 1] toolu_rm]
+    }
     return [write_lines [list \
         {{"type":"user","timestamp":"2026-06-05T10:00:00.000Z","message":{"role":"user","content":"clean up"}}} \
         "{\"type\":\"assistant\"$side,\"timestamp\":\"2026-06-05T10:00:10.000Z\",\"message\":{\"model\":\"claude-opus-4-8\",\"content\":\[{\"type\":\"tool_use\",\"id\":\"toolu_rm\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -r build\"}}\],\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}" \
+        {*}$start \
         "{\"type\":\"user\"$side,\"timestamp\":\"$at.000Z\",\"message\":{\"role\":\"user\",\"content\":\[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_rm\",\"content\":\"done\"}\]}$decision}" \
         "{\"type\":\"assistant\"$side,\"timestamp\":\"$end.000Z\",\"message\":{\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"]]
 }
@@ -555,16 +565,56 @@ set APPROVED {,"permissionDecision":{"decision":"accept","source":"user_temporar
 set REFUSED  {,"permissionDecision":{"decision":"reject","source":"user_reject"},"toolDenialKind":"user-rejected"}
 set NOBODY   {,"permissionDecision":{"decision":"reject","source":"config"},"toolDenialKind":"user-rejected"}
 set BY_MODE  {,"permissionDecision":{"decision":"accept","source":"config","reasonType":"mode"}}
+set BY_RULE  {,"permissionDecision":{"decision":"accept","source":"user_permanent","reasonType":"rule","ruleSource":"userSettings"}}
+set PLAIN_NO {,"toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"toolDenialByPerson":true}
+set STOPPED  {,"toolDenialKind":"user-rejected"}
 check "the wait before the user approves a call is human time, whole and windowed" \
     [split_of [asked_session $APPROVED]] {40 1200 40 1200}
 check "so is the wait before they refuse one" [split_of [asked_session $REFUSED]] {40 1200 40 1200}
+check "or press No or Esc, which records no decision" [split_of [asked_session $PLAIN_NO]] {40 1200 40 1200}
 check "a wait past the threshold counts as one return, not hours of machine time" \
     [split_of [asked_session $APPROVED 180]] {40 300 40 300}
-check "a call nobody was asked about, or nobody could answer, is machine time" \
-    [list [split_of [asked_session {}]] [split_of [asked_session $BY_MODE]] [split_of [asked_session $NOBODY]]] \
-    {{1240 0 1240 0} {1240 0 1240 0} {1240 0 1240 0}}
-check "a subagent's call stays inside its machine time" \
-    [split_of [asked_session $APPROVED 20 {,"isSidechain":true}]] {1240 0 1240 0}
+foreach {what decision} [list "nobody was asked about" {} "a mode allowed" $BY_MODE \
+        "the user's own rule allowed" $BY_RULE "nobody could answer for" $NOBODY "the user stopped" $STOPPED] {
+    check "a call $what is machine time, its start recorded or not" \
+        [list [split_of [asked_session $decision]] [split_of [asked_session $decision 20 {} 90]]] \
+        {{1240 0 1240 0} {1240 0 1240 0}}
+}
+check "a subagent's call stays inside its machine time, its start recorded or not" \
+    [list [split_of [asked_session $APPROVED 20 {,"isSidechain":true}]] \
+        [split_of [asked_session $APPROVED 20 {,"isSidechain":true} 90]]] \
+    {{1240 0 1240 0} {1240 0 1240 0}}
+check "a recorded start parts the wait from the run" [split_of [asked_session $APPROVED 20 {} 90]] {130 1110 130 1110}
+check "so an approved command's long run is the machine's" [split_of [asked_session $APPROVED 60 {} 3000]] {3040 600 3040 600}
+check "and a long wait for it counts as one return" [split_of [asked_session $APPROVED 180 {} 90]] {130 300 130 300}
+
+# Two calls made together are asked about in turn: 4 s to the first yes and 3 s
+# of run, then the same again.
+set A_CALL {"message":{"model":"claude-opus-4-8","content":[{"type":"tool_use","id":"ID","name":"Bash","input":{"command":"x"}}]}}
+proc landed {at id decision} {
+    return "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\[{\"tool_use_id\":\"$id\",\"type\":\"tool_result\",\"content\":\"ok\"}\]},\"timestamp\":\"$at.000Z\"$decision}"
+}
+check "each of two calls made together has its own wait and run" [split_of [write_lines [list \
+    "{\"type\":\"assistant\",\"timestamp\":\"2026-06-05T10:00:00.000Z\",[string map {ID a} $A_CALL]" \
+    "{\"type\":\"assistant\",\"timestamp\":\"2026-06-05T10:00:00.000Z\",[string map {ID b} $A_CALL]" \
+    [started 2026-06-05T10:00:04 a] [landed 2026-06-05T10:00:07 a $APPROVED] \
+    [started 2026-06-05T10:00:11 b] [landed 2026-06-05T10:00:14 b $APPROVED]]]] {6 8 6 8}
+
+# A window can part a call's start from its result. The yes comes at 10:18:40
+# and the result at 10:20:10; a hook writes a record between them.
+set f [asked_session $APPROVED 20 {} 90]
+set fh [open $f a]
+puts $fh {{"type":"system","subtype":"hook","timestamp":"2026-06-05T10:19:40.000Z"}}
+close $fh
+proc split_in {f from to} {
+    set w [::questlog::cost::accrue_window $f [clock scan $from -gmt 1] [expr {$to eq "" ? "" : [clock scan $to -gmt 1]}]]
+    return [list [dict get $w duration_secs] [dict get $w human_secs]]
+}
+check "a window that closes during the run still counts the wait as the user's" \
+    [split_in $f "2026-06-05 09:59:00" "2026-06-05 10:19:00"] {10 1110}
+check "and one that opens during it counts none of it as theirs" \
+    [split_in $f "2026-06-05 10:19:00" ""] {60 0}
+file delete $f
 
 # Three single-request days at the opus-4-8 rate (in 5 / out 25 per Mtok, from
 # data/anthropic-rates.csv, effective 2026-05-28). 10:00Z keeps each record in

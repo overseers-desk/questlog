@@ -160,7 +160,8 @@ check tools_id {toolu_1} [lmap t [::logman::record_tool_uses [::logman::parse_li
 
 # line_asks: the tool results whose permission outcome was "ask", as Claude Code
 # records them - a person's approval or refusal, a headless run's refusal for
-# want of anyone to answer - and none for a call a mode, rule or hook settled.
+# want of anyone to answer - and none for a call a mode, rule or hook settled,
+# nor for one the user stopped as it ran.
 proc asks {line} {
     lmap a [::logman::line_asks $line] {
         list [dict get $a id] [dict get $a answer] [dict get $a by] [dict get $a scope] \
@@ -173,6 +174,22 @@ check asks_refused_by_you {{t2 refused you {} unknown {}}} [asks \
     {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t2","type":"tool_result","content":"no","is_error":true}]},"permissionDecision":{"decision":"reject","source":"user_reject","reasonCode":"unknown"},"toolDenialKind":"user-rejected"}}]
 check asks_refused_headless {{t3 refused nobody {} bashMiss:too-complex {}}} [asks \
     {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t3","type":"tool_result","content":"no","is_error":true}]},"permissionDecision":{"decision":"reject","source":"config","reasonCode":"bashMiss:too-complex"},"toolDenialKind":"user-rejected"}}]
+proc result {extra} {
+    return "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\[{\"tool_use_id\":\"t\",\"type\":\"tool_result\",\"content\":\"x\"}\]},$extra}"
+}
+check asks_dont_ask_again {{t approved you {} bashMiss:no-rule-match {}}} [asks [result \
+    {"permissionDecision":{"decision":"accept","source":"user_permanent","reasonCode":"bashMiss:no-rule-match"}}]]
+check asks_ask_rule {{t approved you once rule:userSettings {}}} [asks [result \
+    {"permissionDecision":{"decision":"accept","source":"user_temporary","ruleSource":"userSettings","grantScope":"once","reasonCode":"rule:userSettings"}}]]
+check asks_your_rule_headless {} [asks [result \
+    {"permissionDecision":{"decision":"accept","source":"user_permanent","reasonType":"rule","ruleSource":"userSettings"}}]]
+check asks_your_deny_rule_headless {} [asks [result \
+    {"permissionDecision":{"decision":"reject","source":"user_reject","reasonType":"rule","ruleSource":"userSettings","reasonCode":"rule:userSettings"}}]]
+check asks_plain_no {{t refused you {} {} {}}} [asks [result \
+    {"toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"toolDenialByPerson":true}]]
+check asks_plain_no_null {{t refused you {} {} {}}} [asks [result \
+    {"toolDenialKind":"user-rejected","toolDenialBeforeRun":true,"permissionDecision":null}]]
+check asks_stopped_run {} [asks [result {"toolDenialKind":"user-rejected"}]]
 check asks_mode_allowed {} [asks \
     {{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t4","type":"tool_result","content":"ok"}]},"permissionDecision":{"decision":"accept","source":"config","reasonType":"mode"}}}]
 check asks_rule_denied {} [asks \

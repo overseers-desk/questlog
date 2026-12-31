@@ -1020,22 +1020,33 @@ proc ::logman::record_tool_uses {rec} {
 #   {id <tool_use_id>  answer approved|refused  by you|nobody
 #    scope <grantScope>  reason <reasonCode>  detail <circuitBreaker>}
 # the last three "" where the decision names none. A person answered when the
-# decision's source is theirs (user_temporary, user_reject); a headless run,
-# with nobody to answer, refuses with source config and the denial kind an
-# interactive refusal also carries, user-rejected, which a deny rule never
-# does. Every other line returns empty off a substring test, unparsed.
+# decision's source is theirs (user_temporary, user_permanent, user_reject) and
+# it names no reasonType. One that does was settled without asking, by a rule, a
+# mode or a hook: a headless run writes a match of the user's own rule under the
+# user's source. A plain "No" at the prompt, or Esc, writes no decision, only
+# that the call was denied before it ran; denied without that mark, it is a run
+# the user stopped. A headless run, with nobody to answer, refuses with source
+# config and the denial kind an interactive refusal also carries, user-rejected,
+# which a deny rule never does. Every other line returns empty off a substring
+# test, unparsed.
 proc ::logman::line_asks {line} {
     if {[string first {"source":"user} $line] < 0
             && [string first {"toolDenialKind":"user-rejected"} $line] < 0} {
         return {}
     }
     set rec [parse_line $line]
-    if {$rec eq "" || ![dict exists $rec permissionDecision]} { return {} }
-    set pd [dict get $rec permissionDecision]
-    set by [expr {[string match user* [dict getdef $pd source ""]] ? "you" : "nobody"}]
-    if {$by eq "nobody" && [dict getdef $rec toolDenialKind ""] ne "user-rejected"} {
-        return {}
+    if {$rec eq ""} { return {} }
+    set denied [dict getdef $rec toolDenialKind ""]
+    set pd [dict getdef $rec permissionDecision null]
+    if {$pd eq "null"} {
+        if {$denied ne "user-rejected" || [dict getdef $rec toolDenialBeforeRun ""] ne "true"} {
+            return {}
+        }
+        set pd {source user_reject}
     }
+    if {[dict exists $pd reasonType]} { return {} }
+    set by [expr {[string match user* [dict getdef $pd source ""]] ? "you" : "nobody"}]
+    if {$by eq "nobody" && $denied ne "user-rejected"} { return {} }
     set ask [dict create \
         answer [expr {[dict getdef $pd decision ""] eq "accept" ? "approved" : "refused"}] \
         by $by scope [dict getdef $pd grantScope ""] \
