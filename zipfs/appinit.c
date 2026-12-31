@@ -15,6 +15,10 @@
 #include <tcl.h>
 #include <tk.h>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 #ifdef _WIN32
 #include <windows.h>
 #include <stdio.h>
@@ -50,26 +54,48 @@ static void BorrowParentConsole(void) {
 
 extern int Thread_Init(Tcl_Interp *interp);
 
+/*
+ * Thread starts here and Tk only when it is required. questlog requires Tk to
+ * open its window and for nothing else: --json, --shortstat, --help and the
+ * subcommands answer where there is no display, and there Tk_Init fails. Run
+ * from here, that failure would end this function with an error on stderr, and
+ * whatever came after it would be missing from the interpreter.
+ *
+ * The NULL interp records Tk as linked in but not yet loaded, so the load in
+ * its ifneeded script runs Tk_Init. The two names are the ones the pkgIndex of
+ * an installed Tk 9 declares.
+ */
 static int Questlog_AppInit(Tcl_Interp *interp) {
     if (Tcl_Init(interp) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Tk_Init(interp) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    Tcl_StaticLibrary(interp, "Tk", Tk_Init, Tk_SafeInit);
 
     if (Thread_Init(interp) != TCL_OK) {
         return TCL_ERROR;
     }
     Tcl_StaticLibrary(interp, "Thread", Thread_Init, NULL);
 
-    return TCL_OK;
+    Tcl_StaticLibrary(NULL, "Tk", Tk_Init, Tk_SafeInit);
+    return Tcl_Eval(interp,
+        "package ifneeded tk " TK_PATCH_LEVEL " {load {} Tk}\n"
+        "package ifneeded Tk " TK_PATCH_LEVEL
+            " {package require -exact tk " TK_PATCH_LEVEL "}");
 }
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
     BorrowParentConsole();
+#endif
+#ifdef __GLIBC__
+    /*
+     * glibc gives free memory at the top of a heap back to the kernel once it
+     * passes 128 KB. Reading a transcript frees that much on nearly every line
+     * and wants it again on the next, so by default a headless query spends a
+     * third of its time mapping the same pages back in. Setting either value
+     * stops glibc from tuning both itself, so both are set.
+     */
+    mallopt(M_MMAP_THRESHOLD, 1024 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 4 * 1024 * 1024);
 #endif
     /*
      * Mount the appended zip and rewrite argv to source its main.tcl. Without

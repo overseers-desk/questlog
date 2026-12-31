@@ -161,6 +161,14 @@ if [ "$OS" = "Darwin" ]; then
     echo "== 7. app bundle and dmg =="
     "$REPO_ROOT/zipfs/macos-bundle.sh" "$IMAGE" "$VERSION" "$ARCH"
     "$REPO_ROOT/dist/questlog.app/Contents/MacOS/questlog" --version
+else
+    # A headless query runs where there is no display. An interpreter that needs
+    # one says so on stderr and goes on without what it had left to initialise,
+    # so any output there fails the build.
+    echo "== 6. run the image without a display =="
+    IMAGE="$REPO_ROOT/dist/questlog-$VERSION-linux-$ARCH"
+    err="$(env -u DISPLAY "$IMAGE" --version 2>&1 >/dev/null)"
+    [ -z "$err" ] || { echo "with no display the image says: $err" >&2; exit 1; }
 fi
 
 echo "done. Keep \$BUILD_DIR for reuse, or rm -rf $BUILD_DIR"
