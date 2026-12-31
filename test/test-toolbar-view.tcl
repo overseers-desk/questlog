@@ -89,5 +89,37 @@ check "the search text reaches the snapshot" needle [dict get $::Published searc
 check "the ⋯ menu exists, empty, for the app" {1 1} \
     [list [winfo exists [$TB more_menu]] [expr {[[$TB more_menu] index end] in {none {}}}]]
 
+# ---- how the terms combine ------------------------------------------------------
+
+# From two terms up a line under the entry says that all of them must appear.
+# It follows the entry's text whatever changed it, and counts what the search
+# will look for.
+proc hint {} {
+    return [expr {[winfo manager .tb.terms] eq "" ? "" : [.tb.terms cget -text]}]
+}
+proc typed {text} {
+    .tb.search.e delete 0 end
+    foreach ch [split $text ""] { .tb.search.e insert end $ch }
+    return [hint]
+}
+set says "terms - matches sessions where all appear"
+check "nothing to combine, no line" {{} {} {}} \
+    [list [typed ""] [typed "stripe"] [typed "stripe  "]]
+check "the second term raises it and a third counts" [list "2 $says" "3 $says"] \
+    [list [typed "stripe w"] [typed "stripe webhook parser"]]
+check "a quoted phrase is one term" [list "" "2 $says"] \
+    [list [typed "\"stripe webhook\""] [typed "\"stripe webhook\" parser"]]
+typed "stripe webhook"
+.tb.search.e delete 6 end
+check "the line goes when one term is left" "" [hint]
+$TB set_search "california michael"
+check "a launch search has it from the start" "2 $says" [hint]
+$TB widen search
+check "clearing the search takes it away" "" [hint]
+typed "say \\\"hi there"
+check "it counts what the search will look for" \
+    "[llength [::questlog::search::search_terms [dict get [$TB snapshot] search]]] $says" [hint]
+typed ""
+
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]
 exit $fails

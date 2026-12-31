@@ -212,8 +212,11 @@ proc ::questlog::ui::app::start {root {seed {}}} {
     # Indeterminate, not determinate: the cost pass has no denominator and the
     # liveness predicate spans scan, search and cost; the numeric counts already
     # live in the text.
+    # Packed ahead of the pane, so where the window has less height than its
+    # content asks for (a criteria row opened, a second search term) the list
+    # gives up the lines and the strip keeps its own.
     ttk::frame .top.statusbar
-    pack .top.statusbar -side bottom -fill x
+    pack .top.statusbar -side bottom -fill x -before $PW
     ttk::progressbar .top.statusbar.spin -mode indeterminate -length 90
     ttk::label .top.statusbar.status -textvariable [namespace which -variable StatusVar] \
         -anchor w -relief sunken

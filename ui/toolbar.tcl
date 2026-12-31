@@ -178,6 +178,12 @@ oo::class create ::questlog::ui::Toolbar {
                           names "session names"] \
             -changecommand [list [self] on_search]
         $Field setup $Top.search
+        # Under the row, how the terms typed so far combine: the placeholder
+        # says it too, and goes with the first keystroke. The trace is on the
+        # entry's own variable, so a paste, a launch seed and a cleared search
+        # reach the line as typing does.
+        ttk::label $Top.terms -foreground [::questlog::ui::theme::c muted]
+        trace add variable [$Top.search.e cget -textvariable] write [list [self] show_terms]
 
         # Restrict group: the criteria bar, in a lightly-bordered box whose first
         # inner line is the heading (the legend sits inside, at the top, as in the
@@ -254,6 +260,19 @@ oo::class create ::questlog::ui::Toolbar {
         # %h, from the event, and no path spliced into the script: bind runs its %
         # substitutions over whatever it is handed.
         bind $Restrict <Configure> [list [self] fit_now %h]
+    }
+
+    # Shown from two terms up, since one has nothing to combine with. The count is
+    # of the terms the search will look for: a quoted phrase is one.
+    method show_terms {args} {
+        set n [llength [::questlog::search::search_terms \
+            [::searchfield::join_terms [dict get [$Field fragment] terms]]]]
+        if {$n < 2} { pack forget $Top.terms; return }
+        $Top.terms configure -text "$n terms - matches sessions where all appear"
+        if {[winfo manager $Top.terms] eq ""} {
+            set x [expr {6 + [winfo x $Top.search.e]}]
+            pack $Top.terms -after $Top.search -side top -fill x -padx [list $x 6]
+        }
     }
 
     # Relax one criterion, for the list's cut banner: the filter member it names was
