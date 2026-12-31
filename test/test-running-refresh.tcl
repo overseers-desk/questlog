@@ -297,6 +297,57 @@ check "with the projects folder itself gone there are none" [bar] 0
 tick
 check "and they are back with it" [bar] 3
 
+# --- 4d. While a pool pass brings rows in, the tick, which walks every row, and
+# the drawing of prices wait for it to end. Before its first row the tick runs:
+# the running sessions show at once.
+namespace eval ::questlog::ui::app {
+    set ScanPending [list]
+    set ScanFlushTimer ""
+    set VisibleCost [list]
+    set DeferredCost [list]
+    set CostPending [dict create]
+    set CostFlushTimer ""
+}
+foreach p {arm_feed_cost update_spinner} { proc ::questlog::ui::app::$p {} {} }
+oo::objdefine $::Scan method use_pool {} { return 1 }
+settle_dir
+set ::questlog::ui::app::ScanActive 1
+check "rows are streaming while a pass has some in" [::questlog::ui::app::rows_streaming] 1
+set Rp [file join $dirA rrrr.jsonl]
+write_session $Rp $cwdA {r-first} [expr {$NOW - 90000}]
+file mtime $Rp [expr {$NOW - 90000}]
+set_running r.json rrrr $cwdA
+tick
+check "the tick leaves the list alone meanwhile" [$SL has_session $Rp] 0
+set before [$SL sget $Ap cost]
+dict set ::questlog::ui::app::CostPending $Ap {cost_usd 9.0 turns 3}
+::questlog::ui::app::flush_cost
+check "and a price waits" \
+    [list [$SL sget $Ap cost] [dict size $::questlog::ui::app::CostPending]] [list $before 1]
+
+# A bookmark set during the pass, on a session the pass has read and not listed.
+set Bp [file join $dirA bbbb.jsonl]
+write_session $Bp $cwdA {b-first} [expr {$NOW - 60}]
+file mtime $Bp [expr {$NOW - 60}]
+set stale [$::Scan scan_one $Bp]
+::questlog::ui::app::on_bookmark_toggle $Bp
+$SL on_scan_row $stale
+check "the pass lists a session as it read it" [$SL session_bookmarked $Bp] 0
+::questlog::ui::app::on_scan_done 1
+check "and what was bookmarked here meanwhile is read again when it ends" [$SL session_bookmarked $Bp] 1
+after cancel $::questlog::ui::app::CostFlushTimer
+::questlog::ui::app::flush_cost
+tick
+check "the price and the running session follow" \
+    [list [$SL sget $Ap cost] [$SL has_session $Rp]] {9.0 1}
+set held $SL
+proc empty_list {args} {}
+set ::questlog::ui::app::SessionList empty_list
+set ::questlog::ui::app::ScanActive 1
+check "before the first row nothing waits" [::questlog::ui::app::rows_streaming] 0
+set ::questlog::ui::app::ScanActive 0
+set ::questlog::ui::app::SessionList $held
+
 # --- 5. No background error the whole way through.
 check "no background error" $::bgerr ""
 

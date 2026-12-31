@@ -314,11 +314,11 @@ oo::class create ::questlog::Scan {
     variable PoolEpoch    ;# the tsv scan epoch of the live pool pass, or ""
                           ;# when none: the main-thread half of the two-sided
                           ;# gate (workers check tsv, arrivals check this)
-    variable ChunkBuf     ;# dict: chunk seq -> rows, held only until the chunk
-                          ;# can be released in order; forward-once, never read
-                          ;# back, cleared on cancel - not a second row home
+    variable ChunkBuf     ;# dict: chunk seq -> rows, held until the chunk's
+                          ;# turn to be released in order; forward-once, never
+                          ;# read back, cleared on cancel - not a second row home
     variable NextChunk    ;# the next chunk seq the in-order release expects
-    variable ReleaseTimer ;# the pending release_chunks turn, or ""
+    variable ReleaseTurn  ;# the armed release turn, or ""
     variable ChunksTotal  ;# chunks posted for the live pass
     variable PathsTotal   ;# paths posted for the live pass (progress span)
     variable Scanned      ;# rows published by the live pass
@@ -330,11 +330,7 @@ oo::class create ::questlog::Scan {
                           ;# pass warms the cache from every row's cwd_hint, and
                           ;# the app restamps under a subtree bound at scan end)
 
-    variable Behind       ;# cb {} -> 1 while the consumer has rows of this pass
-                          ;# still to take in; the pool pass then waits with
-                          ;# more. {} is never behind.
-
-    constructor {on_row on_done {on_progress {}} {is_typing {}} {known_mtime {}} {peek 1} {behind {}}} {
+    constructor {on_row on_done {on_progress {}} {is_typing {}} {known_mtime {}} {peek 1}} {
         set Folders [dict create]
         set Epoch 0
         set Snapshot [dict create]
@@ -350,13 +346,12 @@ oo::class create ::questlog::Scan {
         set PoolEpoch ""
         set ChunkBuf [dict create]
         set NextChunk 0
-        set ReleaseTimer ""
+        set ReleaseTurn ""
         set ChunksTotal 0
         set PathsTotal 0
         set Scanned 0
         set ChunkEnds [list]
         set Peek $peek
-        set Behind $behind
     }
 
     # Session origin from the opening record, classified by the shared
@@ -394,7 +389,7 @@ oo::class create ::questlog::Scan {
             ::questlog::jobpool::bump scan
             set PoolEpoch ""
             set ChunkBuf [dict create]
-            my cancel_release
+            if {$ReleaseTurn ne ""} { my forget $ReleaseTurn; set ReleaseTurn "" }
         }
     }
 
@@ -473,54 +468,60 @@ oo::class create ::questlog::Scan {
         if {$OnProgress ne ""} { {*}$OnProgress 0 $PathsTotal }
     }
 
-    # One chunk home from a worker. It is only kept here, and published on a
-    # timer: Tcl looks at its timers, the keyboard and the screen when no message
-    # is waiting, so the pass's work done here would hold all three off for as
-    # long as the workers stay ahead of it, which is to the end of the pass.
+    # One chunk home from a worker. It is only kept here: Tcl looks at its
+    # timers, the keyboard and the screen when no message is waiting, so the
+    # pass's work done here would hold all three off for as long as the workers
+    # stay ahead of it, which is to the end of the pass.
     method on_worker_chunk {epoch seq rows} {
         if {$PoolEpoch eq "" || $epoch != $PoolEpoch} return
         dict set ChunkBuf $seq $rows
-        if {$ReleaseTimer eq ""} {
-            set ReleaseTimer [my later 0 [list [self] release_chunks $epoch]]
-        }
+        my arm_release $epoch
     }
 
-    method cancel_release {} {
-        if {$ReleaseTimer ne ""} { my forget $ReleaseTimer; set ReleaseTimer "" }
+    # The next release turn. It waits until Tcl is idle, when the consumer has
+    # taken in the rows of the last one and they are on the screen, and then
+    # comes from a timer, so that whatever runs all idle work at once
+    # (`update idletasks`) does not run the rest of the pass with it.
+    method arm_release {epoch} {
+        if {$ReleaseTurn ne ""} return
+        set ReleaseTurn [my later idle [list [self] release_when_drawn $epoch]]
+    }
+    method release_when_drawn {epoch} {
+        set ReleaseTurn [my later 0 [list [self] release_chunks $epoch]]
     }
 
     # Publish the chunks that are next in seq order, up to one render slice's
     # worth of time, and leave the rest to another turn; the first chunk, small so
     # that its rows are on screen at once, has a turn alone. A chunk whose gap has
-    # not closed waits for the one that closes it.
+    # not closed waits for the one that closes it. An error in one costs the rest
+    # of that chunk's rows, not the pass.
     method release_chunks {epoch} {
-        set ReleaseTimer ""
+        set ReleaseTurn ""
         if {$PoolEpoch eq "" || $epoch != $PoolEpoch} return
-        # A consumer still busy with the last turn's rows gets this one: rows
-        # released faster than it takes them in would pile up, and the end of the
-        # pass would have to take them all in at once.
-        if {[llength $Behind] && [{*}$Behind]} {
-            set ReleaseTimer [my later 1 [list [self] release_chunks $epoch]]
-            return
-        }
         set slice_ms [::questlog::config::get scan_render_slice_ms]
         set deadline [expr {[clock milliseconds] + $slice_ms}]
-        while {[dict exists $ChunkBuf $NextChunk]} {
-            foreach row [dict get $ChunkBuf $NextChunk] {
-                my publish_row $row
-                incr Scanned
+        try {
+            while {[dict exists $ChunkBuf $NextChunk]} {
+                set rows [dict get $ChunkBuf $NextChunk]
+                dict unset ChunkBuf $NextChunk
+                incr NextChunk
+                foreach row $rows {
+                    my publish_row $row
+                    incr Scanned
+                }
+                if {$OnProgress ne ""} {
+                    {*}$OnProgress [lindex $ChunkEnds $NextChunk-1] $PathsTotal
+                }
+                if {$NextChunk == 1 || ($slice_ms > 0 && [clock milliseconds] >= $deadline)} break
             }
-            dict unset ChunkBuf $NextChunk
-            incr NextChunk
-            if {$OnProgress ne ""} {
-                {*}$OnProgress [lindex $ChunkEnds $NextChunk-1] $PathsTotal
+        } finally {
+            if {$epoch eq $PoolEpoch} {
+                if {$NextChunk == $ChunksTotal} {
+                    my pool_scan_done $epoch
+                } elseif {[dict exists $ChunkBuf $NextChunk]} {
+                    my arm_release $epoch
+                }
             }
-            if {$NextChunk == 1 || ($slice_ms > 0 && [clock milliseconds] >= $deadline)} break
-        }
-        if {$NextChunk == $ChunksTotal} {
-            my pool_scan_done $PoolEpoch
-        } elseif {[dict exists $ChunkBuf $NextChunk]} {
-            set ReleaseTimer [my later 0 [list [self] release_chunks $epoch]]
         }
     }
 

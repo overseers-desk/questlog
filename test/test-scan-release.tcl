@@ -2,10 +2,10 @@
 # The first rows of a scan are on screen while the rest are still being read
 # (issue #95). Tcl reads the keyboard, runs its timers and draws when no message
 # is waiting, and a scan's workers can send faster than the window takes in, so
-# a worker's message only leaves its rows with the scanner, which publishes them
-# on timer turns: the first chunk alone, then in order up to a slice of time a
-# turn, and none while the window has rows of the last turn still to draw. A
-# slice of rows is drawn before the next turn.
+# a worker's message only leaves its rows with the scanner. The scanner publishes
+# them in turns: the first chunk alone, then in order up to a slice of time a
+# turn. A turn waits until Tcl is idle, when the rows of the last one are taken
+# in and drawn, and then comes from a timer.
 #
 # Drives the real Scan and flush_scan. The pool is captured: the test delivers
 # each chunk itself, so no Thread is needed. Runs under wish for ui/app.tcl;
@@ -37,7 +37,7 @@ proc check {name got want} {
         incr ::fails
     }
 }
-set ::bgerr ""
+set ::bgerr [list]
 proc bgerror {msg} { lappend ::bgerr $msg }
 
 # ---- the pool, captured -------------------------------------------------
@@ -65,12 +65,14 @@ foreach u {a b c d e f g h i j k l} {
 }
 dict set ::questlog::config::Config scan_chunk_files 2
 
+# What the consumer does with a row beyond noting it; a test sets it.
+set ::ROW {}
 set ::rows ""
 set ::done ""
-set ::behind 0
 set ::scan [::questlog::Scan new \
-    {apply {{row} { append ::rows [dict get $row uuid] }}} \
-    {apply {{n} { set ::done $n }}} {} {} {} 0 {apply {{} { return $::behind }}}]
+    {apply {{row} { append ::rows [dict get $row uuid]; apply $::ROW [dict get $row uuid] }}} \
+    {apply {{n} { set ::done $n }}} {} {} {} 0]
+set ::ROW {{u} {}}
 
 # Post a pass and return its chunks as {epoch seq rows}: six files, then twos.
 proc pass {} {
@@ -83,59 +85,72 @@ proc pass {} {
         list $epoch $seq [lmap p $paths { $::scan scan_one $p }]
     }]
 }
-# One turn of the event loop's timers, those already armed.
-proc turn {} { after 0 {set ::turned 1}; vwait ::turned; return $::rows }
+proc deliver {chunks} { foreach c $chunks { $::scan on_worker_chunk {*}$c } }
+# The timers armed so far, once; then everything, until nothing is left.
+proc timers {} { after 0 {set ::t 1}; vwait ::t; return $::rows }
+proc settle {} { foreach _ {1 2 3 4 5 6 7 8} { after 3 {set ::t 1}; vwait ::t }; return [list $::rows $::done] }
 
 set chunks [pass]
 check "the pass is posted as a chunk of six and three of two" \
     [lmap c $chunks { llength [lindex $c 2] }] {6 2 2 2}
-foreach c $chunks { $scan on_worker_chunk {*}$c }
+deliver $chunks
 check "every chunk delivered, no row is published from a message" $rows ""
-check "the first chunk has a turn alone" [turn] abcdef
-turn
-check "the rest follow in order, and the pass is done" [list $rows $done] {abcdefghijkl 12}
+# A search draws its results in idle steps, each arming the next; what runs all
+# idle work at once must not take the whole pass, or its turns, along.
+update idletasks
+check "nor from idle work" $rows ""
+check "the first chunk has a turn alone" [timers] abcdef
+update idletasks
+check "and the next turn waits for a timer of its own" $rows abcdef
+check "the rest follow in order, and the pass is done" [settle] {abcdefghijkl 12}
+
+# The consumer takes rows in on timers. While it still has some to run, nothing
+# more is published.
+set ::busy 0
+proc take_in {} { if {[incr ::busy -1] > 0} { after 0 take_in } else { append ::rows | } }
+set ::ROW {{u} { if {$u in {f l}} { set ::busy 5; after 0 take_in } }}
+deliver [pass]
+check "rows wait until the last ones are taken in" [settle] {abcdef|ghijkl| 12}
+
+# A slice of time: at two milliseconds a row, a turn ends with its first chunk.
+dict set ::questlog::config::Config scan_render_slice_ms 1
+set ::ROW {{u} { after 2; if {$u in {f h j l}} { append ::rows . } }}
+oo::objdefine $::scan method release_chunks {epoch} { append ::rows ( ; next $epoch; append ::rows ) }
+deliver [pass]
+check "a turn stops when its slice of time is over" [lindex [settle] 0] (abcdef.)(gh.)(ij.)(kl.)
+oo::objdefine $::scan deletemethod release_chunks
+dict set ::questlog::config::Config scan_render_slice_ms 50
+set ::ROW {{u} {}}
 
 set chunks [pass]
-foreach i {0 2 3} { $scan on_worker_chunk {*}[lindex $chunks $i] }
-turn; turn; turn
-check "a chunk whose turn has not come waits" [list $rows $done] {abcdef {}}
-$scan on_worker_chunk {*}[lindex $chunks 1]
-turn
-check "until the missing one is in" [list $rows $done] {abcdefghijkl 12}
+foreach i {0 2 3} { deliver [list [lindex $chunks $i]] }
+check "a chunk whose turn has not come waits" [settle] {abcdef {}}
+deliver [list [lindex $chunks 1]]
+check "until the missing one is in" [settle] {abcdefghijkl 12}
 
-set chunks [pass]
-foreach c $chunks { $scan on_worker_chunk {*}$c }
-turn
-set behind 1
-foreach _ {1 2 3 4} { after 5 {set ::t 1}; vwait ::t }
-check "nothing more is published while the window is behind" [list $rows $done] {abcdef {}}
-set behind 0
-foreach _ {1 2 3 4} { after 5 {set ::t 1}; vwait ::t }
-check "and the rest once it has caught up" [list $rows $done] {abcdefghijkl 12}
-
-set chunks [pass]
-foreach c $chunks { $scan on_worker_chunk {*}$c }
-turn
+deliver [pass]
+update idletasks
+timers
 $scan cancel
-turn; turn
-check "a cancelled pass publishes no more and is never done" [list $rows $done] {abcdef {}}
+check "a cancelled pass publishes no more and is never done" [settle] {abcdef {}}
 
-foreach c [pass] { $scan on_worker_chunk {*}$c }
-set chunks [pass]
-foreach c $chunks { $scan on_worker_chunk {*}$c }
-turn; turn
-check "a pass begun while another had a turn waiting gets turns of its own" \
-    [list $rows $done] {abcdefghijkl 12}
+deliver [pass]
+deliver [pass]
+check "a pass begun while another had a turn waiting gets turns of its own" [settle] {abcdefghijkl 12}
+
+check "no background error so far" $bgerr ""
+set ::ROW {{u} { if {$u eq "k"} { error "no room for k" } }}
+deliver [pass]
+check "an error in a chunk costs the rest of it and not the pass" [settle] {abcdefghijk 10}
+check "and is reported" $bgerr {{no room for k}}
 $scan destroy
 
 # ---- the window's side ---------------------------------------------------
-# A slice of buffered rows is on screen when it ends: what Tk had left to do
-# when idle is done by then. The window is behind while rows are buffered.
+# A slice of buffered rows is taken in and leaves idle work to its own time: a
+# search drawing its results there would otherwise draw them all.
 proc list_stub {method args} {
-    switch -- $method {
-        add_scan_row { append ::added [dict get [lindex $args 0] uuid]; after idle { set ::drawn $::added } }
-        has_session  { return 0 }
-    }
+    if {$method eq "add_scan_row"} { append ::added [dict get [lindex $args 0] uuid] }
+    return 0
 }
 namespace eval ::questlog::ui::app {
     set SessionList list_stub
@@ -147,14 +162,14 @@ namespace eval ::questlog::ui::app {
 }
 proc ::questlog::ui::app::arm_feed_cost {} {}
 set ::added ""
-set ::drawn ""
+set ::steps 0
+proc idle_step {} { incr ::steps; after idle idle_step }
+after idle idle_step
 foreach u {a b c} { ::questlog::ui::app::on_scan_row [dict create uuid $u path /$u] }
-check "the window is behind while it holds rows" [::questlog::ui::app::scan_is_behind] 1
 ::questlog::ui::app::flush_scan
-check "a slice of rows is drawn when it ends" $drawn abc
-check "and the window has caught up" [::questlog::ui::app::scan_is_behind] 0
+check "a slice of rows is taken in, and runs no idle work" [list $added $steps] {abc 0}
+after cancel idle_step
 
-check "no background error" $bgerr ""
 ::questlog::path::_real_file delete -force $TMP
 puts [expr {$fails ? "FAILED ($fails)" : "PASS"}]
 exit $fails

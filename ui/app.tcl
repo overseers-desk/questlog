@@ -49,7 +49,8 @@ namespace eval ::questlog::ui::app {
     variable SearchSummary    ;# persistent terminal search line, "" when no criteria active
     variable ViewerPath       ;# opened-session path line; overrides every mode, "" when none
     variable ProgressLine     ;# in-flight "Scanning…" / "Searching…" text, owned by the mode
-    variable ScanActive       ;# 1 while the corpus scan coroutine is in flight
+    variable ScanActive 0     ;# 1 while the corpus scan coroutine is in flight
+    variable ChangedInPass [list] ;# the sessions changed_here noted during the pass in flight
     variable SearchActive     ;# 1 while a search is in flight
     variable CostOutstanding  ;# path -> 1 if asked for again while its job was in flight, else 0; one entry per cost job posted and not yet returned (the cost pass is live while any remain)
     variable PrevSnapshot     ;# the last published snapshot: skips a no-op rebuild, and is what the scan callbacks read any_criteria against
@@ -230,7 +231,7 @@ proc ::questlog::ui::app::start {root {seed {}}} {
         [namespace code on_scan_done] \
         [namespace code on_scan_progress] \
         [namespace code scan_is_typing] \
-        [namespace code known_mtime] 0 [namespace code scan_is_behind]]
+        [namespace code known_mtime] 0]
 
     set Search [::questlog::Search new $Scan \
         [namespace code on_search_file] \
@@ -398,6 +399,13 @@ proc ::questlog::ui::app::run_tick {} {
     variable RunTimer
     variable Scan
     variable PrevSnapshot
+    # The tick walks every row, so it waits while a pass is bringing them in.
+    # Before the first row there is nothing to walk, and the running sessions
+    # are the first to show.
+    if {[rows_streaming]} {
+        set RunTimer [after [::questlog::config::get running_poll_ms] [namespace code run_tick]]
+        return
+    }
     set running [::questlog::ui::live::running_uuids]
     # Poll the projects tree for arrivals the live registry never reports,
     # BEFORE reconcile. The poll publishes through on_scan_row, whose tail
@@ -634,9 +642,9 @@ proc ::questlog::ui::app::on_filter {snapshot} {
 # Browse rows buffer here and render in timer-scheduled slices (the browse
 # twin of on_search_file/flush_search): a worker flood can outpace the widget,
 # and per-arrival rendering would hold the event loop for the flood's
-# duration. The arm is a 0ms timer, not idle: timers precede idle, so an
-# idle-armed first paint starves behind the scan's own release timer and drifts
-# past the 1s gate.
+# duration. The arm is a 0ms timer, not idle: timers precede idle, which the
+# scan waits for before it publishes more (release_chunks, lib/scan.tcl), so
+# what is buffered here is one turn's rows and never the backlog of a pass.
 proc ::questlog::ui::app::on_scan_row {row} {
     variable ScanPending
     variable ScanFlushTimer
@@ -693,15 +701,15 @@ proc ::questlog::ui::app::flush_scan {{slice 1}} {
     if {[llength $ScanPending] > 0} {
         set ScanFlushTimer [after 0 [namespace code flush_scan]]
     }
-    # The screen is drawn when Tcl is idle, which it is not before the pass is
-    # over, so a slice draws what it added. Last, since an idle callback may
-    # come back here.
-    if {$slice} { update idletasks }
 }
 
-proc ::questlog::ui::app::scan_is_behind {} {
-    variable ScanPending
-    return [expr {[llength $ScanPending] > 0}]
+# 1 while a pool pass is bringing rows into the list: some are in and it is not
+# over. The coroutine pass takes turns with the rest of the app by itself.
+proc ::questlog::ui::app::rows_streaming {} {
+    variable ScanActive
+    variable SessionList
+    variable Scan
+    return [expr {$ScanActive && [$Scan use_pool] && [llength [$SessionList all_node_ids]] > 0}]
 }
 
 # Drop buffered browse rows and cancel a pending flush, when the load they
@@ -743,6 +751,13 @@ proc ::questlog::ui::app::flush_cost {} {
     variable SessionList
     variable CostPending
     variable CostFlushTimer
+    # Rows before prices: the workers price while a pass is bringing rows in, and
+    # what they send is drawn when the rows are there.
+    if {[rows_streaming]} {
+        set CostFlushTimer [after [::questlog::config::get cost_coalesce_ms] \
+            [namespace code flush_cost]]
+        return
+    }
     set CostFlushTimer ""
     set batch $CostPending
     set CostPending [dict create]
@@ -859,10 +874,16 @@ proc ::questlog::ui::app::on_scan_done {scanned} {
     variable StatusMode
     variable PrevSnapshot
     variable ScanActive
+    variable ChangedInPass
     variable SessionList
     # The pass is over, so the store must be whole before the wrap-up below
     # reads it (the filter recount, and any caller awaiting done).
     flush_scan 0
+    foreach path $ChangedInPass {
+        on_scan_path $path
+        $SessionList reconcile_one $path
+    }
+    set ChangedInPass [list]
     # Under a subtree bound, settle the rows the read-free resolver could not
     # place when they streamed: the pass has warmed the resolver cache from
     # every row's cwd_hint, so residence is answerable now, and a row admitted
@@ -1173,6 +1194,15 @@ proc ::questlog::ui::app::move_one {src_path dst_cwd} {
 # guard and is reported rather than crashing. The bit is the truth: flip it,
 # then reconcile_one re-derives the store's cached field and that one row's
 # marker immediately so the user sees it without waiting for a tick.
+# A session bookmarked or renamed here while a pass is in flight is read again
+# once the pass is over: the pass may have read it before the change and list it,
+# as it was, after.
+proc ::questlog::ui::app::changed_here {path} {
+    variable ScanActive
+    variable ChangedInPass
+    if {$ScanActive} { lappend ChangedInPass $path }
+}
+
 proc ::questlog::ui::app::on_bookmark_toggle {path} {
     variable SessionList
     if {[file executable $path]} {
@@ -1185,6 +1215,7 @@ proc ::questlog::ui::app::on_bookmark_toggle {path} {
             -message "Bookmark failed: $err"
         return
     }
+    changed_here $path
     $SessionList reconcile_one $path
 }
 
@@ -1204,6 +1235,7 @@ proc ::questlog::ui::app::on_bookmark_set {paths} {
             lappend failures "[file tail $p]: $err"
             continue
         }
+        changed_here $p
         $SessionList reconcile_one $p
     }
     if {[llength $failures] > 0} {
@@ -1227,6 +1259,7 @@ proc ::questlog::ui::app::on_rename_request {path} {
     set entered [prompt_rename $current $uuid]
     if {$entered eq "<cancelled>"} return
     set slug [::questlog::rename::apply $path $entered]
+    changed_here $path
     # Re-scan into the model so the new title is fresh everywhere: the rename
     # appended records and moved the mtime, so the published row freshens the
     # store's copy, and a session that is renamed, quit, then run again
