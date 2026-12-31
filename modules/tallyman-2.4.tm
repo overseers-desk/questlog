@@ -1,7 +1,7 @@
 package require Tcl 9
 package require json
 package require logman
-package provide tallyman 2.3
+package provide tallyman 2.4
 
 # tallyman - prices a Claude Code session's token usage.
 #
@@ -236,15 +236,15 @@ proc tallyman::model_family {id} {
 # {epoch class} pairs in any order; the class of the record that ENDS a gap
 # decides whose time the gap is. machine (model output, tool runs, subagent
 # activity inside a turn) counts in full. human (the session waiting for the
-# user: a typed prompt, a dialog answer) is composing time in full when the
-# gap is at most `threshold` seconds - reading, thinking, a form filled in
-# between two prompts; a longer gap means the user went away and came back,
-# and is worth `credit` seconds however long it ran, so resuming a session
-# after hours or days credits one return. A single cap cannot serve both
-# pauses: it discards most of a twenty-minute pause or inflates a night
-# away. neutral (harness records written during the user's absence or at
-# the moment of return) counts for neither side. Returns {machine human},
-# both blank when fewer than two records carry a timestamp.
+# user: a typed prompt, a dialog or permission answer) is composing time in
+# full when the gap is at most `threshold` seconds - reading, thinking, a form
+# filled in between two prompts; a longer gap means the user went away and came
+# back, and is worth `credit` seconds however long it ran, so resuming a
+# session after hours or days credits one return. A single cap cannot serve
+# both pauses: it discards most of a twenty-minute pause or inflates a night
+# away. neutral (harness records written during the user's absence or at the
+# moment of return) counts for neither side. Returns {machine human}, both
+# blank when fewer than two records carry a timestamp.
 proc tallyman::split_secs {stamps threshold credit} {
     if {[llength $stamps] < 2} { return [list "" ""] }
     set stamps [lsort -integer -index 0 $stamps]
@@ -283,8 +283,10 @@ proc tallyman::_iso_to_epoch {ts} {
 # decides whose time the gap is (machine / human / neutral). Quotes inside
 # message text arrive escaped (\"), so these plain-quote regexes cannot fire on
 # conversation content. ask_ids carries the AskUserQuestion tool_use ids seen so
-# far, so a dialog answer's tool_result counts as the user returning.
-proc tallyman::_classify_stamp {line ask_ids} {
+# far, so a dialog answer's tool_result counts as the user returning; asked is
+# logman's line_asks for the line, so the result of a call that waited for a
+# permission answer does too.
+proc tallyman::_classify_stamp {line ask_ids asked} {
     # Written during the user's absence or at the moment of return (away recaps,
     # synthetic fillers, background-task exits, resume hooks): the gap before
     # them is nobody's.
@@ -307,6 +309,13 @@ proc tallyman::_classify_stamp {line ask_ids} {
         foreach {_ id} [regexp -all -inline {"tool_use_id":"([^"]+)"} $line] {
             if {[dict exists $ask_ids $id]} { return human }
         }
+        # Or a call the user answered a permission prompt for. An approved
+        # call's result lands after the command ran, so the gap is the wait and
+        # the run together, and no record parts them: it is given to the user,
+        # whose side has a limit on what one gap counts, where a wait of hours
+        # would stand whole on the machine's. A headless run refuses with nobody
+        # to wait for.
+        foreach a $asked { if {[dict get $a by] eq "you"} { return human } }
         return machine
     }
     return machine
@@ -460,7 +469,8 @@ proc tallyman::parse_chan {chan} {
         # edited before the assistant answered are one prompt, and a turn a
         # rewind abandoned is none (kept_turns, once the whole file is read).
         ::logman::note_line $line turnstate
-        foreach a [::logman::line_asks $line] { dict incr asks [ask_reason $a] }
+        set asked [::logman::line_asks $line]
+        foreach a $asked { dict incr asks [ask_reason $a] }
         # An assistant record is parsed here, since its time is its own
         # timestamp field: a tool input on the line can carry one too, which
         # the first-string reading would take. Any other line's time is the
@@ -481,7 +491,7 @@ proc tallyman::parse_chan {chan} {
             set last_ts $m
             set e [_iso_to_epoch $m]
             if {$e ne ""} {
-                lappend stamps [list $e [_classify_stamp $line $ask_ids]]
+                lappend stamps [list $e [_classify_stamp $line $ask_ids $asked]]
             }
         }
         if {$rec eq ""} continue
@@ -655,8 +665,9 @@ proc tallyman::accrue_chan {chan lo hi rates threshold credit} {
         # only the counting is windowed, each turn tagged with its window.
         ::logman::note_line $line turnstate $in_win
         if {$in_win} {
-            lappend stamps [list $e [_classify_stamp $line $ask_ids]]
-            foreach a [::logman::line_asks $line] { dict incr asks [ask_reason $a] }
+            set asked [::logman::line_asks $line]
+            lappend stamps [list $e [_classify_stamp $line $ask_ids $asked]]
+            foreach a $asked { dict incr asks [ask_reason $a] }
         }
 
         if {$rec eq ""} continue

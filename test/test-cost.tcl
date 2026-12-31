@@ -530,6 +530,42 @@ proc win {since until} {
     return [list [::questlog::scan::cutoff_for $s] [::questlog::scan::ceiling_for $s]]
 }
 
+# ---- compute_cost: the wait for a permission answer is the user's ---------
+# The answer sits on the call's tool result, which an approved call writes once
+# its command has run. DECISION follows a 20-minute gap after the call; around
+# it the machine works 10 s before and 30 s after.
+proc asked_session {decision {minutes 20} {side ""}} {
+    set at [clock format [expr {[clock scan "2026-06-05 10:00:10" -gmt 1] + $minutes * 60}] -format %Y-%m-%dT%H:%M:%S -gmt 1]
+    set end [clock format [expr {[clock scan "2026-06-05 10:00:40" -gmt 1] + $minutes * 60}] -format %Y-%m-%dT%H:%M:%S -gmt 1]
+    return [write_lines [list \
+        {{"type":"user","timestamp":"2026-06-05T10:00:00.000Z","message":{"role":"user","content":"clean up"}}} \
+        "{\"type\":\"assistant\"$side,\"timestamp\":\"2026-06-05T10:00:10.000Z\",\"message\":{\"model\":\"claude-opus-4-8\",\"content\":\[{\"type\":\"tool_use\",\"id\":\"toolu_rm\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -r build\"}}\],\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}" \
+        "{\"type\":\"user\"$side,\"timestamp\":\"$at.000Z\",\"message\":{\"role\":\"user\",\"content\":\[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_rm\",\"content\":\"done\"}\]}$decision}" \
+        "{\"type\":\"assistant\"$side,\"timestamp\":\"$end.000Z\",\"message\":{\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"]]
+}
+proc split_of {f} {
+    set c [::questlog::cli::cost::compute_sync $f]
+    lassign [win 2026-06-05 2026-06-06] lo hi
+    set w [::questlog::cost::accrue_window $f $lo $hi]
+    file delete $f
+    return [list [dict get $c duration_secs] [dict get $c human_secs] \
+        [dict get $w duration_secs] [dict get $w human_secs]]
+}
+set APPROVED {,"permissionDecision":{"decision":"accept","source":"user_temporary","grantScope":"once","reasonCode":"safetyCheck"}}
+set REFUSED  {,"permissionDecision":{"decision":"reject","source":"user_reject"},"toolDenialKind":"user-rejected"}
+set NOBODY   {,"permissionDecision":{"decision":"reject","source":"config"},"toolDenialKind":"user-rejected"}
+set BY_MODE  {,"permissionDecision":{"decision":"accept","source":"config","reasonType":"mode"}}
+check "the wait before the user approves a call is human time, whole and windowed" \
+    [split_of [asked_session $APPROVED]] {40 1200 40 1200}
+check "so is the wait before they refuse one" [split_of [asked_session $REFUSED]] {40 1200 40 1200}
+check "a wait past the threshold counts as one return, not hours of machine time" \
+    [split_of [asked_session $APPROVED 180]] {40 300 40 300}
+check "a call nobody was asked about, or nobody could answer, is machine time" \
+    [list [split_of [asked_session {}]] [split_of [asked_session $BY_MODE]] [split_of [asked_session $NOBODY]]] \
+    {{1240 0 1240 0} {1240 0 1240 0} {1240 0 1240 0}}
+check "a subagent's call stays inside its machine time" \
+    [split_of [asked_session $APPROVED 20 {,"isSidechain":true}]] {1240 0 1240 0}
+
 # Three single-request days at the opus-4-8 rate (in 5 / out 25 per Mtok, from
 # data/anthropic-rates.csv, effective 2026-05-28). 10:00Z keeps each record in
 # its own local day in every plausible timezone.

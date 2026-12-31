@@ -82,9 +82,9 @@ $::questlog::cli::commandline::CL option --human-gap -section output -arg {min[,
     -check {::questlog::cli::commandline::check_human_gap $value} \
     -fold {lassign [split $value ,] hg_t hg_c
            set human_gap [list $hg_t [expr {$hg_c eq "" ? [lindex $human_gap 1] : $hg_c}]]} \
-    -help [list {How a pause before a prompt counts as human time: in full up} \
-                {to the first count of minutes, and as the second (the user} \
-                "went away and came back) when longer. Default\
+    -help [list {How a pause before a prompt or an answer counts as human time:} \
+                {in full up to the first count of minutes, and as the second (the} \
+                "user went away and came back) when longer. Default\
                 [::questlog::config::get cost_human_gap_threshold_min],[::questlog::config::get cost_human_gap_credit_min]."]
 
 # ---- context ---------------------------------------------------------------

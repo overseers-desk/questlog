@@ -104,9 +104,9 @@ namespace eval ::questlog::config {
     # while they stream, instead of wiping on every coalesced batch.
     dict set Config resort_debounce_ms 250
     # The human-gap rule for the human side of the duration split, in minutes.
-    # A gap that ends at a human record (a typed prompt, a dialog answer) is
-    # composing time in full up to the threshold; a longer gap is the user
-    # away and back, worth the credit. Calibrated once, against one user's
+    # A gap that ends at a human record (a typed prompt, a dialog or permission
+    # answer) is composing time in full up to the threshold; a longer gap is the
+    # user away and back, worth the credit. Calibrated once, against one user's
     # recollection of four sessions (issue #76). --human-gap and the toolbar's
     # ⋯ menu move both.
     dict set Config cost_human_gap_threshold_min 30
