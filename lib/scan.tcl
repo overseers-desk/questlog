@@ -525,8 +525,11 @@ oo::class create ::questlog::Scan {
         }
     }
 
-    # 1 while rows the workers have read wait for their turn to be published.
-    method rows_waiting {} { return [dict exists $ChunkBuf $NextChunk] }
+    # 1 while a pass has rows that wait for their turn to be published: read by the
+    # workers or, on one thread, still to be read.
+    method rows_waiting {} {
+        return [expr {$PoolEpoch eq "" ? $Active : [dict exists $ChunkBuf $NextChunk]}]
+    }
 
     method pool_scan_done {epoch} {
         if {$PoolEpoch eq "" || $epoch != $PoolEpoch} return
@@ -611,8 +614,9 @@ oo::class create ::questlog::Scan {
     # only the chunk boundary routes here. When scan_while_typing is off and the
     # injected predicate reports the user is mid-keystroke, defer by re-polling
     # this method - never resuming a stale coroutine - until typing stops; then
-    # resume on idle or after scan_resume_ms. Every arm is leashed, so a poll
-    # or resume pending when the Scan is destroyed dies with it.
+    # resume as a release turn comes (arm_release), once Tcl is idle and from a
+    # timer, or with scan_resume at idle without the timer. Every arm is leashed,
+    # so a poll or resume pending when the Scan is destroyed dies with it.
     method schedule_resume {co} {
         if {![llength [info commands $co]]} return
         if {[::questlog::config::get scan_while_typing] == 0
@@ -624,9 +628,12 @@ oo::class create ::questlog::Scan {
         if {[::questlog::config::get scan_resume] eq "idle"} {
             my later idle [list ::questlog::resume_coro $co]
         } else {
-            my later [::questlog::config::get scan_resume_ms] \
-                [list ::questlog::resume_coro $co]
+            my later idle [list [self] resume_when_drawn $co]
         }
+    }
+    method resume_when_drawn {co} {
+        my later [::questlog::config::get scan_resume_ms] \
+            [list ::questlog::resume_coro $co]
     }
 
     # Build the candidate path list for a snapshot.
@@ -734,9 +741,14 @@ oo::class create ::questlog::Scan {
     # a tail window, the same fast browse read this method used to carry inline,
     # so a large transcript is not read end to end just to list it. The caps
     # ride in on the clause dict (browse_clauses) because scan_file reads them
-    # from there (a search worker cannot reach config).
+    # from there (a search worker cannot reach config). One hostile file costs its
+    # own row, as in a worker, and not the pass or the tick that reads it.
     method scan_one {path} {
-        lassign [::questlog::match::scan_file $path [my browse_clauses]] row _
+        if {[catch {::questlog::match::scan_file $path [my browse_clauses]} r]} {
+            puts stderr "questlog: scan: $path: $r"
+            return [dict create]
+        }
+        lassign $r row _
         if {$row eq ""} { return [dict create] }
         return $row
     }

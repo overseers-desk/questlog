@@ -175,16 +175,38 @@ check "a price is drawn all the same, and the rows are walked" \
     [list [SL sget [path c] cost] [listed]] {8.0 {a c d e f g h i j k l}}
 over
 
+# ---- on one thread ----------------------------------------------------------
+# The scan reads the files itself, here two and then, once told to, the rest.
+set ::env(QUESTLOG_THREADS) 0
+dict set ::questlog::config::Config scan_yield_files 2
+oo::objdefine [st Scan] method resume_when_drawn {co} { set ::HELD $co }
+check "one thread posts nothing" [load_of set_search ""] ""
+until {[info exists ::HELD]}
+check "its first rows are listed while it still has some to read" [list [listed] [::questlog::ui::app::rows_waiting]] {{a l} 1}
+a_runs
+::questlog::path::_real_file delete [path l]
+price a 7.0
+check "the guard learns meanwhile that one of them runs" [list [tick] [SL is_running a]] {1 1}
+check "the walk over the rows waits, and so does a price" [list [listed] [SL sget [path a] cost]] {{a l} {}}
+oo::objdefine [st Scan] deletemethod resume_when_drawn
+[st Scan] resume_when_drawn $::HELD
+over
+until {![dict size [st CostPending]]}
+tick
+check "until they are all in" [list [listed] [SL sget [path a] cost]] {{a c d e f g h i j k} 7.0}
+a_ends
+unset ::env(QUESTLOG_THREADS)
+
 # ---- a row that cannot be taken in ------------------------------------------
 check "no background error so far" $bgerr ""
 oo::objdefine [st SessionList] method add_scan_row {row} {
     if {[dict get $row uuid] eq "i"} { error "no room for i" }
     next $row
 }
-deliver [load_of set_search ""]
+deliver [load_of set_window 7d]
 over
-until {[llength [listed]] == 10 && [llength $::bgerr]}
-check "a row that fails costs only itself" [listed] {a c d e f g h j k l}
+until {[llength [listed]] == 9 && [llength $::bgerr]}
+check "a row that fails costs only itself" [listed] {a c d e f g h j k}
 check "and is reported" $bgerr {{no room for i}}
 check "the pass is over, and the status bar says so" \
     [list [st ScanActive] [string match "*sessions*total" [st StatusVar]]] {0 1}
@@ -193,7 +215,7 @@ check "with no batch left open" [SL batch_depth] 0
 # ---- closing in the middle of a load and a search ----------------------------
 # The app's own way out. The window is gone when the pool is released, and that
 # serves the messages that come home meanwhile.
-set ::late [load_of set_window 7d]
+set ::late [load_of set_window 1d]
 set wanted [dict replace [st PrevSnapshot] search hello]
 [st Search] start $wanted
 set ::found [list [set [info object namespace [st Search]]::Epoch] \

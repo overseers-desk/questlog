@@ -5,7 +5,8 @@
 # a worker's message only leaves its rows with the scanner. The scanner publishes
 # them in turns: the first chunk alone, then in order up to a slice of time a
 # turn. A turn waits until Tcl is idle, when the rows of the last one are taken
-# in and drawn, and then comes from a timer.
+# in and drawn, and then comes from a timer. On one thread the scan reads the files
+# itself, and its turns come the same way.
 #
 # Drives the real Scan and flush_scan. The pool is captured: the test delivers
 # each chunk itself, so no Thread is needed. Runs under wish for ui/app.tcl;
@@ -147,6 +148,41 @@ set ::ROW {{u} { if {$u eq "k"} { error "no room for k" } }}
 deliver [pass]
 check "an error in a chunk costs the rest of it and not the pass" [settle] {abcdefghijk 10}
 check "and is reported" $bgerr {{no room for k}}
+
+# ---- on one thread --------------------------------------------------------
+set ::env(QUESTLOG_THREADS) 0
+dict set ::questlog::config::Config scan_yield_files 4
+proc one_thread {} {
+    set ::rows ""
+    set ::done ""
+    $::scan extend [dict create since all]
+    set waiting [$::scan rows_waiting]
+    set limit [after 5000 {set ::done never}]
+    vwait ::done
+    after cancel $limit
+    return [list $::rows $::done $waiting [$::scan rows_waiting]]
+}
+proc take_in {} { after 2; if {[incr ::busy -1] > 0} { after 0 take_in } else { append ::rows | } }
+set ::ROW {{u} { if {$u in {d h}} { set ::busy 5; after 0 take_in } }}
+check "one thread reads on when the last rows are taken in, and rows wait until it is done" \
+    [one_thread] {abcd|efgh|ijkl 12 1 0}
+set ::ROW {{u} { if {$u eq "d"} { after 0 { update idletasks; append ::rows | } } }}
+check "and what runs all idle work does not take the pass along" [one_thread] {abcd|efghijkl 12 1 0}
+set ::ROW {{u} {}}
+
+set ::said [list]
+rename puts real_puts
+proc puts {args} { if {[lindex $args 0] eq "stderr"} { lappend ::said [lindex $args 1] } else { real_puts {*}$args } }
+rename ::questlog::match::scan_file ::real_scan_file
+proc ::questlog::match::scan_file {path args} {
+    if {[file tail $path] eq "f.jsonl"} { error "input/output error" }
+    tailcall ::real_scan_file $path {*}$args
+}
+check "a file that cannot be read costs its own row and not the pass" [one_thread] {abcdeghijkl 11 1 0}
+check "nor the tick that reads a single one" [$scan scan_path [file join $dir f.jsonl]] ""
+rename puts ""
+rename real_puts puts
+check "and is named" $said [lrepeat 2 "questlog: scan: [file join $dir f.jsonl]: input/output error"]
 $scan destroy
 
 # ---- the window's side ---------------------------------------------------
