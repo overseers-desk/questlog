@@ -294,7 +294,7 @@ proc tallyman::_classify_stamp {line ask_ids answered} {
     # a call that was open when the session was closed): the gap before them is
     # nobody's.
     if {[regexp {"subtype":"away_summary"} $line] \
-            || [regexp {"toolDenialKind":"interrupted"} $line] \
+            || [string first {"toolDenialKind":"interrupted"} $line] >= 0 \
             || [regexp {"model":"<synthetic>"} $line] \
             || [regexp {"hookName":"SessionStart:resume"} $line] \
             || [regexp {"content":"<task-notification>} $line]} {
@@ -372,7 +372,7 @@ proc tallyman::_add_stamp {stampsVar startsVar line e ask_ids asked} {
 # record) can be written hours or weeks after the conversation, and would end
 # the gap as machine time.
 proc tallyman::_off_timeline {line} {
-    return [expr {[regexp {"type":"file-history-(snapshot|delta)"} $line]
+    return [expr {[string first {"type":"file-history-} $line] >= 0
                   || [::logman::is_request_log $line]
                   || [regexp {"type":"frame-link"} $line]}]
 }
