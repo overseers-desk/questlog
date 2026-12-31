@@ -199,13 +199,41 @@ else
         # when it is taken.
         echo 'foreach p {tk Tk} { package ifneeded $p 99.0 {error "the image took a Tk from the host"} }' \
             >"$TRY/lib/pkgIndex.tcl"
+        # The wish built above asks the window, by Tk's send, what its list holds.
+        # A window that hangs does not answer, and one that shows an error, which
+        # goes to a dialog and not to stderr, over an empty list has no session.
+        cat >"$TRY/ask.tcl" <<'ASK'
+wm withdraw .
+set held "no window"
+for {set i 0} {$i < 200} {incr i} {
+    foreach app [lsearch -all -inline -exact -not [winfo interps] [tk appname]] {
+        if {![catch {send $app {$::questlog::ui::app::SessionList all_session_paths}} held]
+                && [llength $held] == 1} exit
+    }
+    after 100
+}
+puts stderr "the window does not list its one session: $held"
+exit 1
+ASK
+        rm -f "$TRY/display"
         Xvfb -displayfd 3 -screen 0 1200x900x24 3>"$TRY/display" >"$TRY/xvfb.log" 2>&1 &
         xvfb=$!
-        trap 'kill "$xvfb" 2>/dev/null' EXIT
+        window=""
+        trap 'kill $window "$xvfb" 2>/dev/null' EXIT
         for _ in $(seq 50); do [ -s "$TRY/display" ] && break; sleep 0.2; done
         [ -s "$TRY/display" ] || { echo "Xvfb reported no display (see $TRY/xvfb.log)" >&2; exit 1; }
-        # Open until it is stopped, for which timeout exits 124.
-        try 124 DISPLAY=":$(tr -dc 0-9 <"$TRY/display")" TCLLIBPATH="$TRY/lib" timeout 5 "$IMAGE"
+        display=":$(tr -dc 0-9 <"$TRY/display")"
+        env -i PATH="$PATH" HOME="$TRY/home" DISPLAY="$display" TCLLIBPATH="$TRY/lib" \
+            "$IMAGE" >"$TRY/window.out" 2>"$TRY/window.err" &
+        window=$!
+        listed=0
+        env -i PATH="$PATH" HOME="$TRY/home" DISPLAY="$display" \
+            timeout 40 "$STAGE/bin/wish${TK_VER%.*}" "$TRY/ask.tcl" 2>"$TRY/err" || listed=$?
+        if [ "$listed" -ne 0 ] || [ -s "$TRY/window.err" ]; then
+            echo "the image's window did not open as it should:" >&2
+            cat "$TRY/err" "$TRY/window.err" >&2
+            exit 1
+        fi
     else
         echo "no Xvfb on this host, so the image's window was not opened"
     fi
