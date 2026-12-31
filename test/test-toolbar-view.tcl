@@ -127,6 +127,11 @@ wm deiconify .late
 update
 check "a launch search's line starts under the entry too" \
     [expr {[winfo x .late.tb.search] + [winfo x .late.tb.search.e]}] [winfo x .late.tb.terms]
+set tall [winfo height .late]
+$LATE set_search "california"
+update
+check "and the window keeps its size when it goes" \
+    [list 0 $tall] [list [winfo ismapped .late.tb.terms] [winfo height .late]]
 destroy .late
 typed "say \\\"hi there"
 check "it counts what the search will look for" \
