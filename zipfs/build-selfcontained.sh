@@ -199,19 +199,26 @@ else
         # when it is taken.
         echo 'foreach p {tk Tk} { package ifneeded $p 99.0 {error "the image took a Tk from the host"} }' \
             >"$TRY/lib/pkgIndex.tcl"
-        # The wish built above asks the window, by Tk's send, what its list holds.
-        # A window that hangs does not answer, and one that shows an error, which
-        # goes to a dialog and not to stderr, over an empty list has no session.
+        # The wish built above asks the window, by Tk's send, what its list holds:
+        # once it is there, and again when it has been open for some seconds, since a
+        # window may open and then fail. One that hangs does not answer, and one that
+        # met an error says so in a dialog and not on stderr.
         cat >"$TRY/ask.tcl" <<'ASK'
 wm withdraw .
-set held "no window"
-for {set i 0} {$i < 200} {incr i} {
+proc well {} {
+    set ::held "there is no window"
     foreach app [lsearch -all -inline -exact -not [winfo interps] [tk appname]] {
-        if {![catch {send $app {$::questlog::ui::app::SessionList all_session_paths}} held]
-                && [llength $held] == 1} exit
+        if {![catch {send $app {
+            expr {[winfo exists .bgerrorDialog]
+                ? [list error [.bgerrorDialog.top.info.text get 1.0 end]]
+                : [$::questlog::ui::app::SessionList all_session_paths]}
+        }} ::held] && [llength $::held] == 1} { return 1 }
     }
-    after 100
+    return 0
 }
+for {set i 0} {$i < 200 && ![well]} {incr i} { after 100 }
+after 5000
+if {[well]} exit
 puts stderr "the window does not list its one session: $held"
 exit 1
 ASK
@@ -229,6 +236,7 @@ ASK
         listed=0
         env -i PATH="$PATH" HOME="$TRY/home" DISPLAY="$display" \
             timeout 40 "$STAGE/bin/wish${TK_VER%.*}" "$TRY/ask.tcl" 2>"$TRY/err" || listed=$?
+        [ "$listed" -ne 124 ] || echo "it does not answer" >"$TRY/err"
         if [ "$listed" -ne 0 ] || [ -s "$TRY/window.err" ]; then
             echo "the image's window did not open as it should:" >&2
             cat "$TRY/err" "$TRY/window.err" >&2
