@@ -268,12 +268,25 @@ oo::class create ::questlog::ui::Toolbar {
     method show_terms {args} {
         set n [llength [::questlog::search::search_terms \
             [::searchfield::join_terms [dict get [$Field fragment] terms]]]]
-        if {$n < 2} { pack forget $Top.terms; return }
+        set shown [expr {[winfo manager $Top.terms] ne ""}]
+        if {$n < 2} {
+            if {$shown} { my hold_window; pack forget $Top.terms }
+            return
+        }
         $Top.terms configure -text "$n terms - matches sessions where all appear"
-        if {[winfo manager $Top.terms] eq ""} {
+        if {!$shown} {
+            my hold_window
             pack $Top.terms -after $Top.search -side top -fill x
             my align_terms
         }
+    }
+
+    # A window nobody has sized follows its content, and would grow and shrink by
+    # the line as the user types. Told its own size, it stays, and the list gives
+    # up the height. Before the window is up there is no size to keep.
+    method hold_window {} {
+        set w [winfo toplevel $Top]
+        if {[winfo ismapped $w]} { wm geometry $w [winfo width $w]x[winfo height $w] }
     }
 
     # The line starts where the entry does. That is known once the row is laid
