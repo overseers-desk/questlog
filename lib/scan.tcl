@@ -840,15 +840,20 @@ oo::class create ::questlog::Scan {
     # or a file synced in by syncthing - which the running reconciler never
     # sees. Detection comes from the tree itself, cheaply, and each in-window
     # arrival is published through scan_path -> on_scan_row like any browse row.
-    # Returns the number of files scanned.
+    # Returns the number of files scanned. movedVar, where given, names a
+    # variable set to 1 when a project folder came, went or changed since the
+    # last poll and to 0 when none did: only then can a transcript have come or
+    # gone, in the window or out of it.
     #
     # Cost bound per tick: one stat of the projects root plus one stat per
-    # project folder; a glob plus one stat per jsonl only in a folder whose
+    # project folder; a glob plus two stats per jsonl only in a folder whose
     # mtime changed; a file read only for an in-window file the store lacks at
     # that mtime. K simultaneous in-window arrivals cost K synchronous single-
     # file scans in one tick (at scan_one's measured per-file cost, see the
     # scan_yield_files note in ::questlog::config), accepted until observed otherwise.
-    method poll_arrivals {} {
+    method poll_arrivals {{movedVar moved}} {
+        upvar 1 $movedVar moved
+        set moved 0
         # Never interleave with the running scan coroutine; a missed tick self-
         # corrects because absent memo entries read as changed next time.
         if {$Active} { return 0 }
@@ -874,7 +879,7 @@ oo::class create ::questlog::Scan {
             }
             foreach dir [dict keys $DirMtime] {
                 if {$dir eq $root} continue
-                if {[catch {file mtime $dir}]} { dict unset DirMtime $dir }
+                if {[catch {file mtime $dir}]} { dict unset DirMtime $dir; set moved 1 }
             }
             dict set DirMtime $root $rootm
         }
@@ -885,9 +890,10 @@ oo::class create ::questlog::Scan {
         # per tick costs one glob.
         foreach dir [dict keys $DirMtime] {
             if {$dir eq $root} continue
-            if {[catch {file mtime $dir} m]} { dict unset DirMtime $dir; continue }
+            if {[catch {file mtime $dir} m]} { dict unset DirMtime $dir; set moved 1; continue }
             set memo [dict get $DirMtime $dir]
             if {$m eq $memo && $m < [clock seconds] - 2} continue
+            set moved 1
             foreach f [glob -nocomplain -directory $dir -type f -- *.jsonl] {
                 if {[catch {file mtime $f} fm]} continue
                 if {$fm <= $cutoff} continue

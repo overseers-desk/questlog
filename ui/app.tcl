@@ -405,15 +405,12 @@ proc ::questlog::ui::app::run_tick {} {
     # sessions.tcl:2882), so it must not run nested inside reconcile; and
     # running it first lets an imported row settle its running glyph and
     # phantom drop in the same tick.
-    set held [llength [$SessionList all_node_ids]]
-    set arrived [$Scan poll_arrivals]
+    $Scan poll_arrivals moved
     $SessionList reconcile_running $running
-    # The resting status line counts the disk when it is painted, so a session
-    # this tick brought in or let go is not in its total until it is painted
-    # again. Only then: the count walks every project folder.
-    if {$arrived || [llength [$SessionList all_node_ids]] != $held} {
-        refresh_status
-    }
+    # The resting status line counts the sessions on disk when it is painted, so
+    # it is painted again when a project folder changed: one came or went, and
+    # the list need not hold it. Only then: the count walks every folder.
+    if {$moved} { refresh_status }
     # A live session appends in place, moving its file mtime but not its
     # folder's, so poll_arrivals's directory gate never re-reads it: force the
     # bounded-tail re-scan of each modelled running path whose file moved.

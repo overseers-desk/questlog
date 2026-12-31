@@ -260,6 +260,34 @@ check "a tick that changes nothing counts nothing" $::COUNTS 0
 tick
 check "a session whose transcript is gone leaves the list" [$SL has_session $Np] 0
 check "and the bar's total" [bar] 3
+# The total is of the disk, so it follows a session the list never holds: one
+# from before the window, and a whole project folder of them.
+proc old_session {path cwd} {
+    write_session $path $cwd {o-first} [expr {$::NOW - 90000}]
+    file mtime $path [expr {$::NOW - 90000}]
+}
+settle_dir
+set Op [file join $dirA oooo.jsonl]
+old_session $Op $cwdA
+tick
+check "a session from before the window is not listed" [$SL has_session $Op] 0
+check "and is counted when it comes" [bar] 4
+settle_dir
+::questlog::path::_real_file delete $Op
+tick
+check "and when it goes" [bar] 3
+settle_dir
+set cwdB [file normalize [file join $SAND w projB]]
+set dirB [file join $PROOT [::questlog::path::encode_cwd $cwdB]]
+foreach u {b1 b2} { old_session [file join $dirB $u.jsonl] $cwdB }
+tick
+check "a project folder that comes counts with its sessions" [bar] 5
+file mtime $dirB [expr {$NOW - 100}]
+file mtime $PROOT [expr {$NOW - 100}]
+tick
+::questlog::path::_real_file delete -force $dirB
+tick
+check "and one that goes takes them with it" [bar] 3
 
 # --- 5. No background error the whole way through.
 check "no background error" $::bgerr ""
